@@ -6,7 +6,7 @@
 #pragma kernel InteractSwe
 #pragma kernel ShiftSweGrid
 
-#include "CSCommon.cginc"
+#include "CSCommon.hlsl"
 
 StructuredBuffer<SWECell> _SweState_R;
 RWStructuredBuffer<SWECell> _SweState_W;
@@ -23,7 +23,7 @@ Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;
 Texture2D<float4> FFT_DispLOD2;
 float FFT_Size0, FFT_Size1, FFT_Size2;
-Texture2D<float> TerrainHeightMap;
+
 
 uint sweTileSize; 
 uint2 tileCount;  

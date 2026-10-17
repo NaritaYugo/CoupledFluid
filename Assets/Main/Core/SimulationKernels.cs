@@ -13,9 +13,11 @@ namespace FluidSimulation
 
     internal sealed class ApicKernels
     {
-        public readonly int Advect, ClearApicGrid, P2G, NormalizeVel, Divergence, G2P, Condense, BuildDiag, InitCG, DotProductPrecon, InitRTr, ApplyA, DotProductGeneric, CalculateAlpha, UpdatePR, CalculateBeta, UpdateD, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
+        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, P2G, NormalizeVel, Divergence, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
         public ApicKernels(ComputeShader shader)
         {
+            ClassifyPressureCells = RequiredKernel.Find(shader, "ClassifyPressureCells");
+            BuildPressureMatrix = RequiredKernel.Find(shader, "BuildPressureMatrix");
             Advect = RequiredKernel.Find(shader, "Advect");
             ClearApicGrid = RequiredKernel.Find(shader, "ClearApicGrid");
             P2G = RequiredKernel.Find(shader, "P2G");
@@ -23,16 +25,7 @@ namespace FluidSimulation
             Divergence = RequiredKernel.Find(shader, "Divergence");
             G2P = RequiredKernel.Find(shader, "G2P");
             Condense = RequiredKernel.Find(shader, "Condense");
-            BuildDiag = RequiredKernel.Find(shader, "BuildDiag");
-            InitCG = RequiredKernel.Find(shader, "InitCG");
-            DotProductPrecon = RequiredKernel.Find(shader, "DotProductPrecon");
-            InitRTr = RequiredKernel.Find(shader, "InitRTr");
-            ApplyA = RequiredKernel.Find(shader, "ApplyA");
-            DotProductGeneric = RequiredKernel.Find(shader, "DotProductGeneric");
-            CalculateAlpha = RequiredKernel.Find(shader, "CalculateAlpha");
-            UpdatePR = RequiredKernel.Find(shader, "UpdatePR");
-            CalculateBeta = RequiredKernel.Find(shader, "CalculateBeta");
-            UpdateD = RequiredKernel.Find(shader, "UpdateD");
+
             BuildActiveList = RequiredKernel.Find(shader, "BuildActiveList");
             SetupDispatchArgs = RequiredKernel.Find(shader, "SetupDispatchArgs");
             SetupMeshDrawArgs = RequiredKernel.Find(shader, "SetupMeshDrawArgs");

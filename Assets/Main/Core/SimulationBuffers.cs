@@ -17,12 +17,6 @@ namespace FluidSimulation
         public ComputeBuffer apicDivergence;
         public ComputeBuffer apicPressureWrite;
         public ComputeBuffer particleCounter;
-        public ComputeBuffer pcgR;
-        public ComputeBuffer pcgP;
-        public ComputeBuffer pcgQ;
-        public ComputeBuffer pcgPrecon;
-        public ComputeBuffer pcgDotResult;
-        public ComputeBuffer pcgScalars;
         public ComputeBuffer activeParticleList;
         public ComputeBuffer activeParticleCount;
         public ComputeBuffer particleDispatchArgs;
@@ -53,12 +47,6 @@ namespace FluidSimulation
             apicDivergence?.Release(); apicDivergence = null;
             apicPressureWrite?.Release(); apicPressureWrite = null;
             particleCounter?.Release(); particleCounter = null;
-            pcgR?.Release(); pcgR = null;
-            pcgP?.Release(); pcgP = null;
-            pcgQ?.Release(); pcgQ = null;
-            pcgPrecon?.Release(); pcgPrecon = null;
-            pcgDotResult?.Release(); pcgDotResult = null;
-            pcgScalars?.Release(); pcgScalars = null;
             activeParticleList?.Release(); activeParticleList = null;
             activeParticleCount?.Release(); activeParticleCount = null;
             particleDispatchArgs?.Release(); particleDispatchArgs = null;

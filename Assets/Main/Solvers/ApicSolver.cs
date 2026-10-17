@@ -10,7 +10,7 @@ namespace FluidSimulation
         {
             if (state.fftOcean != null && state.fftOcean.IsReady)
             {
-                int[] apicFFTKernels = { state.apicKernels.BuildActiveList, state.apicKernels.Condense, state.apicKernels.Divergence, state.apicKernels.BuildDiag };
+                int[] apicFFTKernels = { state.apicKernels.BuildActiveList, state.apicKernels.Condense, state.apicKernels.Divergence };
                 foreach (var k in apicFFTKernels)
                 {
                     state.apicCS.SetTexture(k, "FFT_DispLOD0", state.fftOcean.GetDisplacement(0));

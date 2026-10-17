@@ -6,7 +6,7 @@
 #pragma kernel BlurZ
 #pragma kernel MarchingCubes
 
-#include "./CSCommon.cginc"
+#include "./CSCommon.hlsl"
 
 struct Triangle {
     float3 v0, v1, v2;
@@ -43,7 +43,7 @@ Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;
 Texture2D<float4> FFT_DispLOD2;
 float FFT_Size0, FFT_Size1, FFT_Size2;
-Texture2D<float> TerrainHeightMap;
+
 
 SamplerState sampler_LinearRepeat
 {

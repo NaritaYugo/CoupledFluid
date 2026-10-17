@@ -1,5 +1,7 @@
 # REIMU の C# 設計
 
+> 圧力解法の最新構成は [LINEAR_SOLVER.md](LINEAR_SOLVER.md) を参照。旧 `PcgPressureSolver` は `ApicPressureSolver`（流体側）と `GpuLinearSolver`（PCG/Jacobi共通API）に分離した。Pressure → Methodで切り替える。
+
 ## Ocean の統合 Inspector
 
 MainScene の SWESea と FFTSea は **Ocean** という1つの GameObject に統合した。

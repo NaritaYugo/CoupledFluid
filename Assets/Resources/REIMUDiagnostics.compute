@@ -5,7 +5,7 @@
 #pragma kernel BuildProjectedGrid
 #pragma kernel SumProjectedGrid
 
-#include "Assets/Main/Solvers/CSCommon.cginc"
+#include "Assets/Main/Solvers/CSCommon.hlsl"
 
 StructuredBuffer<SWECell> _SweState;
 StructuredBuffer<APICParticle> _Particles;
@@ -15,7 +15,7 @@ StructuredBuffer<int> _GridVelocityY;
 StructuredBuffer<int> _GridVelocityZ;
 StructuredBuffer<float> _PressureRhs;
 StructuredBuffer<float> _Pressure;
-StructuredBuffer<float> _PcgResidual;
+StructuredBuffer<float> _LinearResidual;
 RWStructuredBuffer<float4> _SweEvents;
 RWStructuredBuffer<float> _SublimationEvents;
 RWStructuredBuffer<float2> _ParticleEvents;
@@ -119,7 +119,7 @@ bool IsObstacle(int3 cell)
 
 float NeighborPressure(int3 cell, int axis, float center)
 {
-    if (cell[axis] < 0 || cell[axis] >= _ApicSize[axis] - 1 || IsObstacle(cell))
+    if (any(cell < 0) || any(cell >= _ApicSize) || IsObstacle(cell))
         return center;
     return _Pressure[Flatten(cell)];
 }
@@ -171,7 +171,7 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
                 - _ProjectedVelocity[Flatten(cell - int3(0, 1, 0))].y
                 + _ProjectedVelocity[Flatten(cell + int3(0, 0, 1))].z
                 - _ProjectedVelocity[Flatten(cell - int3(0, 0, 1))].z) / (2.0 * _ApicCellSize);
-            value = float4(abs(div), abs(_PcgResidual[id.x]), 1.0, 0.0);
+            value = float4(abs(div), abs(_LinearResidual[id.x]), 1.0, 0.0);
         }
     }
     WriteGroupSum(value, lane, group.x);

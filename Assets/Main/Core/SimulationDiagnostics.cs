@@ -94,7 +94,7 @@ namespace FluidSimulation
                 string path = Path.Combine(directory,
                 "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv");
                 m_DiagnosticsWriter = new StreamWriter(path, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3");
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations");
                 m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
                 m_ObservedWorldOffset = state.worldOffset;
                 Debug.Log("REIMU baseline recording: " + path);
@@ -223,7 +223,7 @@ namespace FluidSimulation
                 m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups + m_GridGroups);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_GridMass", state.buffers.apicGridMass);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_ProjectedVelocity", m_DiagnosticProjectedVelocity);
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_PcgResidual", state.buffers.pcgR);
+                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_ProjectSumKernel, m_GridGroups, 1, 1);
 
@@ -337,7 +337,9 @@ namespace FluidSimulation
                 CsvNumber(condensationSweGain),
                 CsvNumber(sublimatedSweLoss),
                 CsvNumber(accountedChange),
-                unexplainedChange
+                unexplainedChange,
+                state.settings.Pressure.Method.ToString(),
+                state.settings.Pressure.Iterations.ToString(CultureInfo.InvariantCulture)
             }));
         }
 

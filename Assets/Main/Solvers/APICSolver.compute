@@ -1,3 +1,8 @@
+#pragma kernel BuildActiveList
+#pragma kernel SetupDispatchArgs
+#pragma kernel SetupMeshDrawArgs
+#pragma kernel ClassifyPressureCells
+#pragma kernel BuildPressureMatrix
 #pragma kernel Advect
 #pragma kernel ClearApicGrid 
 #pragma kernel P2G
@@ -5,24 +10,10 @@
 #pragma kernel Divergence
 #pragma kernel G2P
 #pragma kernel Condense
-#pragma kernel BuildDiag
-#pragma kernel InitCG
-#pragma kernel DotProductPrecon
-#pragma kernel InitRTr
-#pragma kernel ApplyA
-#pragma kernel DotProductGeneric
-#pragma kernel CalculateAlpha
-#pragma kernel UpdatePR
-#pragma kernel CalculateBeta
-#pragma kernel UpdateD
-#pragma kernel BuildActiveList
-#pragma kernel SetupDispatchArgs
-#pragma kernel SetupMeshDrawArgs
 
-#include "CSCommon.cginc"
+#include "CSCommon.hlsl"
 
 RWStructuredBuffer<APICParticle> _ApicParticle;
-RWStructuredBuffer<int> _ApicMassInt;
 RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
 int _DiagnosticsEnabled;
 RWStructuredBuffer<int> _ApicVelIntX;
@@ -34,18 +25,11 @@ StructuredBuffer<SWECell> _SweState_R;
 RWStructuredBuffer<int> _DeltaHInt;
 RWStructuredBuffer<int> _DeltaHuInt;
 RWStructuredBuffer<int> _DeltaHvInt;
-RWStructuredBuffer<float> _PcgR;       
-RWStructuredBuffer<float> _PcgP;       
-RWStructuredBuffer<float> _PcgQ;       
-RWStructuredBuffer<float> _PcgPrecon;  
-RWStructuredBuffer<uint> _PcgDotResult; 
-RWStructuredBuffer<float> _PcgScalars; 
 AppendStructuredBuffer<uint> _ActiveParticleList_W;
 StructuredBuffer<uint> _ActiveParticleList_R;
 ByteAddressBuffer _ActiveParticleCount; 
 RWStructuredBuffer<uint> _ParticleDispatchArgs;
 RWStructuredBuffer<uint> _DrawArgsBuffer;
-Texture2D<float> TerrainHeightMap;
 Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;
 Texture2D<float4> FFT_DispLOD2;
@@ -74,14 +58,6 @@ float GetFFTSurfaceY(float2 worldPos) {
     return y0 + y1 + y2;
 }
 
-// APICの原点を海面(0m)からグリッドの高さ半分だけ下げた位置にする
-inline float3 GetAPICOrigin() {
-    return float3(
-        _WorldOffset.x,
-        _WorldOffset.y,
-        - (_ApicGridRes.z * 0.5f) * _dxApic
-    );
-}
 
 // Bスプライン補間
 inline float3 QuadraticBSpline(float3 x) {
@@ -89,9 +65,6 @@ inline float3 QuadraticBSpline(float3 x) {
     return (abs_x < 0.5f) ? (0.75f - abs_x * abs_x) : ((abs_x < 1.5f) ? (0.5f * (1.5f - abs_x) * (1.5f - abs_x)) : 0.0f);
 }
 
-inline uint FlattenIndex(uint3 id) {
-    return id.z * (_ApicGridRes.x * _ApicGridRes.y) + id.y * _ApicGridRes.x + id.x;
-}
 
 inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     float3 apic_origin = GetAPICOrigin();
@@ -129,30 +102,6 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     return float4(u_swe, v_swe, 0.0f, theta);
 }
 
-inline bool IsObstacle(uint3 id) {
-    float3 apic_origin = GetAPICOrigin();
-    float2 cell_world_pos = apic_origin.xy + (float2(id.x, id.y) + 0.5f) * _dxApic;
-    float2 swe_local_pos = cell_world_pos - _WorldOffset;
-    int swe_x = clamp((int)floor(swe_local_pos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
-    int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
-    
-    int flipped_y = (int)_SweGridRes.y - 1 - swe_y;
-    float b_c = TerrainHeightMap.Load(int3(swe_x, flipped_y, 0)).r;
-    float z_bottom = apic_origin.z + id.z * _dxApic;
-    
-    // SWEの水深(h_swe)は含めず、純粋な地形のみを障害物とする
-    return z_bottom <= b_c;
-}
-
-inline float GetData(RWStructuredBuffer<int> velBuffer, uint3 id, uint axis, float defaultValue) {
-    if (id[axis] >= (uint)_ApicGridRes[axis] - 1 || id[axis] <= 0 || IsObstacle(id)) return defaultValue;
-    return asfloat(velBuffer[FlattenIndex(id)]);
-}
-
-inline float GetData(RWStructuredBuffer<float> velBuffer, uint3 id, uint axis, float defaultValue) {
-    if (id[axis] >= (uint)_ApicGridRes[axis] - 1 || IsObstacle(id)) return defaultValue;
-    return asfloat(velBuffer[FlattenIndex(id)]);
-}
 
 // ==========================================
 // 初期化カーネル
@@ -349,7 +298,7 @@ void P2G (uint3 id : SV_DispatchThreadID) {
         for (int j = -1; j <= 1; j++) {
             [unroll]
             for (int k = -1; k <= 1; k++) {
-                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, _ApicGridRes.x - 1);
+                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, (int3)_ApicGridRes - 1);
 
                 float3 d_pos = grid_pos - (float3)cell_idx;
                 float3 weight_vec = QuadraticBSpline(d_pos);
@@ -453,7 +402,7 @@ void G2P (uint3 id : SV_DispatchThreadID) {
         for (int j = -1; j <= 1; j++) {
             [unroll]
             for (int k = -1; k <= 1; k++) {
-                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, _ApicGridRes.x - 1);
+                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, (int3)_ApicGridRes - 1);
 
                 uint flat_idx = FlattenIndex(cell_idx);
 
@@ -501,156 +450,4 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     _ApicParticle[index] = p;
 }
 
-// ==========================================
-// 共役CG関連
-// ==========================================
-[numthreads(8,8,8)]
-void BuildDiag(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes)) return;
-    int flatIdx = FlattenIndex(id);
-
-    if (_ApicMassInt[flatIdx] == 0 || IsObstacle(id)) { _PcgPrecon[flatIdx] = 0.0f; return; }
-
-    float diag = 0;
-    if (id.x > 0 && !IsObstacle(id - uint3(1, 0, 0))) diag += 1.0f;
-    if (id.x < (uint)_ApicGridRes.x - 1 && !IsObstacle(id + uint3(1, 0, 0))) diag += 1.0f;
-    if (id.y > 0 && !IsObstacle(id - uint3(0, 1, 0))) diag += 1.0f;
-    if (id.y < (uint)_ApicGridRes.y - 1 && !IsObstacle(id + uint3(0, 1, 0))) diag += 1.0f;
-    if (id.z > 0 && !IsObstacle(id - uint3(0, 0, 1))) diag += 1.0f;
-    if (id.z < (uint)_ApicGridRes.z - 1 && !IsObstacle(id + uint3(0, 0, 1))) diag += 1.0f;
-
-    _PcgPrecon[flatIdx] = (diag > 0) ? (1.0f / diag) : 0.0f;
-}
-
-[numthreads(8, 8, 8)]
-void InitCG(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes)) return;
-    int flatIdx = FlattenIndex(id);
-
-    if (_ApicMassInt[flatIdx] == 0 || IsObstacle(id)) { 
-        _ApicPressure_W[flatIdx] = 0;
-        _PcgR[flatIdx] = 0; _PcgP[flatIdx] = 0; _PcgQ[flatIdx] = 0;
-        return; 
-    }
-
-    _ApicPressure_W[flatIdx] = 0; 
-    float r = _ApicDivergence[flatIdx]; 
-    _PcgR[flatIdx] = r; _PcgP[flatIdx] = r * _PcgPrecon[flatIdx]; 
-    _PcgQ[flatIdx] = 0;
-}
-
-// Preconを掛ける内積
-groupshared float shared_dot[512];
-[numthreads(8, 8, 8)]
-void DotProductPrecon(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex) {
-    shared_dot[groupIndex] = 0.0f;
-    GroupMemoryBarrierWithGroupSync();
-
-    if (all(id < (uint3)_ApicGridRes)) {
-        int flatIdx = FlattenIndex(id);
-        
-        // 質量があり、地形ではないセルのみ計算
-        if (_ApicMassInt[flatIdx] > 0 && !IsObstacle(id)) {
-            shared_dot[groupIndex] = _PcgR[flatIdx] * _PcgR[flatIdx] * _PcgPrecon[flatIdx];
-        }
-    }
-    GroupMemoryBarrierWithGroupSync();
-
-    for (uint s = 256; s > 0; s >>= 1) {
-        if (groupIndex < s) {
-            shared_dot[groupIndex] += shared_dot[groupIndex + s];
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-
-    if (groupIndex == 0) {
-        AtomicAddFloat(_PcgDotResult, 0, shared_dot[0]);
-    }
-}
-
-// 汎用内積
-[numthreads(8, 8, 8)]
-void DotProductGeneric(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)  {
-    shared_dot[groupIndex] = 0.0f;
-    GroupMemoryBarrierWithGroupSync();
-
-    if (all(id < (uint3)_ApicGridRes)) {
-        int flatIdx = FlattenIndex(id);
-        if (_ApicMassInt[flatIdx] > 0 && !IsObstacle(id)) {
-            shared_dot[groupIndex] = _PcgP[flatIdx] * _PcgQ[flatIdx];
-        }
-    }
-    GroupMemoryBarrierWithGroupSync();
-
-    for (uint s = 256; s > 0; s >>= 1) {
-        if (groupIndex < s) {
-            shared_dot[groupIndex] += shared_dot[groupIndex + s];
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-
-    if (groupIndex == 0) {
-        AtomicAddFloat(_PcgDotResult, 0, shared_dot[0]);
-    }
-}
-
-[numthreads(1, 1, 1)]
-void InitRTr(uint3 id : SV_DispatchThreadID) {
-    _PcgScalars[0] = asfloat(_PcgDotResult[0]); 
-    _PcgDotResult[0] = 0; 
-}
-
-[numthreads(8,8,8)]
-void ApplyA(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes)) return;
-    int flatIdx = FlattenIndex(id);
-   
-    if (_ApicMassInt[flatIdx] == 0 || IsObstacle(id)) { _PcgQ[flatIdx] = 0; return; }
-
-    float center = _PcgP[flatIdx];
-    float result = 0.0f;
-    
-    result += (center - GetData(_PcgP, id + uint3(1, 0, 0), 0, 0.0f));
-    result += (center - GetData(_PcgP, id - uint3(1, 0, 0), 0, 0.0f));
-    result += (center - GetData(_PcgP, id + uint3(0, 1, 0), 1, 0.0f));
-    result += (center - GetData(_PcgP, id - uint3(0, 1, 0), 1, 0.0f));
-    result += (center - GetData(_PcgP, id + uint3(0, 0, 1), 2, 0.0f));
-    result += (center - GetData(_PcgP, id - uint3(0, 0, 1), 2, 0.0f));
-    
-    _PcgQ[flatIdx] = result;
-}
-
-[numthreads(1, 1, 1)]
-void CalculateAlpha(uint3 id : SV_DispatchThreadID) {
-    float dAd = asfloat(_PcgDotResult[0]); 
-    _PcgScalars[1] = dAd;
-    _PcgScalars[2] = (dAd > 1e-15f) ? (_PcgScalars[0] / dAd) : 0.0f; 
-    _PcgDotResult[0] = 0; 
-}
-
-[numthreads(8, 8, 8)]
-void UpdatePR(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes) || IsObstacle(id)) return;
-    int flatIdx = FlattenIndex(id);
-    if (_ApicMassInt[flatIdx] == 0) return;
-    float alpha = _PcgScalars[2];
-    _ApicPressure_W[flatIdx] += alpha * _PcgP[flatIdx];
-    _PcgR[flatIdx] -= alpha * _PcgQ[flatIdx];
-}
-
-[numthreads(1, 1, 1)]
-void CalculateBeta(uint3 id : SV_DispatchThreadID) {
-    float rTrNew = asfloat(_PcgDotResult[0]);
-    _PcgScalars[3] = rTrNew / (_PcgScalars[0] + 1e-10f); 
-    _PcgScalars[4] = _PcgScalars[0]; 
-    _PcgScalars[0] = rTrNew; 
-    _PcgDotResult[0] = 0;
-}
-
-[numthreads(8, 8, 8)]
-void UpdateD(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes) || IsObstacle(id)) return;
-    int flatIdx = FlattenIndex(id);
-    if (_ApicMassInt[flatIdx] == 0) return;
-    _PcgP[flatIdx] = _PcgR[flatIdx] * _PcgPrecon[flatIdx] + _PcgScalars[3] * _PcgP[flatIdx];
-}
+#include "ApicPressureSystem.hlsl"

@@ -10,7 +10,7 @@ namespace FluidSimulation
         private readonly TerrainCapture terrain;
         private readonly SimulationDiagnostics diagnostics;
         private readonly OceanSurfaceRenderer renderer;
-        private readonly PcgPressureSolver pressure;
+        private readonly ApicPressureSolver pressure;
         private readonly SweSolver swe;
         private readonly ApicSolver apic;
         private readonly FluidCoupling coupling;
@@ -32,7 +32,7 @@ namespace FluidSimulation
                 initialPosition.z - state.sweGridRes.y * state.dxSwe * 0.5f);
                 terrain = new TerrainCapture(state);
                 diagnostics = new SimulationDiagnostics(state);
-                pressure = new PcgPressureSolver(state);
+                pressure = new ApicPressureSolver(state);
                 this.swe = new SweSolver(state);
                 this.apic = new ApicSolver(state);
                 coupling = new FluidCoupling(state);
@@ -139,12 +139,6 @@ namespace FluidSimulation
             state.buffers.sweStateRead.SetData(initialSWE);
             state.buffers.sweStateWrite.SetData(initialSWE);
 
-            state.buffers.pcgR = new ComputeBuffer(apicTotalCells, sizeof(float));
-            state.buffers.pcgP = new ComputeBuffer(apicTotalCells, sizeof(float));
-            state.buffers.pcgQ = new ComputeBuffer(apicTotalCells, sizeof(float));
-            state.buffers.pcgPrecon = new ComputeBuffer(apicTotalCells, sizeof(float));
-            state.buffers.pcgDotResult = new ComputeBuffer(1, sizeof(uint));
-            state.buffers.pcgScalars = new ComputeBuffer(5, sizeof(float));
 
             state.buffers.activeParticleList = new ComputeBuffer(state.settings.Domain.ParticleCapacity, sizeof(uint), ComputeBufferType.Append);
             state.buffers.activeParticleCount = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
@@ -179,6 +173,7 @@ namespace FluidSimulation
             try { diagnostics?.Dispose(); }
             finally
             {
+                pressure?.Dispose();
                 renderer?.Dispose();
                 terrain?.Dispose();
                 state.Dispose();

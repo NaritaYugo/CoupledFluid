@@ -1,0 +1,10 @@
+#pragma kernel InitialResidual
+#pragma kernel Precondition
+#pragma kernel CopyVector
+#pragma kernel BeginPcg
+#pragma kernel ComputeAlpha
+#pragma kernel UpdateSolutionAndResidual
+#pragma kernel ComputeBeta
+#pragma kernel UpdateDirection
+#pragma kernel JacobiStep
+#include "Assets/Main/Solvers/PCG.compute"

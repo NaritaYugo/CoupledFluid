@@ -32,6 +32,12 @@ namespace FluidSimulation
                 Coupling.HorizontalMomentumTransfer, Coupling.VerticalMomentumTransfer, Interaction.Radius,
                 Interaction.Force, Surface.SplashSpeedThreshold, Surface.ParticleRadius, Surface.IsoLevel,
                 Diagnostics.Interval, Diagnostics.Warmup);
+            if (!Enum.IsDefined(typeof(LinearSolverMethod), Pressure.Method) ||
+                !float.IsFinite(Pressure.DiagonalShift) || Pressure.DiagonalShift < 1e-5f ||
+                !float.IsFinite(Pressure.RelativeTolerance) || Pressure.RelativeTolerance < 0 ||
+                !float.IsFinite(Pressure.AbsoluteTolerance) || Pressure.AbsoluteTolerance < 0 ||
+                !float.IsFinite(Pressure.JacobiRelaxation) || Pressure.JacobiRelaxation <= 0 || Pressure.JacobiRelaxation > 1)
+                throw new ArgumentException("Invalid pressure solver settings.");
             // ComputeBuffer counts and byte sizes use signed integers in this backend.
             checked
             {
@@ -64,6 +70,15 @@ namespace FluidSimulation
     [Serializable]
     public sealed class PressureSettings
     {
+        public LinearSolverMethod Method = LinearSolverMethod.Pcg;
+        [Tooltip("PCG only: relative to the initial residual norm.")]
+        [Min(0)] public float RelativeTolerance = 1e-5f;
+        [Tooltip("PCG only: absolute residual norm threshold.")]
+        [Min(0)] public float AbsoluteTolerance = 1e-7f;
+        [Tooltip("Jacobi only: 1 means standard Jacobi.")]
+        [Range(0.01f,1f)] public float JacobiRelaxation = 1f;
+        [Tooltip("Positive diagonal shift prevents singular closed pressure regions; changes A slightly.")]
+        [Min(1e-5f)] public float DiagonalShift = 1e-4f;
         [Min(1)] public int Iterations = 8;
     }
 

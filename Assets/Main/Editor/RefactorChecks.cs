@@ -69,6 +69,7 @@ public static class RefactorChecks
         Application.logMessageReceived += onLog;
         try
         {
+            LinearSolverChecks.Run();
             var settings = new OceanSimulationSettings();
             settings.Domain.Length = new Vector3Int(8, 8, 16);
             settings.Domain.SweCellsPerMeter = 1;
@@ -95,6 +96,7 @@ public static class RefactorChecks
                 // Recreate after releasing all resources, including diagnostic readback ownership.
                 settings.Diagnostics.Record = true;
                 settings.Diagnostics.Warmup = 0;
+                settings.Pressure.Method = LinearSolverMethod.Jacobi;
                 using (var recreated = new OceanSimulation(settings, swe, apic, vox, fft, 0, Vector3.zero, null, null, null, null))
                     recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
             }
