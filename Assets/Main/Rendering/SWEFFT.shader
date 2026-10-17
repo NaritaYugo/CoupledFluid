@@ -22,6 +22,8 @@ Shader "REIMU/SWEFFT"
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
+        _FullQualityDistance ("Full Detail Distance (m)", Float) = 90
+        _LodBlendDistance ("Detail Blend Distance (m)", Float) = 30
     }
 
     SubShader
@@ -54,6 +56,7 @@ Shader "REIMU/SWEFFT"
             TEXTURE2D(_SkyReflectionTex);
             SAMPLER(sampler_SkyReflectionTex);
             float _SkyReflectionRotation;
+            float _FullQualityDistance, _LodBlendDistance;
 
             struct Attributes
             {
@@ -81,20 +84,11 @@ Shader "REIMU/SWEFFT"
                 return output;
             }
 
-            float4 Frag(Varyings input) : SV_Target
+            half4 ApplySkyReflection(half4 color, float3 worldPos, float3 normalWS, float foamCoverage)
             {
-                // Equivalent to the graph's cross(ddy(PositionWS), ddx(PositionWS)).
-                float3 normalWS = normalize(cross(ddy(input.positionWS), ddx(input.positionWS)));
-                float foamMask;
-                GetUnifiedFoam_float(input.positionWS, _Size0, _Size1, _Size2,
-                    _SweWidth, _dxSwe, _WorldOffset.xy, foamMask);
-                FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS, normalWS,
-                    input.positionCS, input.eyeDepth, foamMask, false);
-                half4 color = ShadeFluidSurface(surface, input.positionWS, normalWS, input.positionCS, false);
-
                 // The scene uses a panoramic 2D skybox, which may not provide a
                 // usable reflection-probe cubemap. Sample that panorama directly.
-                float3 viewDir = GetWorldSpaceNormalizeViewDir(input.positionWS);
+                float3 viewDir = GetWorldSpaceNormalizeViewDir(worldPos);
                 if (dot(normalWS, viewDir) < 0.0)
                     normalWS = -normalWS;
                 float3 reflectionDir = reflect(-viewDir, normalWS);
@@ -108,9 +102,44 @@ Shader "REIMU/SWEFFT"
                 float NoV = saturate(dot(normalWS, viewDir));
                 float fresnel = pow(1.0 - NoV, 3.0);
                 float reflectionAmount = saturate(_ReflectionStrength * (0.25 + 0.65 * fresnel)
-                    * (1.0 - saturate(surface.foamCoverage)));
+                    * (1.0 - saturate(foamCoverage)));
                 color.rgb = lerp(color.rgb, sky, reflectionAmount);
                 return color;
+            }
+
+            half4 ShadeDistantSurface(float3 worldPos, float3 normalWS)
+            {
+                // Distant water keeps the sky reflection but skips scene depth,
+                // opaque color, foam, caustics and the PBR lighting path.
+                half4 water = half4(_WaterColor.rgb, 1.0);
+                return ApplySkyReflection(water, worldPos, normalWS, 0.0);
+            }
+
+            float4 Frag(Varyings input) : SV_Target
+            {
+                float3 normalWS = normalize(cross(ddy(input.positionWS), ddx(input.positionWS)));
+                float cameraDistance = distance(_WorldSpaceCameraPos, input.positionWS);
+                float blendWidth = max(_LodBlendDistance, 0.001);
+                float distantWeight = saturate((cameraDistance - _FullQualityDistance) / blendWidth);
+
+                [branch]
+                if (distantWeight >= 1.0)
+                    return ShadeDistantSurface(input.positionWS, normalWS);
+
+                float foamMask;
+                GetUnifiedFoam_float(input.positionWS, _Size0, _Size1, _Size2,
+                    _SweWidth, _dxSwe, _WorldOffset.xy, foamMask);
+                FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS, normalWS,
+                    input.positionCS, input.eyeDepth, foamMask, false);
+                half4 nearColor = ShadeFluidSurface(surface, input.positionWS, normalWS,
+                    input.positionCS, false);
+                nearColor = ApplySkyReflection(nearColor, input.positionWS, normalWS, surface.foamCoverage);
+
+                [branch]
+                if (distantWeight > 0.0)
+                    return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
+
+                return nearColor;
             }
             ENDHLSL
         }

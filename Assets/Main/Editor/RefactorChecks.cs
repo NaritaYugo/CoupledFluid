@@ -78,6 +78,7 @@ public static class RefactorChecks
             settings.Surface.CellsPerApicCell = 1;
             settings.Pressure.Iterations = 2;
             var swe = Load("SWESolver"); var apic = Load("APICSolver"); var vox = Load("Voxelizer");
+            CheckSurfaceDispatchArgs(vox);
             CheckComponentLifecycle(settings, swe, apic, vox);
             using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, Load("FFTSolver")))
             {
@@ -87,6 +88,12 @@ public static class RefactorChecks
                 {
                     first.Tick(0, 0, Vector3.zero, default);
                     first.Tick(0.01f, 0.01f, Vector3.zero, default);
+                    uint[] idleVoxelArgs = new uint[3];
+                    var stateObject = Get<object>(first, "state");
+                    var buffersObject = Get<object>(stateObject, "buffers");
+                    Get<ComputeBuffer>(buffersObject, "voxelDispatchArgs").GetData(idleVoxelArgs);
+                    Require(idleVoxelArgs[0] == 0 && idleVoxelArgs[1] == 0 && idleVoxelArgs[2] == 0,
+                        "An empty APIC region still dispatched full-grid voxel work.");
                     second.Tick(0.01f, 0.01f, Vector3.right * 50, default);
                     first.Tick(0.01f, 0.01f, Vector3.right, default);
                     Require(first.WorldOffset != second.WorldOffset, "Sessions share their tracking state.");
@@ -106,6 +113,45 @@ public static class RefactorChecks
         }
         catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); }
         finally { Application.logMessageReceived -= onLog; }
+    }
+
+    private static void CheckSurfaceDispatchArgs(ComputeShader asset)
+    {
+        var shader = UnityEngine.Object.Instantiate(asset);
+        using var count = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
+        using var voxel = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+        using var marching = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+        using var splash = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
+        try
+        {
+            int kernel = shader.FindKernel("SetupSurfaceDispatchArgs");
+            shader.SetInts("_GridSize", 16, 8, 24);
+            shader.SetBuffer(kernel, "_ActiveParticleCount", count);
+            shader.SetBuffer(kernel, "_VoxelDispatchArgs", voxel);
+            shader.SetBuffer(kernel, "_MarchingDispatchArgs", marching);
+            shader.SetBuffer(kernel, "_SplashDrawArgs", splash);
+
+            foreach (uint particles in new uint[] { 0, 5, 0 })
+            {
+                count.SetData(new uint[] { particles });
+                shader.Dispatch(kernel, 1, 1, 1);
+                uint[] voxelArgs = new uint[3];
+                uint[] marchingArgs = new uint[3];
+                uint[] splashArgs = new uint[4];
+                voxel.GetData(voxelArgs);
+                marching.GetData(marchingArgs);
+                splash.GetData(splashArgs);
+                Require(voxelArgs[0] == (particles == 0 ? 0u : 2u) &&
+                    voxelArgs[1] == (particles == 0 ? 0u : 1u) &&
+                    voxelArgs[2] == (particles == 0 ? 0u : 3u), "Voxel dispatch did not follow particle activity.");
+                Require(marchingArgs[0] == (particles == 0 ? 0u : 4u) &&
+                    marchingArgs[1] == (particles == 0 ? 0u : 2u) &&
+                    marchingArgs[2] == (particles == 0 ? 0u : 6u), "Marching dispatch did not follow particle activity.");
+                Require(splashArgs[0] == particles * 6 && splashArgs[1] == 1 &&
+                    splashArgs[2] == 0 && splashArgs[3] == 0, "Splash draw count did not follow particle activity.");
+            }
+        }
+        finally { UnityEngine.Object.Destroy(shader); }
     }
 
     private static void CheckComponentLifecycle(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic, ComputeShader vox)
@@ -153,7 +199,7 @@ public static class RefactorChecks
         };
         return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);
     }
-    private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
+    private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(target);
     private static void Set(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
     private static void Invoke(object target, string name) => target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, null);
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

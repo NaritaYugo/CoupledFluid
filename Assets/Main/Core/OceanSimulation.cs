@@ -110,6 +110,7 @@ namespace FluidSimulation
 
         private void InitializeBuffers()
         {
+            state.textures = new SimulationTextures(state.apicGridRes);
             int sweTotalCells = state.sweGridRes.x * state.sweGridRes.y;
             state.buffers.sweStateRead = new ComputeBuffer(sweTotalCells, Marshal.SizeOf(typeof(SWECell)));
             state.buffers.sweStateWrite = new ComputeBuffer(sweTotalCells, Marshal.SizeOf(typeof(SWECell)));

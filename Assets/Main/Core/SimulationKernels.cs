@@ -13,16 +13,19 @@ namespace FluidSimulation
 
     internal sealed class ApicKernels
     {
-        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, P2G, NormalizeVel, Divergence, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
+        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearApicBuffers, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
         public ApicKernels(ComputeShader shader)
         {
             ClassifyPressureCells = RequiredKernel.Find(shader, "ClassifyPressureCells");
             BuildPressureMatrix = RequiredKernel.Find(shader, "BuildPressureMatrix");
             Advect = RequiredKernel.Find(shader, "Advect");
             ClearApicGrid = RequiredKernel.Find(shader, "ClearApicGrid");
+            ClearApicVelocities = RequiredKernel.Find(shader, "ClearApicVelocities");
+            ClearApicBuffers = RequiredKernel.Find(shader, "ClearApicBuffers");
             P2G = RequiredKernel.Find(shader, "P2G");
             NormalizeVel = RequiredKernel.Find(shader, "NormalizeVel");
             Divergence = RequiredKernel.Find(shader, "Divergence");
+            ProjectFaces = RequiredKernel.Find(shader, "ProjectFaces");
             G2P = RequiredKernel.Find(shader, "G2P");
             Condense = RequiredKernel.Find(shader, "Condense");
 
@@ -47,7 +50,7 @@ namespace FluidSimulation
     }
     internal sealed class VoxelizerKernels
     {
-        public readonly int ClearVoxelGrid, SplatParticles, SplatSWE, BlurX, BlurY, BlurZ, MarchingCubes;
+        public readonly int ClearVoxelGrid, SplatParticles, SplatSWE, BlurX, BlurY, BlurZ, MarchingCubes, SetupSurfaceDispatchArgs;
         public VoxelizerKernels(ComputeShader shader)
         {
             ClearVoxelGrid = RequiredKernel.Find(shader, "ClearVoxelGrid");
@@ -57,6 +60,7 @@ namespace FluidSimulation
             BlurY = RequiredKernel.Find(shader, "BlurY");
             BlurZ = RequiredKernel.Find(shader, "BlurZ");
             MarchingCubes = RequiredKernel.Find(shader, "MarchingCubes");
+            SetupSurfaceDispatchArgs = RequiredKernel.Find(shader, "SetupSurfaceDispatchArgs");
         }
     }
 }

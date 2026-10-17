@@ -56,6 +56,12 @@ namespace FluidSimulation
             state.buffers.triangle = new ComputeBuffer(totalVoxels * 5, 60, ComputeBufferType.Append);
             state.buffers.drawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
             state.buffers.drawArgs.SetData(new uint[] { 3, 0, 0, 0 });
+            state.buffers.voxelDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.marchingDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.splashDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.voxelDispatchArgs.SetData(new uint[] { 0, 0, 0 });
+            state.buffers.marchingDispatchArgs.SetData(new uint[] { 0, 0, 0 });
+            state.buffers.splashDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
             state.buffers.voxelBlurA = new ComputeBuffer(totalVoxels, sizeof(float));
             state.buffers.voxelBlurB = new ComputeBuffer(totalVoxels, sizeof(float));
             state.buffers.voxelFinalDensity = new ComputeBuffer(totalVoxels, sizeof(float));
@@ -82,19 +88,23 @@ namespace FluidSimulation
                 appearancePending = false;
             }
             Vector3Int voxelGridRes = state.apicGridRes * state.settings.Surface.CellsPerApicCell;
-            Vector3Int tgVoxel = (voxelGridRes + new Vector3Int(7, 7, 7)) / 8;
-            Vector3Int tgMarching = (voxelGridRes + new Vector3Int(3, 3, 3)) / 4;
-
             float currentCellSize = state.dxApic / state.settings.Surface.CellsPerApicCell;
 
             if (state.voxelizerCS != null)
             {
                 state.voxelizerCS.SetVector("_WorldOffset", state.worldOffset);
-                state.voxelizerCS.SetVector("_GridSize", new Vector4(voxelGridRes.x, voxelGridRes.y, voxelGridRes.z, 0));
+                state.voxelizerCS.SetInts("_GridSize", voxelGridRes.x, voxelGridRes.y, voxelGridRes.z);
                 state.voxelizerCS.SetFloat("_CellSize", currentCellSize);
                 state.voxelizerCS.SetFloat("_ParticleRadius", state.settings.Surface.ParticleRadius);
                 state.voxelizerCS.SetFloat("_IsoLevel", state.settings.Surface.IsoLevel);
                 state.voxelizerCS.SetFloat("_SplashSpeedThreshold", state.settings.Surface.SplashSpeedThreshold);
+
+                // GPU particle count gates all full-grid voxel work without a CPU readback.
+                state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_ActiveParticleCount", state.buffers.activeParticleCount);
+                state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_VoxelDispatchArgs", state.buffers.voxelDispatchArgs);
+                state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_MarchingDispatchArgs", state.buffers.marchingDispatchArgs);
+                state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_SplashDrawArgs", state.buffers.splashDrawArgs);
+                state.voxelizerCS.Dispatch(state.voxKernels.SetupSurfaceDispatchArgs, 1, 1, 1);
 
                 // =========================================================
                 // Step 13-1: ボクセルグリッドの初期化
@@ -103,7 +113,7 @@ namespace FluidSimulation
                 state.voxelizerCS.SetBuffer(state.voxKernels.ClearVoxelGrid, "_VoxelMomX", state.buffers.voxelMomX);
                 state.voxelizerCS.SetBuffer(state.voxKernels.ClearVoxelGrid, "_VoxelMomY", state.buffers.voxelMomY);
                 state.voxelizerCS.SetBuffer(state.voxKernels.ClearVoxelGrid, "_VoxelMomZ", state.buffers.voxelMomZ);
-                state.voxelizerCS.Dispatch(state.voxKernels.ClearVoxelGrid, tgVoxel.x, tgVoxel.y, tgVoxel.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.ClearVoxelGrid, state.buffers.voxelDispatchArgs);
 
                 // =========================================================
                 // Step 13-2: APICのスプラッテング
@@ -135,22 +145,22 @@ namespace FluidSimulation
                 state.voxelizerCS.SetBuffer(state.voxKernels.SplatSWE, "_SweState_R", state.buffers.sweStateRead);
                 state.voxelizerCS.SetInts("_SweGridRes", new int[] { state.sweGridRes.x, state.sweGridRes.y });
                 state.voxelizerCS.SetFloat("_dxSwe", state.dxSwe);
-                state.voxelizerCS.Dispatch(state.voxKernels.SplatSWE, tgVoxel.x, tgVoxel.y, tgVoxel.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.SplatSWE, state.buffers.voxelDispatchArgs);
 
                 // =========================================================
                 // Step 13-4: 密度のブラー処理
                 // =========================================================
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurX, "_VoxelDensity", state.buffers.voxelGrid);
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurX, "_VoxelBlurA", state.buffers.voxelBlurA);
-                state.voxelizerCS.Dispatch(state.voxKernels.BlurX, tgVoxel.x, tgVoxel.y, tgVoxel.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.BlurX, state.buffers.voxelDispatchArgs);
 
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurY, "_VoxelBlurA", state.buffers.voxelBlurA);
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurY, "_VoxelBlurB", state.buffers.voxelBlurB);
-                state.voxelizerCS.Dispatch(state.voxKernels.BlurY, tgVoxel.x, tgVoxel.y, tgVoxel.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.BlurY, state.buffers.voxelDispatchArgs);
 
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurZ, "_VoxelBlurB", state.buffers.voxelBlurB);
                 state.voxelizerCS.SetBuffer(state.voxKernels.BlurZ, "_VoxelFinalDensity", state.buffers.voxelFinalDensity);
-                state.voxelizerCS.Dispatch(state.voxKernels.BlurZ, tgVoxel.x, tgVoxel.y, tgVoxel.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.BlurZ, state.buffers.voxelDispatchArgs);
 
                 // =========================================================
                 // Step 13-5: マーチングキューブ
@@ -166,7 +176,7 @@ namespace FluidSimulation
                 state.voxelizerCS.SetBuffer(state.voxKernels.MarchingCubes, "_EdgeTable", state.buffers.edgeTable);
                 state.voxelizerCS.SetBuffer(state.voxKernels.MarchingCubes, "_TriTable", state.buffers.triTable);
                 state.voxelizerCS.SetBuffer(state.voxKernels.MarchingCubes, "_EdgeToVertexTable", state.buffers.edgeToVertexTable);
-                state.voxelizerCS.Dispatch(state.voxKernels.MarchingCubes, tgMarching.x, tgMarching.y, tgMarching.z);
+                state.voxelizerCS.DispatchIndirect(state.voxKernels.MarchingCubes, state.buffers.marchingDispatchArgs);
 
                 ComputeBuffer.CopyCount(state.buffers.triangle, state.buffers.drawArgs, 4);
             }
@@ -189,6 +199,7 @@ namespace FluidSimulation
                 splashMaterial.SetFloat("_CellSize", currentCellSize);
                 splashMaterial.SetFloat("_SpeedThreshold", state.settings.Surface.SplashSpeedThreshold);
                 splashMaterial.SetBuffer("_ApicParticle", state.buffers.apicParticle);
+                splashMaterial.SetBuffer("_ActiveParticleList_R", state.buffers.activeParticleList);
                 splashMaterial.SetVector("_WorldOffset", state.worldOffset);
 
                 if (state.buffers.voxelFinalDensity != null)
@@ -196,7 +207,7 @@ namespace FluidSimulation
                     splashMaterial.SetBuffer("_VoxelFinalDensity", state.buffers.voxelFinalDensity);
                     splashMaterial.SetFloat("_IsoLevel", state.settings.Surface.IsoLevel);
                 }
-                Graphics.DrawProcedural(splashMaterial, new Bounds(new Vector3(state.worldOffset.x, 0, state.worldOffset.y), Vector3.one * 1000), MeshTopology.Triangles, state.settings.Domain.ParticleCapacity * 6, 1);
+                Graphics.DrawProceduralIndirect(splashMaterial, new Bounds(new Vector3(state.worldOffset.x, 0, state.worldOffset.y), Vector3.one * 1000), MeshTopology.Triangles, state.buffers.splashDrawArgs, 0);
             }
 
             // SWEとFFTの描画

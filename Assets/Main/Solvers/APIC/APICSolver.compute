@@ -5,20 +5,34 @@
 #pragma kernel BuildPressureMatrix
 #pragma kernel Advect
 #pragma kernel ClearApicGrid 
+#pragma kernel ClearApicVelocities
+#pragma kernel ClearApicBuffers
 #pragma kernel P2G
 #pragma kernel NormalizeVel
 #pragma kernel Divergence
+#pragma kernel ProjectFaces
 #pragma kernel G2P
 #pragma kernel Condense
 
 #include "../Shared/CSCommon.hlsl"
+#include "../Math/ApicGridFields.hlsl"
 
 RWStructuredBuffer<APICParticle> _ApicParticle;
+StructuredBuffer<APICParticle> _ApicParticleRead;
 RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
 int _DiagnosticsEnabled;
 RWStructuredBuffer<int> _ApicVelIntX;
 RWStructuredBuffer<int> _ApicVelIntY;
 RWStructuredBuffer<int> _ApicVelIntZ;
+RWTexture3D<int> _ApicCellMass;
+RWTexture3D<int> _ApicXMomentum, _ApicYMomentum, _ApicZMomentum;
+RWTexture3D<int> _ApicXWeight, _ApicYWeight, _ApicZWeight;
+RWTexture3D<float> _ApicXVelocity, _ApicYVelocity, _ApicZVelocity;
+Texture3D<int> _ApicCellMassRead;
+Texture3D<int> _ApicXMomentumRead, _ApicYMomentumRead, _ApicZMomentumRead;
+Texture3D<int> _ApicXWeightRead, _ApicYWeightRead, _ApicZWeightRead;
+Texture3D<float> _ApicXVelocityRead, _ApicYVelocityRead, _ApicZVelocityRead;
+RWStructuredBuffer<uint> _PressureCellType;
 RWStructuredBuffer<float> _ApicDivergence;
 RWStructuredBuffer<float> _ApicPressure_W;
 StructuredBuffer<SWECell> _SweState_R;
@@ -56,14 +70,6 @@ float GetFFTSurfaceY(float2 worldPos) {
     float y1 = FFT_DispLOD1.SampleLevel(sampler_LinearRepeat, uv1, 0).y;
     float y2 = FFT_DispLOD2.SampleLevel(sampler_LinearRepeat, uv2, 0).y;
     return y0 + y1 + y2;
-}
-
-
-// Bスプライン補間
-inline float3 QuadraticBSpline(float3 x) {
-    float3 abs_x = abs(x);
-    float3 shoulder = (abs_x < 1.5f) ? 0.5f * (1.5f - abs_x) * (1.5f - abs_x) : 0.0f;
-    return (abs_x < 0.5f) ? 0.75f - abs_x * abs_x : shoulder;
 }
 
 
@@ -122,14 +128,39 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
 // ==========================================
 [numthreads(8, 8, 8)]
 void ClearApicGrid (uint3 id : SV_DispatchThreadID) {
+    int3 cells = (int3)_ApicGridRes;
+    if (all(id < (uint3)cells)) {
+        _ApicCellMass[id] = 0;
+    }
+    if (all(id < (uint3)(cells + int3(1, 0, 0)))) {
+        _ApicXMomentum[id] = 0; _ApicXWeight[id] = 0;
+    }
+    if (all(id < (uint3)(cells + int3(0, 1, 0)))) {
+        _ApicYMomentum[id] = 0; _ApicYWeight[id] = 0;
+    }
+    if (all(id < (uint3)(cells + int3(0, 0, 1)))) {
+        _ApicZMomentum[id] = 0; _ApicZWeight[id] = 0;
+    }
+}
+
+[numthreads(8, 8, 8)]
+void ClearApicVelocities(uint3 id : SV_DispatchThreadID) {
+    int3 cells = (int3)_ApicGridRes;
+    if (all(id < (uint3)(cells + int3(1, 0, 0)))) _ApicXVelocity[id] = 0.0f;
+    if (all(id < (uint3)(cells + int3(0, 1, 0)))) _ApicYVelocity[id] = 0.0f;
+    if (all(id < (uint3)(cells + int3(0, 0, 1)))) _ApicZVelocity[id] = 0.0f;
+}
+
+[numthreads(8, 8, 8)]
+void ClearApicBuffers(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
-    uint idx = FlattenIndex(id);
-    _ApicMassInt[idx] = 0;
-    _ApicVelIntX[idx] = 0;
-    _ApicVelIntY[idx] = 0;
-    _ApicVelIntZ[idx] = 0;
-    _ApicDivergence[idx] = 0.0f;
-    _ApicPressure_W[idx] = 0.0f;
+    uint index = FlattenIndex(id);
+    _ApicMassInt[index] = 0;
+    _ApicVelIntX[index] = 0;
+    _ApicVelIntY[index] = 0;
+    _ApicVelIntZ[index] = 0;
+    _ApicDivergence[index] = 0.0f;
+    _ApicPressure_W[index] = 0.0f;
 }
 
 [numthreads(64, 1, 1)]
@@ -303,78 +334,63 @@ void P2G (uint3 id : SV_DispatchThreadID) {
     if (id.x >= count) return;
     
     uint index = _ActiveParticleList_R[id.x];
-    APICParticle p = _ApicParticle[index];
+    APICParticle p = _ApicParticleRead[index];
     if (p.mass <= 0.0f) return;
 
-    float3 apic_origin = GetAPICOrigin();
-    float3 local_pos = p.position - apic_origin;
-    float3 grid_pos = (local_pos / _dxApic) - 0.5f;
-    int3 base_idx = (int3)floor(grid_pos + 0.5f);
+    float3 gridPosition = ApicGridPosition(p.position, GetAPICOrigin(), _dxApic);
+    ApicScalarScatter3D cells = { _ApicCellMass, (int3)_ApicGridRes,
+        float3(0.5f, 0.5f, 0.5f) };
+    cells.Add(gridPosition, p.mass, ATOMIC_SCALE);
 
-    [unroll]
-    for (int i = -1; i <= 1; i++) {
-        [unroll]
-        for (int j = -1; j <= 1; j++) {
-            [unroll]
-            for (int k = -1; k <= 1; k++) {
-                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, (int3)_ApicGridRes - 1);
-
-                float3 d_pos = grid_pos - (float3)cell_idx;
-                float3 weight_vec = QuadraticBSpline(d_pos);
-                float weight = weight_vec.x * weight_vec.y * weight_vec.z;
-
-                if (weight > 0.0f) {
-                    float mass_contrib = p.mass * weight;
-
-                    // アフィン速度 v_affine = C * d_pos
-                    float3 affine_v = float3(dot(p.c1, d_pos), dot(p.c2, d_pos), dot(p.c3, d_pos));
-                    
-                    // 転写される運動量 = 質量 * (速度 + アフィン速度)
-                    float3 momentum_contrib = mass_contrib * (p.velocity + affine_v);
-                    
-                    uint flat_idx = FlattenIndex(cell_idx);
-                    
-                    int add_mass = (int)(mass_contrib * ATOMIC_SCALE);
-                    int add_velX = (int)(momentum_contrib.x * ATOMIC_SCALE);
-                    int add_velY = (int)(momentum_contrib.y * ATOMIC_SCALE);
-                    int add_velZ = (int)(momentum_contrib.z * ATOMIC_SCALE);
-
-                    InterlockedAdd(_ApicMassInt[flat_idx], add_mass);
-                    InterlockedAdd(_ApicVelIntX[flat_idx], add_velX);
-                    InterlockedAdd(_ApicVelIntY[flat_idx], add_velY);
-                    InterlockedAdd(_ApicVelIntZ[flat_idx], add_velZ);
-                }
-            }
-        }
-    }
+    ApicFaceScatterFields3D faces = {
+        _ApicXMomentum, _ApicYMomentum, _ApicZMomentum,
+        _ApicXWeight, _ApicYWeight, _ApicZWeight, (int3)_ApicGridRes
+    };
+    faces.Add(gridPosition, p.mass, p.velocity, p.c1, p.c2, p.c3, ATOMIC_SCALE);
 }
 
 [numthreads(8, 8, 8)]
 void NormalizeVel (uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes)) return;
-    uint idx = FlattenIndex(id);
-    
-    float mass = (float)_ApicMassInt[idx] / ATOMIC_SCALE;
-    
-    if (mass > 0.0001f) {
-        float vx = ((float)_ApicVelIntX[idx] / ATOMIC_SCALE) / mass;
-        float vy = ((float)_ApicVelIntY[idx] / ATOMIC_SCALE) / mass;
-        float vz = ((float)_ApicVelIntZ[idx] / ATOMIC_SCALE) / mass;
-        
-        _ApicVelIntX[idx] = asint(vx);
-        _ApicVelIntY[idx] = asint(vy);
-        _ApicVelIntZ[idx] = asint(vz);
-    } else {
-        _ApicVelIntX[idx] = 0; 
-        _ApicVelIntY[idx] = 0; 
-        _ApicVelIntZ[idx] = 0;
+    int3 cells = (int3)_ApicGridRes;
+    if (all(id < (uint3)(cells + int3(1, 0, 0)))) {
+        int weight = _ApicXWeightRead.Load(int4(id, 0));
+        bool blocked = id.x == 0 || id.x == cells.x;
+        if (!blocked) blocked = IsObstacle(id) || IsObstacle(id - uint3(1, 0, 0));
+        _ApicXVelocity[id] = !blocked && weight > 0
+            ? (float)_ApicXMomentumRead.Load(int4(id, 0)) / weight : 0.0f;
+    }
+    if (all(id < (uint3)(cells + int3(0, 1, 0)))) {
+        int weight = _ApicYWeightRead.Load(int4(id, 0));
+        bool blocked = id.y == 0 || id.y == cells.y;
+        if (!blocked) blocked = IsObstacle(id) || IsObstacle(id - uint3(0, 1, 0));
+        _ApicYVelocity[id] = !blocked && weight > 0
+            ? (float)_ApicYMomentumRead.Load(int4(id, 0)) / weight : 0.0f;
+    }
+    if (all(id < (uint3)(cells + int3(0, 0, 1)))) {
+        int weight = _ApicZWeightRead.Load(int4(id, 0));
+        bool blocked = id.z == 0 || id.z == cells.z;
+        if (!blocked) blocked = IsObstacle(id) || IsObstacle(id - uint3(0, 0, 1));
+        _ApicZVelocity[id] = !blocked && weight > 0
+            ? (float)_ApicZMomentumRead.Load(int4(id, 0)) / weight : 0.0f;
+    }
+    if (all(id < (uint3)cells)) {
+        uint index = FlattenIndex(id);
+        _ApicMassInt[index] = _ApicCellMassRead.Load(int4(id, 0));
     }
 }
 
 [numthreads(8, 8, 8)]
 void Divergence (uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_ApicGridRes) || IsObstacle(id)) return;
+    if (any(id >= (uint3)_ApicGridRes)) return;
     uint idx = FlattenIndex(id);
+    // Compatibility data for the existing diagnostics only.
+    _ApicVelIntX[idx] = asint(0.5f * (_ApicXVelocityRead.Load(int4(id, 0))
+        + _ApicXVelocityRead.Load(int4(id + uint3(1, 0, 0), 0))));
+    _ApicVelIntY[idx] = asint(0.5f * (_ApicYVelocityRead.Load(int4(id, 0))
+        + _ApicYVelocityRead.Load(int4(id + uint3(0, 1, 0), 0))));
+    _ApicVelIntZ[idx] = asint(0.5f * (_ApicZVelocityRead.Load(int4(id, 0))
+        + _ApicZVelocityRead.Load(int4(id + uint3(0, 0, 1), 0))));
+    if (IsObstacle(id)) return;
 
     float4 center_info = GetSWEBoundaryInfo(id);
     float theta_c = center_info.w;
@@ -385,17 +401,67 @@ void Divergence (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    float vR = GetData(_ApicVelIntX, id + uint3(1, 0, 0), 0, 0.0f);
-    float vL = GetData(_ApicVelIntX, id - uint3(1, 0, 0), 0, 0.0f);
-    float vU = GetData(_ApicVelIntY, id + uint3(0, 1, 0), 1, 0.0f);
-    float vD = GetData(_ApicVelIntY, id - uint3(0, 1, 0), 1, 0.0f);
-    float vF = GetData(_ApicVelIntZ, id + uint3(0, 0, 1), 2, 0.0f);
-    float vB = GetData(_ApicVelIntZ, id - uint3(0, 0, 1), 2, 0.0f);
-
-    float div = (vR - vL + vU - vD + vF - vB) / (2.0f * _dxApic);
+    float div = (_ApicXVelocityRead.Load(int4(id + uint3(1, 0, 0), 0))
+        - _ApicXVelocityRead.Load(int4(id, 0))
+        + _ApicYVelocityRead.Load(int4(id + uint3(0, 1, 0), 0))
+        - _ApicYVelocityRead.Load(int4(id, 0))
+        + _ApicZVelocityRead.Load(int4(id + uint3(0, 0, 1), 0))
+        - _ApicZVelocityRead.Load(int4(id, 0))) / _dxApic;
     
     // thetaはSWEの境界を考慮した係数
     _ApicDivergence[idx] = -(_dxApic * _dxApic / _dtApic) * div * theta_c;
+}
+
+// The pressure system is cell-centered; the gradient belongs on each face.
+// Air pressure is zero and a face touching solid/domain boundary has no flow.
+[numthreads(8, 8, 8)]
+void ProjectFaces(uint3 id : SV_DispatchThreadID) {
+    int3 cells = (int3)_ApicGridRes;
+    if (all(id < (uint3)(cells + int3(1, 0, 0)))) {
+        if (id.x == 0 || id.x == cells.x) {
+            _ApicXVelocity[id] = 0.0f;
+        } else {
+            uint left = FlattenIndex(id - uint3(1, 0, 0));
+            uint right = FlattenIndex(id);
+            uint leftType = _PressureCellType[left], rightType = _PressureCellType[right];
+            if (leftType == 1 || rightType == 1) _ApicXVelocity[id] = 0.0f;
+            else if (leftType == 2 || rightType == 2) {
+                float pL = leftType == 2 ? _ApicPressure_W[left] : 0.0f;
+                float pR = rightType == 2 ? _ApicPressure_W[right] : 0.0f;
+                _ApicXVelocity[id] -= _dtApic * (pR - pL) / _dxApic;
+            }
+        }
+    }
+    if (all(id < (uint3)(cells + int3(0, 1, 0)))) {
+        if (id.y == 0 || id.y == cells.y) {
+            _ApicYVelocity[id] = 0.0f;
+        } else {
+            uint lower = FlattenIndex(id - uint3(0, 1, 0));
+            uint upper = FlattenIndex(id);
+            uint lowerType = _PressureCellType[lower], upperType = _PressureCellType[upper];
+            if (lowerType == 1 || upperType == 1) _ApicYVelocity[id] = 0.0f;
+            else if (lowerType == 2 || upperType == 2) {
+                float pL = lowerType == 2 ? _ApicPressure_W[lower] : 0.0f;
+                float pR = upperType == 2 ? _ApicPressure_W[upper] : 0.0f;
+                _ApicYVelocity[id] -= _dtApic * (pR - pL) / _dxApic;
+            }
+        }
+    }
+    if (all(id < (uint3)(cells + int3(0, 0, 1)))) {
+        if (id.z == 0 || id.z == cells.z) {
+            _ApicZVelocity[id] = 0.0f;
+        } else {
+            uint back = FlattenIndex(id - uint3(0, 0, 1));
+            uint front = FlattenIndex(id);
+            uint backType = _PressureCellType[back], frontType = _PressureCellType[front];
+            if (backType == 1 || frontType == 1) _ApicZVelocity[id] = 0.0f;
+            else if (backType == 2 || frontType == 2) {
+                float pL = backType == 2 ? _ApicPressure_W[back] : 0.0f;
+                float pR = frontType == 2 ? _ApicPressure_W[front] : 0.0f;
+                _ApicZVelocity[id] -= _dtApic * (pR - pL) / _dxApic;
+            }
+        }
+    }
 }
 
 [numthreads(64, 1, 1)]
@@ -407,72 +473,11 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     APICParticle p = _ApicParticle[index];
     if (p.mass <= 0.0f) return;
 
-    // APIC空間のオフセット
-    float3 apic_origin = GetAPICOrigin();
-    float3 local_pos = p.position - apic_origin;
-    float3 grid_pos = (local_pos / _dxApic) - 0.5f;
-    int3 base_idx = (int3)floor(grid_pos + 0.5f);
-
-    float3 pic_velocity = 0.0f;
-    float3 new_c1 = 0.0f;
-    float3 new_c2 = 0.0f;
-    float3 new_c3 = 0.0f;
-
-    [unroll]
-    for (int i = -1; i <= 1; i++) {
-        [unroll]
-        for (int j = -1; j <= 1; j++) {
-            [unroll]
-            for (int k = -1; k <= 1; k++) {
-                int3 cell_idx = clamp(base_idx + int3(i, j, k), 0, (int3)_ApicGridRes - 1);
-
-                uint flat_idx = FlattenIndex(cell_idx);
-
-                float3 corrected_vel = 0.0f;
-                float3 vel_star = float3(asfloat(_ApicVelIntX[flat_idx]), asfloat(_ApicVelIntY[flat_idx]), asfloat(_ApicVelIntZ[flat_idx]));
-
-                // もしセル自体が障害物なら、そこから流体の圧力は受け取らない（速度0）
-                if (IsObstacle(cell_idx)) {
-                    corrected_vel = vel_star;
-                } else {
-                    float p_center_raw = _ApicPressure_W[flat_idx];
-
-                    float pR = max(0.0f, GetData(_ApicPressure_W, cell_idx + uint3(1, 0, 0), 0, p_center_raw));
-                    float pL = max(0.0f, GetData(_ApicPressure_W, cell_idx - uint3(1, 0, 0), 0, p_center_raw));
-                    float pU = max(0.0f, GetData(_ApicPressure_W, cell_idx + uint3(0, 1, 0), 1, p_center_raw));
-                    float pD = max(0.0f, GetData(_ApicPressure_W, cell_idx - uint3(0, 1, 0), 1, p_center_raw));
-                    float pF = max(0.0f, GetData(_ApicPressure_W, cell_idx + uint3(0, 0, 1), 2, p_center_raw));
-                    float pB = max(0.0f, GetData(_ApicPressure_W, cell_idx - uint3(0, 0, 1), 2, p_center_raw));
-                    
-                    float3 grad_p = float3(pR - pL, pU - pD, pF - pB) / (2.0f * _dxApic);
-                    float3 vel_star = float3(asfloat(_ApicVelIntX[flat_idx]), asfloat(_ApicVelIntY[flat_idx]), asfloat(_ApicVelIntZ[flat_idx]));
-                    
-                    corrected_vel = vel_star - _dtApic * grad_p;
-                }
-
-                float3 d_pos = grid_pos - (float3)cell_idx;
-                float3 weight_vec = QuadraticBSpline(d_pos);
-                float weight = weight_vec.x * weight_vec.y * weight_vec.z;
-                pic_velocity += corrected_vel * weight;
-
-                new_c1 += weight * corrected_vel.x * d_pos;
-                new_c2 += weight * corrected_vel.y * d_pos;
-                new_c3 += weight * corrected_vel.z * d_pos;
-            }
-        }
-    }
-
-    float margin = 0.5f; 
-    if (any(grid_pos < margin) || any(grid_pos > _ApicGridRes - 1.0f - margin)) {
-        new_c1 = 0.0f;
-        new_c2 = 0.0f;
-        new_c3 = 0.0f;
-    }
-
-    p.velocity = pic_velocity;
-    p.c1 = new_c1 * 4.0f;
-    p.c2 = new_c2 * 4.0f;
-    p.c3 = new_c3 * 4.0f;
+    float3 gridPosition = ApicGridPosition(p.position, GetAPICOrigin(), _dxApic);
+    ApicFaceVelocityFields3D faces = {
+        _ApicXVelocityRead, _ApicYVelocityRead, _ApicZVelocityRead, (int3)_ApicGridRes
+    };
+    faces.SampleAffine(gridPosition, p.velocity, p.c1, p.c2, p.c3);
     _ApicParticle[index] = p;
 }
 

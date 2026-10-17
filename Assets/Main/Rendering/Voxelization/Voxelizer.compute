@@ -5,6 +5,7 @@
 #pragma kernel BlurY
 #pragma kernel BlurZ
 #pragma kernel MarchingCubes
+#pragma kernel SetupSurfaceDispatchArgs
 
 #include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
 
@@ -38,6 +39,28 @@ StructuredBuffer<int> _TriTable;
 StructuredBuffer<int2> _EdgeToVertexTable;
 StructuredBuffer<uint> _ActiveParticleList_R;
 ByteAddressBuffer _ActiveParticleCount;
+RWStructuredBuffer<uint> _VoxelDispatchArgs;
+RWStructuredBuffer<uint> _MarchingDispatchArgs;
+RWStructuredBuffer<uint> _SplashDrawArgs;
+
+[numthreads(1, 1, 1)]
+void SetupSurfaceDispatchArgs(uint3 id : SV_DispatchThreadID) {
+    uint activeCount = _ActiveParticleCount.Load(0);
+    uint enabled = activeCount > 0 ? 1u : 0u;
+
+    _VoxelDispatchArgs[0] = ((_GridSize.x + 7) / 8) * enabled;
+    _VoxelDispatchArgs[1] = ((_GridSize.y + 7) / 8) * enabled;
+    _VoxelDispatchArgs[2] = ((_GridSize.z + 7) / 8) * enabled;
+
+    _MarchingDispatchArgs[0] = ((_GridSize.x + 3) / 4) * enabled;
+    _MarchingDispatchArgs[1] = ((_GridSize.y + 3) / 4) * enabled;
+    _MarchingDispatchArgs[2] = ((_GridSize.z + 3) / 4) * enabled;
+
+    _SplashDrawArgs[0] = activeCount * 6;
+    _SplashDrawArgs[1] = 1;
+    _SplashDrawArgs[2] = 0;
+    _SplashDrawArgs[3] = 0;
+}
 
 Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;

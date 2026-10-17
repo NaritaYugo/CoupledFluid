@@ -10,6 +10,7 @@ namespace FluidSimulation
         public readonly ApicKernels apicKernels;
         public readonly VoxelizerKernels voxKernels;
         public readonly SimulationBuffers buffers = new();
+        public SimulationTextures textures;
         public readonly float dxSwe, dxApic;
         public readonly Vector2Int sweGridRes;
         public readonly Vector3Int apicGridRes;
@@ -43,6 +44,8 @@ namespace FluidSimulation
         public void SwapSweBuffers() => (buffers.sweStateRead, buffers.sweStateWrite) = (buffers.sweStateWrite, buffers.sweStateRead);
         public void Dispose()
         {
+            textures?.Dispose();
+            textures = null;
             buffers.Dispose();
             UnityEngine.Object.Destroy(sweCS);
             UnityEngine.Object.Destroy(apicCS);

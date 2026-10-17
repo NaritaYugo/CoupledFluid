@@ -1,6 +1,6 @@
 // Fluid-specific assembly only. PCG/Jacobi know nothing about these cell types.
 
-RWStructuredBuffer<uint> _PressureCellType; // 0 = air, 1 = solid, 2 = unknown.
+// _PressureCellType is declared by APICSolver.compute. 0 = air, 1 = solid, 2 = fluid.
 RWStructuredBuffer<float4> _PressureCoefficients; // diagonal, +x, +y, +z.
 float _PressureDiagonalShift;
 

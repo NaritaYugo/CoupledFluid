@@ -27,6 +27,9 @@ namespace FluidSimulation
         public ComputeBuffer edgeToVertexTable;
         public ComputeBuffer triangle;
         public ComputeBuffer drawArgs;
+        public ComputeBuffer voxelDispatchArgs;
+        public ComputeBuffer marchingDispatchArgs;
+        public ComputeBuffer splashDrawArgs;
         public ComputeBuffer triTable;
         public ComputeBuffer edgeTable;
         public ComputeBuffer voxelBlurA;
@@ -57,6 +60,9 @@ namespace FluidSimulation
             edgeToVertexTable?.Release(); edgeToVertexTable = null;
             triangle?.Release(); triangle = null;
             drawArgs?.Release(); drawArgs = null;
+            voxelDispatchArgs?.Release(); voxelDispatchArgs = null;
+            marchingDispatchArgs?.Release(); marchingDispatchArgs = null;
+            splashDrawArgs?.Release(); splashDrawArgs = null;
             triTable?.Release(); triTable = null;
             edgeTable?.Release(); edgeTable = null;
             voxelBlurA?.Release(); voxelBlurA = null;

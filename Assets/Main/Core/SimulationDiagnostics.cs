@@ -14,13 +14,13 @@ namespace FluidSimulation
         private ComputeShader m_DiagnosticsShader;
         private ComputeBuffer m_DiagnosticPartials;
         private ComputeBuffer m_DiagnosticSweEvents, m_DiagnosticSublimationEvents;
-        private ComputeBuffer m_DiagnosticParticleEvents, m_DiagnosticProjectedVelocity;
+        private ComputeBuffer m_DiagnosticParticleEvents;
         private StreamWriter m_DiagnosticsWriter;
         private AsyncGPUReadbackRequest m_DiagnosticRequest;
         private bool m_DiagnosticReadbackPending;
         private int m_SweGroups, m_ParticleGroups, m_GridGroups;
         private int m_SweKernel, m_ParticleKernel, m_GridKernel;
-        private int m_ClearEventsKernel, m_ProjectGridKernel, m_ProjectSumKernel;
+        private int m_ClearEventsKernel, m_ProjectSumKernel;
         private bool m_DiagnosticEventsActive;
         private double m_DiagnosticsStartedAt;
         private double m_DiagnosticWallTime, m_DiagnosticSimTime, m_DiagnosticSubsteps;
@@ -73,13 +73,11 @@ namespace FluidSimulation
                 m_GridGroups = (state.apicGridRes.x * state.apicGridRes.y * state.apicGridRes.z + 255) / 256;
                 m_DiagnosticPartials = new ComputeBuffer(2 * m_SweGroups + m_ParticleGroups + 2 * m_GridGroups,
                 sizeof(float) * 4);
-                m_DiagnosticProjectedVelocity = new ComputeBuffer(apicCells, sizeof(float) * 3);
 
                 m_SweKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumSwe");
                 m_ParticleKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumParticles");
                 m_GridKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumApicGrid");
                 m_ClearEventsKernel = RequiredKernel.Find(m_DiagnosticsShader, "ClearEvents");
-                m_ProjectGridKernel = RequiredKernel.Find(m_DiagnosticsShader, "BuildProjectedGrid");
                 m_ProjectSumKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumProjectedGrid");
                 m_DiagnosticsShader.SetInts("_SweSize", state.sweGridRes.x, state.sweGridRes.y);
                 // APIC's compute grid uses x, horizontal z, vertical y in that order.
@@ -211,18 +209,11 @@ namespace FluidSimulation
                 m_DiagnosticsShader.SetBuffer(m_GridKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_GridKernel, m_GridGroups, 1, 1);
 
-                m_DiagnosticsShader.SetFloat("_ApicDt", dtApic);
-                m_DiagnosticsShader.SetBuffer(m_ProjectGridKernel, "_GridVelocityX", state.buffers.apicGridVelX);
-                m_DiagnosticsShader.SetBuffer(m_ProjectGridKernel, "_GridVelocityY", state.buffers.apicGridVelY);
-                m_DiagnosticsShader.SetBuffer(m_ProjectGridKernel, "_GridVelocityZ", state.buffers.apicGridVelZ);
-                m_DiagnosticsShader.SetBuffer(m_ProjectGridKernel, "_Pressure", state.buffers.apicPressureWrite);
-                m_DiagnosticsShader.SetBuffer(m_ProjectGridKernel, "_ProjectedVelocity", m_DiagnosticProjectedVelocity);
-                m_DiagnosticsShader.SetTexture(m_ProjectGridKernel, "_TerrainHeightMap", state.terrainHeightMap);
-                m_DiagnosticsShader.Dispatch(m_ProjectGridKernel, m_GridGroups, 1, 1);
-
                 m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups + m_GridGroups);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_GridMass", state.buffers.apicGridMass);
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_ProjectedVelocity", m_DiagnosticProjectedVelocity);
+                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceX", state.textures.xVelocity);
+                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceY", state.textures.yVelocity);
+                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceZ", state.textures.zVelocity);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_ProjectSumKernel, m_GridGroups, 1, 1);
@@ -369,8 +360,6 @@ namespace FluidSimulation
                 m_DiagnosticsWriter = null;
                 m_DiagnosticPartials?.Release();
                 m_DiagnosticPartials = null;
-                m_DiagnosticProjectedVelocity?.Release();
-                m_DiagnosticProjectedVelocity = null;
                 m_DiagnosticSweEvents?.Release();
                 m_DiagnosticSweEvents = null;
                 m_DiagnosticSublimationEvents?.Release();

@@ -74,19 +74,4 @@ inline uint FlattenIndex(uint3 id) {
     return id.z * (_ApicGridRes.x * _ApicGridRes.y) + id.y * _ApicGridRes.x + id.x;
 }
 
-inline bool HasParticles(uint3 id) {
-    int flatIdx = FlattenIndex(id);
-    return _ApicMassInt[flatIdx] > 0;
-}
-
-inline float GetData(RWStructuredBuffer<int> buffer, uint3 id, uint axis, float defaultValue) {
-    if (any(id >= (uint3)_ApicGridRes) || IsObstacle(id)) return defaultValue;
-    return asfloat(buffer[FlattenIndex(id)]);
-}
-
-inline float GetData(RWStructuredBuffer<float> buffer, uint3 id, uint axis, float defaultValue) {
-    if (any(id >= (uint3)_ApicGridRes) || IsObstacle(id)) return defaultValue;
-    return buffer[FlattenIndex(id)];
-}
-
 #endif

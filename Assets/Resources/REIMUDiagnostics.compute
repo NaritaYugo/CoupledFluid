@@ -2,7 +2,6 @@
 #pragma kernel SumParticles
 #pragma kernel SumApicGrid
 #pragma kernel ClearEvents
-#pragma kernel BuildProjectedGrid
 #pragma kernel SumProjectedGrid
 
 #include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
@@ -14,13 +13,11 @@ StructuredBuffer<int> _GridVelocityX;
 StructuredBuffer<int> _GridVelocityY;
 StructuredBuffer<int> _GridVelocityZ;
 StructuredBuffer<float> _PressureRhs;
-StructuredBuffer<float> _Pressure;
 StructuredBuffer<float> _LinearResidual;
 RWStructuredBuffer<float4> _SweEvents;
 RWStructuredBuffer<float> _SublimationEvents;
 RWStructuredBuffer<float2> _ParticleEvents;
-RWStructuredBuffer<float3> _ProjectedVelocity;
-Texture2D<float> _TerrainHeightMap;
+Texture3D<float> _ProjectedFaceX, _ProjectedFaceY, _ProjectedFaceZ;
 RWStructuredBuffer<float4> _Partials;
 
 int2 _SweSize;
@@ -30,7 +27,6 @@ int _OutputOffset;
 int _SweGroupCount;
 float _SweCellSize;
 float _ApicCellSize;
-float _ApicDt;
 
 groupshared float4 _SharedSum[256];
 
@@ -107,49 +103,6 @@ float3 GridVelocity(int3 cell)
         asfloat(_GridVelocityY[index]), asfloat(_GridVelocityZ[index]));
 }
 
-bool IsObstacle(int3 cell)
-{
-    int sweX = clamp((int)floor(((float)cell.x + 0.5) * _ApicCellSize / _SweCellSize), 0, _SweSize.x - 1);
-    int sweY = clamp((int)floor(((float)cell.y + 0.5) * _ApicCellSize / _SweCellSize), 0, _SweSize.y - 1);
-    int flippedY = _SweSize.y - 1 - sweY;
-    float bed = _TerrainHeightMap.Load(int3(sweX, flippedY, 0)).r;
-    float bottom = ((float)cell.z - (float)_ApicSize.z * 0.5) * _ApicCellSize;
-    return bottom <= bed;
-}
-
-float NeighborPressure(int3 cell, int axis, float center)
-{
-    if (any(cell < 0) || any(cell >= _ApicSize) || IsObstacle(cell))
-        return center;
-    return _Pressure[Flatten(cell)];
-}
-
-[numthreads(256, 1, 1)]
-void BuildProjectedGrid(uint3 id : SV_DispatchThreadID)
-{
-    uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
-    if (id.x >= count) return;
-    uint xy = (uint)(_ApicSize.x * _ApicSize.y);
-    int z = (int)(id.x / xy);
-    uint remainder = id.x - (uint)z * xy;
-    int y = (int)(remainder / (uint)_ApicSize.x);
-    int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
-    int3 cell = int3(x, y, z);
-    float3 velocity = GridVelocity(cell);
-    if (!IsObstacle(cell))
-    {
-        float center = _Pressure[id.x];
-        float pR = max(0.0, NeighborPressure(cell + int3(1, 0, 0), 0, center));
-        float pL = max(0.0, NeighborPressure(cell - int3(1, 0, 0), 0, center));
-        float pU = max(0.0, NeighborPressure(cell + int3(0, 1, 0), 1, center));
-        float pD = max(0.0, NeighborPressure(cell - int3(0, 1, 0), 1, center));
-        float pF = max(0.0, NeighborPressure(cell + int3(0, 0, 1), 2, center));
-        float pB = max(0.0, NeighborPressure(cell - int3(0, 0, 1), 2, center));
-        velocity -= _ApicDt * float3(pR - pL, pU - pD, pF - pB) / (2.0 * _ApicCellSize);
-    }
-    _ProjectedVelocity[id.x] = velocity;
-}
-
 [numthreads(256, 1, 1)]
 void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
 {
@@ -165,12 +118,12 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
         int3 cell = int3(x, y, z);
         if (all(cell > 0) && all(cell < _ApicSize - 1))
         {
-            float div = (_ProjectedVelocity[Flatten(cell + int3(1, 0, 0))].x
-                - _ProjectedVelocity[Flatten(cell - int3(1, 0, 0))].x
-                + _ProjectedVelocity[Flatten(cell + int3(0, 1, 0))].y
-                - _ProjectedVelocity[Flatten(cell - int3(0, 1, 0))].y
-                + _ProjectedVelocity[Flatten(cell + int3(0, 0, 1))].z
-                - _ProjectedVelocity[Flatten(cell - int3(0, 0, 1))].z) / (2.0 * _ApicCellSize);
+            float div = (_ProjectedFaceX.Load(int4(cell + int3(1, 0, 0), 0))
+                - _ProjectedFaceX.Load(int4(cell, 0))
+                + _ProjectedFaceY.Load(int4(cell + int3(0, 1, 0), 0))
+                - _ProjectedFaceY.Load(int4(cell, 0))
+                + _ProjectedFaceZ.Load(int4(cell + int3(0, 0, 1), 0))
+                - _ProjectedFaceZ.Load(int4(cell, 0))) / _ApicCellSize;
             value = float4(abs(div), abs(_LinearResidual[id.x]), 1.0, 0.0);
         }
     }

@@ -39,6 +39,15 @@ namespace FluidSimulation
             shader.Dispatch(build, groups.x, groups.y, groups.z);
             solver.Solve(matrix, state.buffers.apicPressureWrite, state.buffers.apicDivergence, settings.Iterations,
                 settings.Method, settings.RelativeTolerance, settings.AbsoluteTolerance, settings.JacobiRelaxation);
+
+            int project = state.apicKernels.ProjectFaces;
+            shader.SetTexture(project, "_ApicXVelocity", state.textures.xVelocity);
+            shader.SetTexture(project, "_ApicYVelocity", state.textures.yVelocity);
+            shader.SetTexture(project, "_ApicZVelocity", state.textures.zVelocity);
+            shader.SetBuffer(project, "_PressureCellType", cellTypes);
+            shader.SetBuffer(project, "_ApicPressure_W", state.buffers.apicPressureWrite);
+            shader.Dispatch(project, (state.apicGridRes.x + 8) / 8,
+                (state.apicGridRes.z + 8) / 8, (state.apicGridRes.y + 8) / 8);
         }
         public void Dispose()
         {

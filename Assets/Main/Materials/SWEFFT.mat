@@ -95,8 +95,10 @@ Material:
     - _Causticspow: 6.2
     - _CurrentGridSize: 0.78125
     - _Density: 0.04
+    - _FullQualityDistance: 90
     - _DistortionStrength: 1.06
     - _Float: 1.47
+    - _LodBlendDistance: 30
     - _FoamIntensity: 0.1
     - _FoamMulti: 1.4
     - _FoamTexSize: 0.89
