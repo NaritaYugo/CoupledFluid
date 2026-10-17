@@ -7,6 +7,23 @@ namespace FluidSimulation
         private readonly SimulationState state;
         private readonly OceanGridGenerator grid;
         private readonly Material fluidMeshMaterial, splashMaterial, fftOceanMaterial;
+        private Material pendingFluid, pendingSplash, pendingOcean;
+        private bool appearancePending;
+
+        public void ApplyAppearance(Material fluid, Material splash, Material ocean)
+        {
+            pendingFluid = fluid;
+            pendingSplash = splash;
+            pendingOcean = ocean;
+            appearancePending = true;
+        }
+
+        private static void CopyAppearance(Material source, Material destination)
+        {
+            if (source == null || destination == null) return;
+            destination.shader = source.shader;
+            destination.CopyPropertiesFromMaterial(source);
+        }
         public OceanSurfaceRenderer(SimulationState state, Material fluid, Material splash, Material ocean, OceanGridGenerator grid)
         {
             this.state = state;
@@ -56,6 +73,14 @@ namespace FluidSimulation
 
         public void Render()
         {
+            // Apply before binding GPU resources, so asset properties cannot overwrite live bindings.
+            if (appearancePending)
+            {
+                CopyAppearance(pendingFluid, fluidMeshMaterial);
+                CopyAppearance(pendingSplash, splashMaterial);
+                CopyAppearance(pendingOcean, fftOceanMaterial);
+                appearancePending = false;
+            }
             Vector3Int voxelGridRes = state.apicGridRes * state.settings.Surface.CellsPerApicCell;
             Vector3Int tgVoxel = (voxelGridRes + new Vector3Int(7, 7, 7)) / 8;
             Vector3Int tgMarching = (voxelGridRes + new Vector3Int(3, 3, 3)) / 4;

@@ -70,6 +70,11 @@ public partial class SimulationManager : MonoBehaviour
 
     private void OnValidate() => EnsureSettings();
 
+    public void ApplyAppearance()
+    {
+        simulation?.ApplyAppearance(fluidMeshMaterial, splashMaterial, fftOceanMaterial);
+    }
+
     [ContextMenu("Restart Simulation (apply settings)")]
     public void RestartSimulation()
     {

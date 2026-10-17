@@ -165,6 +165,12 @@ namespace FluidSimulation
             state.sweCS.SetBuffer(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.buffers.deltaHu);
             state.sweCS.SetBuffer(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.buffers.deltaHv);
         }
+        public void ApplyAppearance(Material fluid, Material splash, Material ocean)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
+            renderer.ApplyAppearance(fluid, splash, ocean);
+        }
+
         public void Dispose()
         {
             if (disposed) return;
