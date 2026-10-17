@@ -35,10 +35,10 @@ Shader "APICSplash"
                 float3 c3;          float pad_c3;
             };
 
-            StructuredBuffer<APICParticle> APIC_Particle_Buffer;
-            StructuredBuffer<float> VoxelGrid_FinalDensity; 
+            StructuredBuffer<APICParticle> _ApicParticle;
+            StructuredBuffer<float> _VoxelFinalDensity;
             
-            float3 _ApicWorldOffset;
+            float2 _WorldOffset;
             float3 _GridSize;
             float _CellSize;
             float _MinSize;
@@ -61,18 +61,18 @@ Shader "APICSplash"
                 uint particleIndex = vertexID / 6;
                 uint cornerIndex = vertexID % 6;
 
-                APICParticle p = APIC_Particle_Buffer[particleIndex];
+                APICParticle p = _ApicParticle[particleIndex];
                 
-                float3 origin_zup = _ApicWorldOffset;
-                origin_zup.z -= (_GridSize.z * _CellSize) * 0.5f;
+                float3 origin_zup = float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f);
 
                 float3 localPos_zup = p.position - origin_zup;
                 int3 idx_zup = (int3)round(localPos_zup / _CellSize);
+                int3 gridSize = (int3)_GridSize;
 
                 float density = 0.0;
-                if (all(idx_zup >= 0) && all(idx_zup < _GridSize)) {
-                    int flatIdx = idx_zup.x + idx_zup.y * _GridSize.x + idx_zup.z * _GridSize.x * _GridSize.yy;
-                    density = VoxelGrid_FinalDensity[flatIdx];
+                if (all(idx_zup >= 0) && all(idx_zup < gridSize)) {
+                    int flatIdx = idx_zup.x + idx_zup.y * gridSize.x + idx_zup.z * gridSize.x * gridSize.y;
+                    density = _VoxelFinalDensity[flatIdx];
                 }
 
                 float3 unityPos = float3(p.position.x, p.position.z, p.position.y);

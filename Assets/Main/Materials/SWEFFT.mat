@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: SWEFFT
-  m_Shader: {fileID: -6465566751694194690, guid: f21b0f17b233d8f45b652f4603d4d593, type: 3}
+  m_Shader: {fileID: 4800000, guid: f21b0f17b233d8f45b652f4603d4d593, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -64,6 +64,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _SkyReflectionTex:
+        m_Texture: {fileID: 2800000, guid: 4d306e58256d62f469656949d00cae90, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _Texture2DAsset_6475381b5ca2483c8c664fca6c39726f_Out_0_Texture2D:
         m_Texture: {fileID: 2800000, guid: 1551ee3503d53194883e25a860ce6984, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -99,12 +103,15 @@ Material:
     - _MeshSize: 150
     - _QueueControl: 1
     - _QueueOffset: 0
+    - _ReflectionStrength: 1
     - _RelectionIntensity: -24.3
     - _SWE_ToralSize: 0
     - _SWE_TotalSize: 32
     - _Size0: 20
     - _Size1: 80
     - _Size2: 320
+    - _SkyReflectionRotation: 95
+    - _SweWidth: 128
     - _Tranparency: 6.5
     - _VoronoiDensity: 188.5
     - _dxSwe: 0.5
@@ -127,7 +134,7 @@ Material:
     - _ShallowWaterColor: {r: 0.61548597, g: 0.9622642, b: 0.8948351, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
     - _WaterColor: {r: 0.3136418, g: 0.81886786, b: 0.7898319, a: 1}
-    - _WorldOffset: {r: -97.7, g: 35.4, b: 0, a: 0}
+    - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
