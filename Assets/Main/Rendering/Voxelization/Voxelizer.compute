@@ -67,7 +67,7 @@ inline float3 GetVoxelOrigin() {
     return float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f);
 }
 
-[numthreads(8,8,8)]
+[numthreads(8, 8, 8)]
 void ClearVoxelGrid(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_GridSize)) return;
     int flatIdx = id.x + id.y * _GridSize.x + id.z * _GridSize.x * _GridSize.y;
@@ -78,7 +78,7 @@ void ClearVoxelGrid(uint3 id : SV_DispatchThreadID) {
 }
 
 // APIC粒子のスプラッティング
-[numthreads(64,1,1)]
+[numthreads(64, 1, 1)]
 void SplatParticles(uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
@@ -117,7 +117,10 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
             for (int y = 0; y <= 1; y++) {
                 [unroll]
                 for (int x = 0; x <= 1; x++) {
-                    float weight = (x == 0 ? 1.0f - f.x : f.x) * (y == 0 ? 1.0f - f.y : f.y) * (z == 0 ? 1.0f - f.z : f.z);
+                    float wx = x == 0 ? 1.0f - f.x : f.x;
+                    float wy = y == 0 ? 1.0f - f.y : f.y;
+                    float wz = z == 0 ? 1.0f - f.z : f.z;
+                    float weight = wx * wy * wz;
                     int offset = x + y * row + z * slice;
                     InterlockedAdd(_VoxelDensity[baseFlatIdx + offset], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
                 }
@@ -134,7 +137,10 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
                     int3 voxelIdx = baseIdx + int3(x, y, z);
                     if (any(voxelIdx < 0) || any(voxelIdx >= _GridSize)) continue;
 
-                    float weight = (x == 0 ? 1.0f - f.x : f.x) * (y == 0 ? 1.0f - f.y : f.y) * (z == 0 ? 1.0f - f.z : f.z);
+                    float wx = x == 0 ? 1.0f - f.x : f.x;
+                    float wy = y == 0 ? 1.0f - f.y : f.y;
+                    float wz = z == 0 ? 1.0f - f.z : f.z;
+                    float weight = wx * wy * wz;
                     int flatIdx = voxelIdx.x + voxelIdx.y * row + voxelIdx.z * slice;
                     InterlockedAdd(_VoxelDensity[flatIdx], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
                 }
@@ -144,7 +150,7 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
 }
 
 // SWE水面のスプラッティング
-[numthreads(8,8,8)]
+[numthreads(8, 8, 8)]
 void SplatSWE(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_GridSize)) return;
 
@@ -183,7 +189,7 @@ void SplatSWE(uint3 id : SV_DispatchThreadID) {
 }
 
 // 密度ブラー
-[numthreads(8,8,8)]
+[numthreads(8, 8, 8)]
 void BlurX(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_GridSize)) return;
     
@@ -201,7 +207,7 @@ void BlurX(uint3 id : SV_DispatchThreadID) {
     _VoxelBlurA[id.x + baseIdx] = (dL * 0.25f + dC * 0.5f + dR * 0.25f) / ATOMIC_SCALE;
 }
 
-[numthreads(8,8,8)]
+[numthreads(8, 8, 8)]
 void BlurY(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_GridSize)) return;
     
@@ -219,7 +225,7 @@ void BlurY(uint3 id : SV_DispatchThreadID) {
     _VoxelBlurB[id.x + id.y * row + id.z * slice] = dD * 0.25f + dC * 0.5f + dU * 0.25f;
 }
 
-[numthreads(8,8,8)]
+[numthreads(8, 8, 8)]
 void BlurZ(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_GridSize)) return;
     
@@ -317,36 +323,52 @@ float GetAeration(float3 pos_zup, float radius) {
 // ==========================================
 // マーチングキューブ
 // ==========================================
-[numthreads(4,4,4)]
+[numthreads(4, 4, 4)]
 void MarchingCubes(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)(_GridSize - 1))) return;
 
     float3 p[8];
-    p[0] = (id + float3(0,0,0)) * _CellSize; p[1] = (id + float3(1,0,0)) * _CellSize;
-    p[2] = (id + float3(1,1,0)) * _CellSize; p[3] = (id + float3(0,1,0)) * _CellSize;
-    p[4] = (id + float3(0,0,1)) * _CellSize; p[5] = (id + float3(1,0,1)) * _CellSize;
-    p[6] = (id + float3(1,1,1)) * _CellSize; p[7] = (id + float3(0,1,1)) * _CellSize;
+    p[0] = (id + float3(0, 0, 0)) * _CellSize;
+    p[1] = (id + float3(1, 0, 0)) * _CellSize;
+    p[2] = (id + float3(1, 1, 0)) * _CellSize;
+    p[3] = (id + float3(0, 1, 0)) * _CellSize;
+    p[4] = (id + float3(0, 0, 1)) * _CellSize;
+    p[5] = (id + float3(1, 0, 1)) * _CellSize;
+    p[6] = (id + float3(1, 1, 1)) * _CellSize;
+    p[7] = (id + float3(0, 1, 1)) * _CellSize;
 
     float val[8];
-    val[0] = GetFinalDensity(id + int3(0,0,0)); val[1] = GetFinalDensity(id + int3(1,0,0));
-    val[2] = GetFinalDensity(id + int3(1,1,0)); val[3] = GetFinalDensity(id + int3(0,1,0));
-    val[4] = GetFinalDensity(id + int3(0,0,1)); val[5] = GetFinalDensity(id + int3(1,0,1));
-    val[6] = GetFinalDensity(id + int3(1,1,1)); val[7] = GetFinalDensity(id + int3(0,1,1));
+    val[0] = GetFinalDensity(id + int3(0, 0, 0));
+    val[1] = GetFinalDensity(id + int3(1, 0, 0));
+    val[2] = GetFinalDensity(id + int3(1, 1, 0));
+    val[3] = GetFinalDensity(id + int3(0, 1, 0));
+    val[4] = GetFinalDensity(id + int3(0, 0, 1));
+    val[5] = GetFinalDensity(id + int3(1, 0, 1));
+    val[6] = GetFinalDensity(id + int3(1, 1, 1));
+    val[7] = GetFinalDensity(id + int3(0, 1, 1));
 
     int cubeIndex = 0;
-    if (val[0] < _IsoLevel) cubeIndex |= 1; if (val[1] < _IsoLevel) cubeIndex |= 2;
-    if (val[2] < _IsoLevel) cubeIndex |= 4; if (val[3] < _IsoLevel) cubeIndex |= 8;
-    if (val[4] < _IsoLevel) cubeIndex |= 16; if (val[5] < _IsoLevel) cubeIndex |= 32;
-    if (val[6] < _IsoLevel) cubeIndex |= 64; if (val[7] < _IsoLevel) cubeIndex |= 128;
+    if (val[0] < _IsoLevel) cubeIndex |= 1;
+    if (val[1] < _IsoLevel) cubeIndex |= 2;
+    if (val[2] < _IsoLevel) cubeIndex |= 4;
+    if (val[3] < _IsoLevel) cubeIndex |= 8;
+    if (val[4] < _IsoLevel) cubeIndex |= 16;
+    if (val[5] < _IsoLevel) cubeIndex |= 32;
+    if (val[6] < _IsoLevel) cubeIndex |= 64;
+    if (val[7] < _IsoLevel) cubeIndex |= 128;
 
     int edges = _EdgeTable[cubeIndex];
     if (edges == 0) return;
 
     float3 voxel_origin = GetVoxelOrigin();
-    p[0] += voxel_origin; p[1] += voxel_origin;
-    p[2] += voxel_origin; p[3] += voxel_origin;
-    p[4] += voxel_origin; p[5] += voxel_origin;
-    p[6] += voxel_origin; p[7] += voxel_origin;
+    p[0] += voxel_origin;
+    p[1] += voxel_origin;
+    p[2] += voxel_origin;
+    p[3] += voxel_origin;
+    p[4] += voxel_origin;
+    p[5] += voxel_origin;
+    p[6] += voxel_origin;
+    p[7] += voxel_origin;
 
     float3 velocity = GetVelocity(id);
     for (int i = 0; _TriTable[cubeIndex * 16 + i] != -1; i += 3) {

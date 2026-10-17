@@ -62,7 +62,8 @@ float GetFFTSurfaceY(float2 worldPos) {
 // Bスプライン補間
 inline float3 QuadraticBSpline(float3 x) {
     float3 abs_x = abs(x);
-    return (abs_x < 0.5f) ? (0.75f - abs_x * abs_x) : ((abs_x < 1.5f) ? (0.5f * (1.5f - abs_x) * (1.5f - abs_x)) : 0.0f);
+    float3 shoulder = (abs_x < 1.5f) ? 0.5f * (1.5f - abs_x) * (1.5f - abs_x) : 0.0f;
+    return (abs_x < 0.5f) ? 0.75f - abs_x * abs_x : shoulder;
 }
 
 
@@ -74,7 +75,10 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     int swe_x = clamp((int)floor(swe_local_pos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
     int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
     
-    float smoothed_h = 0.0f; float smoothed_hu = 0.0f; float smoothed_hv = 0.0f; float weight_sum = 0.0f;
+    float smoothed_h = 0.0f;
+    float smoothed_hu = 0.0f;
+    float smoothed_hv = 0.0f;
+    float weight_sum = 0.0f;
     [unroll]
     for (int i = -1; i <= 1; i++) {
         [unroll]
@@ -82,8 +86,16 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
             int nx = clamp(swe_x + i, 0, (int)_SweGridRes.x - 1);
             int ny = clamp(swe_y + j, 0, (int)_SweGridRes.y - 1);
             SWECell n_swe = _SweState_R[ny * _SweGridRes.x + nx];
-            float w = (i == 0 && j == 0) ? 4.0f : ((abs(i) + abs(j) == 1) ? 2.0f : 1.0f);
-            smoothed_h += n_swe.h * w; smoothed_hu += n_swe.hu * w; smoothed_hv += n_swe.hv * w; weight_sum += w;
+            float w = 1.0f;
+            if (i == 0 && j == 0) {
+                w = 4.0f;
+            } else if (abs(i) + abs(j) == 1) {
+                w = 2.0f;
+            }
+            smoothed_h += n_swe.h * w;
+            smoothed_hu += n_swe.hu * w;
+            smoothed_hv += n_swe.hv * w;
+            weight_sum += w;
         }
     }
     smoothed_h /= weight_sum;
@@ -112,8 +124,12 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
 void ClearApicGrid (uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
     uint idx = FlattenIndex(id);
-    _ApicMassInt[idx] = 0; _ApicVelIntX[idx] = 0; _ApicVelIntY[idx] = 0; _ApicVelIntZ[idx] = 0;
-    _ApicDivergence[idx] = 0.0f; _ApicPressure_W[idx] = 0.0f;
+    _ApicMassInt[idx] = 0;
+    _ApicVelIntX[idx] = 0;
+    _ApicVelIntY[idx] = 0;
+    _ApicVelIntZ[idx] = 0;
+    _ApicDivergence[idx] = 0.0f;
+    _ApicPressure_W[idx] = 0.0f;
 }
 
 [numthreads(64, 1, 1)]
@@ -125,7 +141,8 @@ void BuildActiveList(uint3 id : SV_DispatchThreadID) {
 [numthreads(1, 1, 1)]
 void SetupDispatchArgs(uint3 id : SV_DispatchThreadID) {
     _ParticleDispatchArgs[0] = (_ParticleDispatchArgs[0] + 63) / 64; 
-    _ParticleDispatchArgs[1] = 1; _ParticleDispatchArgs[2] = 1; 
+    _ParticleDispatchArgs[1] = 1;
+    _ParticleDispatchArgs[2] = 1;
 }
 
 [numthreads(1, 1, 1)]
@@ -396,7 +413,10 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     float3 grid_pos = (local_pos / _dxApic) - 0.5f;
     int3 base_idx = (int3)floor(grid_pos + 0.5f);
 
-    float3 pic_velocity = 0.0f; float3 new_c1 = 0.0f; float3 new_c2 = 0.0f; float3 new_c3 = 0.0f;
+    float3 pic_velocity = 0.0f;
+    float3 new_c1 = 0.0f;
+    float3 new_c2 = 0.0f;
+    float3 new_c3 = 0.0f;
 
     [unroll]
     for (int i = -1; i <= 1; i++) {
@@ -444,11 +464,15 @@ void G2P (uint3 id : SV_DispatchThreadID) {
 
     float margin = 0.5f; 
     if (any(grid_pos < margin) || any(grid_pos > _ApicGridRes - 1.0f - margin)) {
-        new_c1 = 0.0f; new_c2 = 0.0f; new_c3 = 0.0f;
+        new_c1 = 0.0f;
+        new_c2 = 0.0f;
+        new_c3 = 0.0f;
     }
 
     p.velocity = pic_velocity;
-    p.c1 = new_c1 * 4.0f; p.c2 = new_c2 * 4.0f; p.c3 = new_c3 * 4.0f;
+    p.c1 = new_c1 * 4.0f;
+    p.c2 = new_c2 * 4.0f;
+    p.c3 = new_c3 * 4.0f;
     _ApicParticle[index] = p;
 }
 

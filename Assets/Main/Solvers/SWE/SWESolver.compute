@@ -6,7 +6,7 @@
 #pragma kernel InteractSwe
 #pragma kernel ShiftSweGrid
 
-#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
+#include "../Shared/CSCommon.hlsl"
 
 StructuredBuffer<SWECell> _SweState_R;
 RWStructuredBuffer<SWECell> _SweState_W;
@@ -51,12 +51,22 @@ SamplerState sampler_LinearRepeat {
 // ==========================================
 // ヘルパー関数
 // ==========================================
-inline float random(float2 uv) { return frac(sin(dot(uv, float2(12.9898f, 78.233f))) * 43758.5453f); }
+inline float random(float2 uv) {
+    return frac(sin(dot(uv, float2(12.9898f, 78.233f))) * 43758.5453f);
+}
 
 // MinModリミッター
-inline float  MinMod(float  a, float  b) {return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));}
-inline float2 MinMod(float2 a, float2 b) {return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));}
-inline float3 MinMod(float3 a, float3 b) {return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));}
+inline float MinMod(float a, float b) {
+    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
+
+inline float2 MinMod(float2 a, float2 b) {
+    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
+
+inline float3 MinMod(float3 a, float3 b) {
+    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
 
 float GetBedElevation(int2 id) {
     id = clamp(id, 0, _SweGridRes - 1);
@@ -126,7 +136,8 @@ inline float3 HLL_Flux(float3 UL, float3 UR) {
 
     // Wet/Dry(水/陸) 状態に応じた波の速度の予測
     if (UL.x <= H_MIN && UR.x <= H_MIN) {
-        sL = 0.0f; sR = 0.0f;
+        sL = 0.0f;
+        sR = 0.0f;
     } else if (UL.x <= H_MIN) { // 左が陸、右が水
         sL = vR.x - 2.0f * cR;
         sR = vR.x + cR;
@@ -388,12 +399,14 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
     uint margin = 14; 
     if (any(id.xy < margin) || any(id.xy >= (uint2)_SweGridRes - margin)) {
-        _SweState_W[index] = current; return;
+        _SweState_W[index] = current;
+        return;
     }
 
     float h_min = _dxSwe * 0.5f;
     if (current.h <= h_min + 0.1f) {
-        _SweState_W[index] = current; return;
+        _SweState_W[index] = current;
+        return;
     }
 
     float speed_sq = current.hu * current.hu + current.hv * current.hv;
@@ -406,7 +419,10 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return; 
     }
 
-    float smooth_h = 0.0f; float smooth_hu = 0.0f; float smooth_hv = 0.0f; float weight_sum = 0.0f;
+    float smooth_h = 0.0f;
+    float smooth_hu = 0.0f;
+    float smooth_hv = 0.0f;
+    float weight_sum = 0.0f;
     [unroll]
     for (int i = -1; i <= 1; i++) {
         [unroll]
@@ -414,8 +430,16 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             int nx = clamp(id.x + i, 0, _SweGridRes.x - 1);
             int ny = clamp(id.y + j, 0, _SweGridRes.x - 1);
             SWECell n_swe = _SweState_R[ny * _SweGridRes.x + nx];
-            float w = (i == 0 && j == 0) ? 0.25f : ((abs(i) + abs(j) == 1) ? 0.125f : 0.0625f);
-            smooth_h += n_swe.h * w; smooth_hu += n_swe.hu * w; smooth_hv += n_swe.hv * w; weight_sum += w;
+            float w = 0.0625f;
+            if (i == 0 && j == 0) {
+                w = 0.25f;
+            } else if (abs(i) + abs(j) == 1) {
+                w = 0.125f;
+            }
+            smooth_h += n_swe.h * w;
+            smooth_hu += n_swe.hu * w;
+            smooth_hv += n_swe.hv * w;
+            weight_sum += w;
         }
     }
     smooth_h /= weight_sum; smooth_hu /= weight_sum; smooth_hv /= weight_sum;
@@ -465,7 +489,10 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     {
         float conversion_rate = 1.0f - exp(-conversion_rate_multiplier * _dtSwe); 
         float delta_h = (current.h - h_min) * conversion_rate;
-        if (delta_h < 0.05f) { _SweState_W[index] = current; return; }
+        if (delta_h < 0.05f) {
+            _SweState_W[index] = current;
+            return;
+        }
 
         float sublimated_mass = delta_h * safe_dx * safe_dx; 
         uint count = (uint)max(1.0f, sublimated_mass);
@@ -514,7 +541,9 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             p.velocity.x = u_c + flow_dir.x * curl_boost + (rx - 0.5f) * 2.0f * _dxSwe; 
             p.velocity.y = v_c + flow_dir.y * curl_boost + (ry - 0.5f) * 2.0f * _dxSwe;
             p.velocity.z = push_z + (rz * splash_velocity_multiplier) * c_wave; 
-            p.c1 = float3(0,0,0); p.c2 = float3(0,0,0); p.c3 = float3(0,0,0);
+            p.c1 = float3(0, 0, 0);
+            p.c2 = float3(0, 0, 0);
+            p.c3 = float3(0, 0, 0);
 
             _ApicParticle[p_idx] = p;
             spawned_count++;

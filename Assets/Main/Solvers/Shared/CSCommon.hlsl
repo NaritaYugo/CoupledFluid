@@ -46,22 +46,6 @@ float2 _WorldOffset; // 領域追従用
 // ==========================================
 // 共通のヘルパー関数
 // ==========================================
-// 浮動小数点型のアトミック加算
-inline void AtomicAddFloat(RWStructuredBuffer<uint> buffer, uint index, float value) {
-    uint comp = buffer[index];
-    uint orig;
-    
-    [allow_uav_condition]
-    while (true)
-    {
-        float newValue = asfloat(comp) + value;
-        uint newValueUint = asuint(newValue);
-        InterlockedCompareExchange(buffer[index], comp, newValueUint, orig);
-        if (orig == comp) break;
-        comp = orig;
-    }
-}
-
 // APICの原点を海面(0m)からグリッドの高さ半分だけ下げた位置にする
 inline float3 GetAPICOrigin() {
     return float3(

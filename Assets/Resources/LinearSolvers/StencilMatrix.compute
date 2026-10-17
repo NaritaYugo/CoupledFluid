@@ -1,30 +1,46 @@
 #pragma kernel Multiply
 #pragma kernel ExtractDiagonal
+
 int3 _Size;
 uint _Count;
-// Symmetric seven-point stencil: diagonal, +x, +y, +z. Negative edges belong to neighbours.
+
+// Symmetric seven-point stencil: diagonal, +x, +y, +z.
+// Negative edges belong to neighbouring rows.
 StructuredBuffer<float4> _Coefficients;
 StructuredBuffer<float> _Input;
 RWStructuredBuffer<float> _Output;
-[numthreads(256,1,1)]
-void ExtractDiagonal(uint i:SV_DispatchThreadID) {
- if(i<_Count) _Output[i]=_Coefficients[i].x;
+
+[numthreads(256, 1, 1)]
+void ExtractDiagonal(uint i : SV_DispatchThreadID) {
+    if (i < _Count) {
+        _Output[i] = _Coefficients[i].x;
+    }
 }
-[numthreads(256,1,1)]
-void Multiply(uint i:SV_DispatchThreadID) {
- if(i>=_Count)return;
- uint xy=_Size.x*_Size.y;
- uint z=i/xy,y=(i%xy)/_Size.x,x=i%_Size.x;
- float4 row=_Coefficients[i];
- float result=row.x*_Input[i];
- // Keep every address valid, even when a compiler flattens a conditional load.
- uint right=min(i+1,_Count-1), up=min(i+(uint)_Size.x,_Count-1), front=min(i+xy,_Count-1);
- uint left=i-min(i,1u), down=i-min(i,(uint)_Size.x), back=i-min(i,xy);
- result+=(x+1<(uint)_Size.x?row.y:0)*_Input[right];
- result+=(y+1<(uint)_Size.y?row.z:0)*_Input[up];
- result+=(z+1<(uint)_Size.z?row.w:0)*_Input[front];
- result+=(x>0?_Coefficients[left].y:0)*_Input[left];
- result+=(y>0?_Coefficients[down].z:0)*_Input[down];
- result+=(z>0?_Coefficients[back].w:0)*_Input[back];
- _Output[i]=result;
+
+[numthreads(256, 1, 1)]
+void Multiply(uint i : SV_DispatchThreadID) {
+    if (i >= _Count) return;
+
+    uint xy = _Size.x * _Size.y;
+    uint z = i / xy;
+    uint y = (i % xy) / _Size.x;
+    uint x = i % _Size.x;
+    float4 row = _Coefficients[i];
+    float result = row.x * _Input[i];
+
+    // Keep every address valid, even when a compiler flattens a conditional load.
+    uint right = min(i + 1, _Count - 1);
+    uint up = min(i + (uint)_Size.x, _Count - 1);
+    uint front = min(i + xy, _Count - 1);
+    uint left = i - min(i, 1u);
+    uint down = i - min(i, (uint)_Size.x);
+    uint back = i - min(i, xy);
+
+    result += (x + 1 < (uint)_Size.x ? row.y : 0) * _Input[right];
+    result += (y + 1 < (uint)_Size.y ? row.z : 0) * _Input[up];
+    result += (z + 1 < (uint)_Size.z ? row.w : 0) * _Input[front];
+    result += (x > 0 ? _Coefficients[left].y : 0) * _Input[left];
+    result += (y > 0 ? _Coefficients[down].z : 0) * _Input[down];
+    result += (z > 0 ? _Coefficients[back].w : 0) * _Input[back];
+    _Output[i] = result;
 }
