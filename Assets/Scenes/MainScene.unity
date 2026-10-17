@@ -664,6 +664,9 @@ MonoBehaviour:
   m_ApicCellsPerMeter: 1
   m_MaxParticles: 1000000
   m_PcgIterations: 8
+  m_RecordDiagnostics: 1
+  m_DiagnosticsInterval: 1
+  m_DiagnosticsWarmup: 3
   m_ToApicFroudeTH: 1
   m_ToApicGradTH: 1.5
   m_ToApicLaplacianTH: -2.5
@@ -678,6 +681,7 @@ MonoBehaviour:
   apicCS: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
   fftOcean: {fileID: 607178131}
   trackTarget: {fileID: 1183562802}
+  oceanGrid: {fileID: 607178132}
   worldOffset: {x: 0, y: 0}
   terrainLayer:
     serializedVersion: 2

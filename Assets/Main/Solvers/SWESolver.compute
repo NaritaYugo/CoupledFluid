@@ -15,6 +15,9 @@ RWStructuredBuffer<uint> _ParticleCounter;
 RWStructuredBuffer<int> _DeltaHInt;
 RWStructuredBuffer<int> _DeltaHuInt;
 RWStructuredBuffer<int> _DeltaHvInt;
+RWStructuredBuffer<float4> _SweDiagnosticEvents;
+RWStructuredBuffer<float> _SublimationDiagnosticEvents;
+int _DiagnosticsEnabled;
 
 Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;
@@ -283,6 +286,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     current.h  += -dtdx * (fluxX_right.x - fluxX_left.x) - dtdx * (fluxY_up.x - fluxY_down.x);
     current.hu += -dtdx * (fluxX_right.y - fluxX_left.y) - dtdx * (fluxY_up.y - fluxY_down.y) + dtdx * source_X;
     current.hv += -dtdx * (fluxX_right.z - fluxX_left.z) - dtdx * (fluxY_up.z - fluxY_down.z) + dtdx * source_Y;
+    float solverDeltaH = current.h - U_C.x;
 
     // Wet / Dry 境界処理 (摩擦と減衰)
     float new_h  = current.h;
@@ -313,9 +317,12 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     float dist_y = min((float)id.y, (float)(_SweGridRes.y - 1 - id.y));
     float alpha = smoothstep(0.0f, 1.0f, min(dist_x, dist_y) / sponge_width);
 
+    float spongeDeltaH = 0.0f;
     if (alpha < 1.0f) {
         float rest_h = max(0.0f - B_C, 0.0f);
+        float beforeSponge = new_h;
         new_h += (rest_h - new_h) * (1.0f - alpha) * _dtSwe * 2.0f;
+        spongeDeltaH = new_h - beforeSponge;
         new_hu *= (0.95f + 0.05f * alpha);
         new_hv *= (0.95f + 0.05f * alpha);
     }
@@ -361,6 +368,14 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     nextState.hv = (nextState.h > H_MIN) ? new_hv : 0.0f;
     nextState.foam = min(new_foam, 5.0f);
     _SweState_W[index] = nextState;
+    if (_DiagnosticsEnabled != 0) {
+        float cellArea = _dxSwe * _dxSwe;
+        float4 events = _SweDiagnosticEvents[index];
+        events.x += solverDeltaH * cellArea;
+        events.y += spongeDeltaH * cellArea;
+        events.z += (nextState.h - new_h) * cellArea;
+        _SweDiagnosticEvents[index] = events;
+    }
 }
 
 // SWEからAPIC
@@ -507,6 +522,8 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
         float actual_sublimated_mass = mass_per_particle * (float)spawned_count;
         float actual_delta_h = actual_sublimated_mass / (safe_dx * safe_dx);
+        if (_DiagnosticsEnabled != 0)
+            _SublimationDiagnosticEvents[index] += actual_sublimated_mass;
         current.h -= actual_delta_h;
         float remain_ratio = (current.h > 0.001f) ? (current.h / (current.h + actual_delta_h)) : 0.0f;
         current.hu *= remain_ratio;
@@ -525,6 +542,11 @@ void ApplyCondensation (uint3 id : SV_DispatchThreadID) {
     // 整数倍してアトミック加算していたので、ATOMIC_SCALEで割って戻す
     float delta_h = (float)_DeltaHInt[index] / ATOMIC_SCALE;
     current.h  += delta_h;
+    if (_DiagnosticsEnabled != 0) {
+        float4 events = _SweDiagnosticEvents[index];
+        events.w += delta_h * _dxSwe * _dxSwe;
+        _SweDiagnosticEvents[index] = events;
+    }
     current.hu += (float)_DeltaHuInt[index] / ATOMIC_SCALE;
     current.hv += (float)_DeltaHvInt[index] / ATOMIC_SCALE;
 

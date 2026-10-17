@@ -1,0 +1,211 @@
+#pragma kernel SumSwe
+#pragma kernel SumParticles
+#pragma kernel SumApicGrid
+#pragma kernel ClearEvents
+#pragma kernel BuildProjectedGrid
+#pragma kernel SumProjectedGrid
+
+#include "Assets/Main/Solvers/CSCommon.cginc"
+
+StructuredBuffer<SWECell> _SweState;
+StructuredBuffer<APICParticle> _Particles;
+StructuredBuffer<int> _GridMass;
+StructuredBuffer<int> _GridVelocityX;
+StructuredBuffer<int> _GridVelocityY;
+StructuredBuffer<int> _GridVelocityZ;
+StructuredBuffer<float> _PressureRhs;
+StructuredBuffer<float> _Pressure;
+StructuredBuffer<float> _PcgResidual;
+RWStructuredBuffer<float4> _SweEvents;
+RWStructuredBuffer<float> _SublimationEvents;
+RWStructuredBuffer<float2> _ParticleEvents;
+RWStructuredBuffer<float3> _ProjectedVelocity;
+Texture2D<float> _TerrainHeightMap;
+RWStructuredBuffer<float4> _Partials;
+
+int2 _SweSize;
+int3 _ApicSize;
+int _ParticleCapacity;
+int _OutputOffset;
+int _SweGroupCount;
+float _SweCellSize;
+float _ApicCellSize;
+float _ApicDt;
+
+groupshared float4 _SharedSum[256];
+
+void WriteGroupSum(float4 value, uint lane, uint group)
+{
+    _SharedSum[lane] = value;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = 128; stride > 0; stride >>= 1)
+    {
+        if (lane < stride)
+            _SharedSum[lane] += _SharedSum[lane + stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (lane == 0)
+        _Partials[_OutputOffset + group] = _SharedSum[0];
+    GroupMemoryBarrierWithGroupSync();
+}
+
+[numthreads(256, 1, 1)]
+void ClearEvents(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < (uint)(_SweSize.x * _SweSize.y))
+    {
+        _SweEvents[id.x] = 0.0;
+        _SublimationEvents[id.x] = 0.0;
+    }
+    if (id.x < (uint)_ParticleCapacity)
+        _ParticleEvents[id.x] = 0.0;
+}
+
+[numthreads(256, 1, 1)]
+void SumSwe(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
+{
+    float4 volumeAndSolver = 0.0;
+    float4 transfers = 0.0;
+    if (id.x < (uint)(_SweSize.x * _SweSize.y))
+    {
+        float4 events = _SweEvents[id.x];
+        volumeAndSolver = float4(_SweState[id.x].h * _SweCellSize * _SweCellSize,
+            events.x, events.y, events.z);
+        transfers = float4(events.w, _SublimationEvents[id.x], 0.0, 0.0);
+        _SweEvents[id.x] = 0.0;
+        _SublimationEvents[id.x] = 0.0;
+    }
+    WriteGroupSum(volumeAndSolver, lane, group.x);
+    WriteGroupSum(transfers, lane, group.x + (uint)_SweGroupCount);
+}
+
+[numthreads(256, 1, 1)]
+void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
+{
+    float4 value = 0.0;
+    if (id.x < (uint)_ParticleCapacity)
+    {
+        float mass = _Particles[id.x].mass;
+        float2 events = _ParticleEvents[id.x];
+        if (mass > 0.0)
+            value.xy = float2(mass, 1.0);
+        value.zw = events;
+        _ParticleEvents[id.x] = 0.0;
+    }
+    WriteGroupSum(value, lane, group.x);
+}
+
+uint Flatten(int3 cell)
+{
+    return (uint)(cell.x + _ApicSize.x * (cell.y + _ApicSize.y * cell.z));
+}
+
+float3 GridVelocity(int3 cell)
+{
+    uint index = Flatten(cell);
+    return float3(asfloat(_GridVelocityX[index]),
+        asfloat(_GridVelocityY[index]), asfloat(_GridVelocityZ[index]));
+}
+
+bool IsObstacle(int3 cell)
+{
+    int sweX = clamp((int)floor(((float)cell.x + 0.5) * _ApicCellSize / _SweCellSize), 0, _SweSize.x - 1);
+    int sweY = clamp((int)floor(((float)cell.y + 0.5) * _ApicCellSize / _SweCellSize), 0, _SweSize.y - 1);
+    int flippedY = _SweSize.y - 1 - sweY;
+    float bed = _TerrainHeightMap.Load(int3(sweX, flippedY, 0)).r;
+    float bottom = ((float)cell.z - (float)_ApicSize.z * 0.5) * _ApicCellSize;
+    return bottom <= bed;
+}
+
+float NeighborPressure(int3 cell, int axis, float center)
+{
+    if (cell[axis] < 0 || cell[axis] >= _ApicSize[axis] - 1 || IsObstacle(cell))
+        return center;
+    return _Pressure[Flatten(cell)];
+}
+
+[numthreads(256, 1, 1)]
+void BuildProjectedGrid(uint3 id : SV_DispatchThreadID)
+{
+    uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
+    if (id.x >= count) return;
+    uint xy = (uint)(_ApicSize.x * _ApicSize.y);
+    int z = (int)(id.x / xy);
+    uint remainder = id.x - (uint)z * xy;
+    int y = (int)(remainder / (uint)_ApicSize.x);
+    int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
+    int3 cell = int3(x, y, z);
+    float3 velocity = GridVelocity(cell);
+    if (!IsObstacle(cell))
+    {
+        float center = _Pressure[id.x];
+        float pR = max(0.0, NeighborPressure(cell + int3(1, 0, 0), 0, center));
+        float pL = max(0.0, NeighborPressure(cell - int3(1, 0, 0), 0, center));
+        float pU = max(0.0, NeighborPressure(cell + int3(0, 1, 0), 1, center));
+        float pD = max(0.0, NeighborPressure(cell - int3(0, 1, 0), 1, center));
+        float pF = max(0.0, NeighborPressure(cell + int3(0, 0, 1), 2, center));
+        float pB = max(0.0, NeighborPressure(cell - int3(0, 0, 1), 2, center));
+        velocity -= _ApicDt * float3(pR - pL, pU - pD, pF - pB) / (2.0 * _ApicCellSize);
+    }
+    _ProjectedVelocity[id.x] = velocity;
+}
+
+[numthreads(256, 1, 1)]
+void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
+{
+    float4 value = 0.0;
+    uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
+    if (id.x < count && _GridMass[id.x] > 0)
+    {
+        uint xy = (uint)(_ApicSize.x * _ApicSize.y);
+        int z = (int)(id.x / xy);
+        uint remainder = id.x - (uint)z * xy;
+        int y = (int)(remainder / (uint)_ApicSize.x);
+        int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
+        int3 cell = int3(x, y, z);
+        if (all(cell > 0) && all(cell < _ApicSize - 1))
+        {
+            float div = (_ProjectedVelocity[Flatten(cell + int3(1, 0, 0))].x
+                - _ProjectedVelocity[Flatten(cell - int3(1, 0, 0))].x
+                + _ProjectedVelocity[Flatten(cell + int3(0, 1, 0))].y
+                - _ProjectedVelocity[Flatten(cell - int3(0, 1, 0))].y
+                + _ProjectedVelocity[Flatten(cell + int3(0, 0, 1))].z
+                - _ProjectedVelocity[Flatten(cell - int3(0, 0, 1))].z) / (2.0 * _ApicCellSize);
+            value = float4(abs(div), abs(_PcgResidual[id.x]), 1.0, 0.0);
+        }
+    }
+    WriteGroupSum(value, lane, group.x);
+}
+
+[numthreads(256, 1, 1)]
+void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
+{
+    float4 value = 0.0;
+    uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
+    if (id.x < count)
+    {
+        if (_GridMass[id.x] > 0)
+        {
+            uint xy = (uint)(_ApicSize.x * _ApicSize.y);
+            int z = (int)(id.x / xy);
+            uint remainder = id.x - (uint)z * xy;
+            int y = (int)(remainder / (uint)_ApicSize.x);
+            int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
+            int3 cell = int3(x, y, z);
+            if (all(cell > 0) && all(cell < _ApicSize - 1))
+            {
+                float div = (GridVelocity(cell + int3(1, 0, 0)).x
+                    - GridVelocity(cell - int3(1, 0, 0)).x
+                    + GridVelocity(cell + int3(0, 1, 0)).y
+                    - GridVelocity(cell - int3(0, 1, 0)).y
+                    + GridVelocity(cell + int3(0, 0, 1)).z
+                    - GridVelocity(cell - int3(0, 0, 1)).z) / (2.0 * _ApicCellSize);
+                float rhs = _PressureRhs[id.x];
+                // Occupied interior cells only. Raw divergence is before projection;
+                // the pressure RHS is recorded separately because it has different units.
+                value = float4(abs(div), abs(rhs), 1.0, abs(rhs) > 1e-8 ? 1.0 : 0.0);
+            }
+        }
+    }
+    WriteGroupSum(value, lane, group.x);
+}

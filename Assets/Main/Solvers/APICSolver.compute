@@ -23,6 +23,8 @@
 
 RWStructuredBuffer<APICParticle> _ApicParticle;
 RWStructuredBuffer<int> _ApicMassInt;
+RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
+int _DiagnosticsEnabled;
 RWStructuredBuffer<int> _ApicVelIntX;
 RWStructuredBuffer<int> _ApicVelIntY;
 RWStructuredBuffer<int> _ApicVelIntZ;
@@ -216,6 +218,11 @@ void Advect (uint3 id : SV_DispatchThreadID) {
 
     float margin = 0.1f;
     if (any(p.position < min_bounds + margin) ||any( p.position > max_bounds - margin)) {
+        if (_DiagnosticsEnabled != 0) {
+            float2 events = _ParticleDiagnosticEvents[index];
+            events.x += p.mass;
+            _ParticleDiagnosticEvents[index] = events;
+        }
         p.mass = 0.0f;
     }
 
@@ -312,6 +319,11 @@ void Condense (uint3 id : SV_DispatchThreadID) {
                 }
             }
         }
+        if (_DiagnosticsEnabled != 0) {
+            float2 events = _ParticleDiagnosticEvents[index];
+            events.y += p.mass;
+            _ParticleDiagnosticEvents[index] = events;
+        }
         p.mass = 0.0f;
     }
     _ApicParticle[index] = p;
@@ -399,7 +411,8 @@ void Divergence (uint3 id : SV_DispatchThreadID) {
     float4 center_info = GetSWEBoundaryInfo(id);
     float theta_c = center_info.w;
 
-    if (asfloat(_ApicMassInt[idx]) < 0.0001f || theta_c < 0.001f) {
+    float mass = (float)_ApicMassInt[idx] / ATOMIC_SCALE;
+    if (mass <= 0.0001f || theta_c < 0.001f) {
         _ApicDivergence[idx] = 0.0f;
         return;
     }
