@@ -11,7 +11,7 @@
 #pragma kernel G2P
 #pragma kernel Condense
 
-#include "CSCommon.hlsl"
+#include "../Shared/CSCommon.hlsl"
 
 RWStructuredBuffer<APICParticle> _ApicParticle;
 RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
@@ -86,7 +86,9 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
             smoothed_h += n_swe.h * w; smoothed_hu += n_swe.hu * w; smoothed_hv += n_swe.hv * w; weight_sum += w;
         }
     }
-    smoothed_h /= weight_sum; smoothed_hu /= weight_sum; smoothed_hv /= weight_sum;
+    smoothed_h /= weight_sum;
+    smoothed_hu /= weight_sum;
+    smoothed_hv /= weight_sum;
 
     float z_bottom = apic_origin.z + apic_id.z * _dxApic;
 

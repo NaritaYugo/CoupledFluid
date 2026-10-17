@@ -40,7 +40,7 @@ PCGの内部は、粒子、地形、SWE、座標軸、境界条件を知らな�
 | `ApicPressureSolver.cs` | 流体から線形問題を作り、汎用ソルバに渡すアダプター |
 | `ApicPressureSystem.hlsl` | セル分類と圧力行列の組み立て。APICSolver.computeからinclude |
 
-`Resources/LinearSolvers/PCG.compute` と `DotProduct.compute` は、Resources.Load用の入口。数式の実装は `Assets/Main/Solvers` 側にあり、二重管理しない。新たなInspectorへのシェーダーのアタッチは不要。
+`Resources/LinearSolvers/PCG.compute` と `DotProduct.compute` は、Resources.Load用の入口。数式の実装は `Assets/Main/Solvers/LinearAlgebra` 側にあり、二重管理しない。新たなInspectorへのシェーダーのアタッチは不要。
 
 ## 数式と変数
 

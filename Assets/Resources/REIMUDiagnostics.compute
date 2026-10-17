@@ -5,7 +5,7 @@
 #pragma kernel BuildProjectedGrid
 #pragma kernel SumProjectedGrid
 
-#include "Assets/Main/Solvers/CSCommon.hlsl"
+#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
 
 StructuredBuffer<SWECell> _SweState;
 StructuredBuffer<APICParticle> _Particles;

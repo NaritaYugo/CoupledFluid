@@ -17,7 +17,7 @@ public static class LinearSolverChecks
     }
     private static void CheckPressureAssembly()
     {
-        var shader=UnityEngine.Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/Main/Solvers/APICSolver.compute"));
+        var shader=UnityEngine.Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/Main/Solvers/APIC/APICSolver.compute"));
         var bed=new Texture2D(2,2,TextureFormat.RFloat,false);
         try
         {

@@ -2,6 +2,24 @@
 
 > 圧力解法の最新構成は [LINEAR_SOLVER.md](LINEAR_SOLVER.md) を参照。旧 `PcgPressureSolver` は `ApicPressureSolver`（流体側）と `GpuLinearSolver`（PCG/Jacobi共通API）に分離した。Pressure → Methodで切り替える。
 
+## ファイル配置
+
+| フォルダ | 置くもの |
+| --- | --- |
+| `Assets/Main/Core` | Unityコンポーネント、設定、セッション管理、計測 |
+| `Assets/Main/Solvers/APIC` | APICの処理と圧力問題の組み立て |
+| `Assets/Main/Solvers/SWE` | SWEの処理 |
+| `Assets/Main/Solvers/FFT` | FFTのCompute Shaderと定数 |
+| `Assets/Main/Solvers/Coupling` | APICとSWEの相互作用 |
+| `Assets/Main/Solvers/LinearAlgebra` | 流体に依存しないPCG、Jacobi、行列演算 |
+| `Assets/Main/Solvers/Shared` | 複数のCompute Shaderで使う型・関数 |
+| `Assets/Main/Rendering/Voxelization` | APIC水面のボクセル化とMarching Cubes表 |
+| `Assets/Main/Rendering` / `ShaderFunctions` / `Materials` | 描画処理、シェーダー関数、素材 |
+| `Assets/Main/Environment` | FFTの実行管理と海面メッシュ |
+| `Assets/Resources/LinearSolvers` | `Resources.Load`で読み込む線形ソルバの入口 |
+
+Unityのアセット参照はGUIDを維持するため、移動時はファイルと`.meta`を必ず一緒に移す。
+
 ## Ocean の統合 Inspector
 
 MainScene の SWESea と FFTSea は **Ocean** という1つの GameObject に統合した。
@@ -34,7 +52,8 @@ flowchart TD
     Session --> SWE[SweSolver]
     Session --> APIC[ApicSolver]
     Session --> Coupling[FluidCoupling]
-    Session --> Pressure[PcgPressureSolver]
+    Session --> Pressure[ApicPressureSolver]
+    Pressure --> Linear[GpuLinearSolver]
     Session --> Terrain[TerrainCapture]
     Session --> Renderer[OceanSurfaceRenderer]
     Session --> Diagnostics[SimulationDiagnostics]
@@ -51,7 +70,8 @@ flowchart TD
 | `SweSolver` | SWE の転送適用、入力適用、サブステップ更新 |
 | `ApicSolver` | 生存粒子リスト、移流、P2G、発散、G2P |
 | `FluidCoupling` | APIC→SWE の凝縮、SWE→APIC の昇華 |
-| `PcgPressureSolver` | 現行 PCG の初期化・反復。後で圧力解法を変更するときの入口 |
+| `ApicPressureSolver` | APICから圧力問題を組み立て、解法に渡す |
+| `GpuLinearSolver` | GPU上でPCGまたはJacobiを実行する |
 | `TerrainCapture` | Raycast による地形取得、水平方向の領域移動、SWE の初期化 |
 | `OceanSurfaceRenderer` | ボクセル化・Marching Cubes・飛沫描画・水面マテリアルへのバインド |
 | `SimulationDiagnostics` | 計測バッファ、非同期読み戻し、CSV。計測項目の意味は従来通り |

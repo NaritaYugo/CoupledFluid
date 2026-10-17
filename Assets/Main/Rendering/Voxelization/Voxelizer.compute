@@ -6,7 +6,7 @@
 #pragma kernel BlurZ
 #pragma kernel MarchingCubes
 
-#include "./CSCommon.hlsl"
+#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
 
 struct Triangle {
     float3 v0, v1, v2;

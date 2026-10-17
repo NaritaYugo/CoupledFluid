@@ -141,7 +141,18 @@ public static class RefactorChecks
         finally { UnityEngine.Object.Destroy(obj); UnityEngine.Object.Destroy(material); }
     }
 
-    private static ComputeShader Load(string name) => AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/Main/Solvers/" + name + ".compute");
+    private static ComputeShader Load(string name)
+    {
+        string path = name switch
+        {
+            "APICSolver" => "Assets/Main/Solvers/APIC/APICSolver.compute",
+            "SWESolver" => "Assets/Main/Solvers/SWE/SWESolver.compute",
+            "FFTSolver" => "Assets/Main/Solvers/FFT/FFTSolver.compute",
+            "Voxelizer" => "Assets/Main/Rendering/Voxelization/Voxelizer.compute",
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown compute shader")
+        };
+        return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);
+    }
     private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
     private static void Set(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
     private static void Invoke(object target, string name) => target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, null);
