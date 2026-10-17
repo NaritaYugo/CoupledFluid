@@ -28,22 +28,19 @@ namespace FluidSimulation
         {
             int clearGrid = state.apicKernels.ClearApicGrid;
             int clearVelocity = state.apicKernels.ClearApicVelocities;
-            int clearBuffers = state.apicKernels.ClearApicBuffers;
+            int clearPressure = state.apicKernels.ClearPressureGrid;
             BindAccumulationTextures(clearGrid);
             BindVelocityTextures(clearVelocity);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicMassInt", state.buffers.apicGridMass);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicVelIntX", state.buffers.apicGridVelX);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicVelIntY", state.buffers.apicGridVelY);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicVelIntZ", state.buffers.apicGridVelZ);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicDivergence", state.buffers.apicDivergence);
-            state.apicCS.SetBuffer(clearBuffers, "_ApicPressure_W", state.buffers.apicPressureWrite);
+            state.apicCS.SetTexture(clearPressure, "_ApicDivergence", state.textures.divergence);
+            state.apicCS.SetTexture(clearPressure, "_ApicRawDivergence", state.textures.rawDivergence);
+            state.apicCS.SetTexture(clearPressure, "_ApicPressureWrite", state.textures.pressure);
             state.apicCS.Dispatch(state.apicKernels.ClearApicGrid,
                 (state.apicGridRes.x + 8) / 8, (state.apicGridRes.z + 8) / 8,
                 (state.apicGridRes.y + 8) / 8);
             state.apicCS.Dispatch(clearVelocity,
                 (state.apicGridRes.x + 8) / 8, (state.apicGridRes.z + 8) / 8,
                 (state.apicGridRes.y + 8) / 8);
-            state.apicCS.Dispatch(clearBuffers, tgApic.x, tgApic.y, tgApic.z);
+            state.apicCS.Dispatch(clearPressure, tgApic.x, tgApic.y, tgApic.z);
 
         }
 
@@ -84,8 +81,7 @@ namespace FluidSimulation
 
             // Step 9: APIC 速度の正規化と発散(Divergence)計算
             // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
-            state.apicCS.SetBuffer(state.apicKernels.NormalizeVel, "_ApicMassInt", state.buffers.apicGridMass);
-            BindAccumulationReads(state.apicKernels.NormalizeVel);
+            BindAccumulationReads(state.apicKernels.NormalizeVel, false);
             BindVelocityTextures(state.apicKernels.NormalizeVel);
             state.apicCS.SetTexture(state.apicKernels.NormalizeVel, "TerrainHeightMap", state.terrainHeightMap);
             state.apicCS.Dispatch(state.apicKernels.NormalizeVel,
@@ -94,11 +90,9 @@ namespace FluidSimulation
 
             state.apicCS.SetTexture(state.apicKernels.Divergence, "TerrainHeightMap", state.terrainHeightMap);
             BindVelocityReads(state.apicKernels.Divergence);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_ApicVelIntX", state.buffers.apicGridVelX);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_ApicVelIntY", state.buffers.apicGridVelY);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_ApicVelIntZ", state.buffers.apicGridVelZ);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_ApicDivergence", state.buffers.apicDivergence);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_ApicMassInt", state.buffers.apicGridMass);
+            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicCellMassRead", state.textures.cellMass);
+            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
+            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
             state.apicCS.SetBuffer(state.apicKernels.Divergence, "_SweState_R", state.buffers.sweStateRead);
             state.apicCS.Dispatch(state.apicKernels.Divergence, tgApic.x, tgApic.y, tgApic.z);
 
@@ -130,11 +124,11 @@ namespace FluidSimulation
             shader.SetTexture(kernel, "_ApicZWeight", textures.zWeight);
         }
 
-        private void BindAccumulationReads(int kernel)
+        private void BindAccumulationReads(int kernel, bool includeMass = true)
         {
             var textures = state.textures;
             var shader = state.apicCS;
-            shader.SetTexture(kernel, "_ApicCellMassRead", textures.cellMass);
+            if (includeMass) shader.SetTexture(kernel, "_ApicCellMassRead", textures.cellMass);
             shader.SetTexture(kernel, "_ApicXMomentumRead", textures.xMomentum);
             shader.SetTexture(kernel, "_ApicYMomentumRead", textures.yMomentum);
             shader.SetTexture(kernel, "_ApicZMomentumRead", textures.zMomentum);

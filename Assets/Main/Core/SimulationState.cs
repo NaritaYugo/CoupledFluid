@@ -18,7 +18,7 @@ namespace FluidSimulation
         public readonly LayerMask terrainLayer;
         public Vector2 worldOffset;
         public Texture2D terrainHeightMap;
-        public ComputeBuffer pressureResidual; // borrowed from the linear solver; not released here
+        public RenderTexture pressureResidual; // borrowed from the linear solver; not released here
 
         public SimulationState(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic,
         ComputeShader voxelizer, IOceanWaveField fft, LayerMask terrain)

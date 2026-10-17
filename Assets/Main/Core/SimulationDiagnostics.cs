@@ -201,20 +201,18 @@ namespace FluidSimulation
                 m_DiagnosticsShader.Dispatch(m_ParticleKernel, m_ParticleGroups, 1, 1);
 
                 m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_GridMass", state.buffers.apicGridMass);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_GridVelocityX", state.buffers.apicGridVelX);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_GridVelocityY", state.buffers.apicGridVelY);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_GridVelocityZ", state.buffers.apicGridVelZ);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_PressureRhs", state.buffers.apicDivergence);
+                m_DiagnosticsShader.SetTexture(m_GridKernel, "_GridMass", state.textures.cellMass);
+                m_DiagnosticsShader.SetTexture(m_GridKernel, "_RawDivergence", state.textures.rawDivergence);
+                m_DiagnosticsShader.SetTexture(m_GridKernel, "_PressureRhs", state.textures.divergence);
                 m_DiagnosticsShader.SetBuffer(m_GridKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_GridKernel, m_GridGroups, 1, 1);
 
                 m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups + m_GridGroups);
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_GridMass", state.buffers.apicGridMass);
+                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_GridMass", state.textures.cellMass);
                 m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceX", state.textures.xVelocity);
                 m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceY", state.textures.yVelocity);
                 m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceZ", state.textures.zVelocity);
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
+                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
                 m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_ProjectSumKernel, m_GridGroups, 1, 1);
 

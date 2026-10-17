@@ -12,6 +12,7 @@ namespace FluidSimulation
         public readonly RenderTexture xMomentum, yMomentum, zMomentum;
         public readonly RenderTexture xWeight, yWeight, zWeight;
         public readonly RenderTexture xVelocity, yVelocity, zVelocity;
+        public readonly RenderTexture divergence, rawDivergence, pressure, pressureCellType;
 
         public SimulationTextures(Vector3Int domain)
         {
@@ -29,6 +30,10 @@ namespace FluidSimulation
                 xVelocity = Create(cells + Vector3Int.right, GraphicsFormat.R32_SFloat, "APIC X velocity");
                 yVelocity = Create(cells + Vector3Int.up, GraphicsFormat.R32_SFloat, "APIC Y velocity");
                 zVelocity = Create(cells + new Vector3Int(0, 0, 1), GraphicsFormat.R32_SFloat, "APIC Z velocity");
+                divergence = Create(cells, GraphicsFormat.R32_SFloat, "APIC pressure RHS");
+                rawDivergence = Create(cells, GraphicsFormat.R32_SFloat, "APIC raw divergence");
+                pressure = Create(cells, GraphicsFormat.R32_SFloat, "APIC pressure");
+                pressureCellType = Create(cells, GraphicsFormat.R32_UInt, "APIC pressure cell type");
             }
             catch
             {
@@ -37,7 +42,7 @@ namespace FluidSimulation
             }
         }
 
-        private static RenderTexture Create(Vector3Int size, GraphicsFormat format, string name)
+        internal static RenderTexture Create(Vector3Int size, GraphicsFormat format, string name)
         {
             if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore))
                 throw new NotSupportedException($"3D APIC texture format {format} is not supported on this GPU.");
@@ -71,6 +76,7 @@ namespace FluidSimulation
             Release(xMomentum); Release(yMomentum); Release(zMomentum);
             Release(xWeight); Release(yWeight); Release(zWeight);
             Release(xVelocity); Release(yVelocity); Release(zVelocity);
+            Release(divergence); Release(rawDivergence); Release(pressure); Release(pressureCellType);
         }
 
         private static void Release(RenderTexture texture)

@@ -2,7 +2,6 @@
 #define CS_COMMON_HLSL
 
 Texture2D<float> TerrainHeightMap;
-RWStructuredBuffer<int> _ApicMassInt;
 
 // ==========================================
 // データ構造体
@@ -68,10 +67,6 @@ inline bool IsObstacle(uint3 id) {
     
     // SWEの水深(h_swe)は含めず、純粋な地形のみを障害物とする
     return z_bottom <= b_c;
-}
-
-inline uint FlattenIndex(uint3 id) {
-    return id.z * (_ApicGridRes.x * _ApicGridRes.y) + id.y * _ApicGridRes.x + id.x;
 }
 
 #endif

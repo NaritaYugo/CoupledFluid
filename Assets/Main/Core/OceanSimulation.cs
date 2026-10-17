@@ -119,13 +119,6 @@ namespace FluidSimulation
             state.buffers.deltaHu = new ComputeBuffer(sweTotalCells, sizeof(uint));
             state.buffers.deltaHv = new ComputeBuffer(sweTotalCells, sizeof(uint));
 
-            int apicTotalCells = state.apicGridRes.x * state.apicGridRes.y * state.apicGridRes.z;
-            state.buffers.apicGridMass = new ComputeBuffer(apicTotalCells, sizeof(uint));
-            state.buffers.apicGridVelX = new ComputeBuffer(apicTotalCells, sizeof(uint));
-            state.buffers.apicGridVelY = new ComputeBuffer(apicTotalCells, sizeof(uint));
-            state.buffers.apicGridVelZ = new ComputeBuffer(apicTotalCells, sizeof(uint));
-            state.buffers.apicDivergence = new ComputeBuffer(apicTotalCells, sizeof(float));
-            state.buffers.apicPressureWrite = new ComputeBuffer(apicTotalCells, sizeof(float));
             state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
             state.buffers.particleCounter.SetData(new uint[] { 0 });
 

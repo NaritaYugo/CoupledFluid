@@ -1,20 +1,19 @@
 // Fluid-specific assembly only. PCG/Jacobi know nothing about these cell types.
 
 // _PressureCellType is declared by APICSolver.compute. 0 = air, 1 = solid, 2 = fluid.
-RWStructuredBuffer<float4> _PressureCoefficients; // diagonal, +x, +y, +z.
+RWTexture3D<float4> _PressureCoefficients; // diagonal, +x, +y, +z.
 float _PressureDiagonalShift;
 
 [numthreads(8, 8, 8)]
 void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
-    uint index = FlattenIndex(id);
     if (IsObstacle(id)) {
-        _PressureCellType[index] = 1;
-    } else if (_ApicMassInt[index] > 0) {
-        _PressureCellType[index] = 2;
+        _PressureCellType[id] = 1;
+    } else if (_ApicCellMassRead.Load(int4(id, 0)) > 0) {
+        _PressureCellType[id] = 2;
     } else {
-        _PressureCellType[index] = 0;
+        _PressureCellType[id] = 0;
     }
 }
 
@@ -22,10 +21,9 @@ void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
 void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
-    uint index = FlattenIndex(id);
-    if (_PressureCellType[index] != 2) {
-        _PressureCoefficients[index] = float4(1, 0, 0, 0); // Inactive unknown: x = 0.
-        _ApicDivergence[index] = 0;
+    if (_PressureCellTypeRead.Load(int4(id, 0)) != 2) {
+        _PressureCoefficients[id] = float4(1, 0, 0, 0); // Inactive unknown: x = 0.
+        _ApicDivergence[id] = 0;
         return;
     }
 
@@ -44,7 +42,7 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
         // Outside and solid: homogeneous Neumann (no pressure difference across face).
         if (any(neighbour < 0) || any(neighbour >= (int3)_ApicGridRes)) continue;
 
-        uint kind = _PressureCellType[FlattenIndex(neighbour)];
+        uint kind = _PressureCellTypeRead.Load(int4(neighbour, 0));
         if (kind == 1) continue;
 
         diagonal += 1; // Air: Dirichlet x = 0; fluid: symmetric -1 edge.
@@ -55,5 +53,5 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
         }
     }
 
-    _PressureCoefficients[index] = float4(diagonal, positive);
+    _PressureCoefficients[id] = float4(diagonal, positive);
 }

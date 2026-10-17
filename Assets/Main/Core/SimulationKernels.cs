@@ -13,7 +13,7 @@ namespace FluidSimulation
 
     internal sealed class ApicKernels
     {
-        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearApicBuffers, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
+        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearPressureGrid, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
         public ApicKernels(ComputeShader shader)
         {
             ClassifyPressureCells = RequiredKernel.Find(shader, "ClassifyPressureCells");
@@ -21,7 +21,7 @@ namespace FluidSimulation
             Advect = RequiredKernel.Find(shader, "Advect");
             ClearApicGrid = RequiredKernel.Find(shader, "ClearApicGrid");
             ClearApicVelocities = RequiredKernel.Find(shader, "ClearApicVelocities");
-            ClearApicBuffers = RequiredKernel.Find(shader, "ClearApicBuffers");
+            ClearPressureGrid = RequiredKernel.Find(shader, "ClearPressureGrid");
             P2G = RequiredKernel.Find(shader, "P2G");
             NormalizeVel = RequiredKernel.Find(shader, "NormalizeVel");
             Divergence = RequiredKernel.Find(shader, "Divergence");

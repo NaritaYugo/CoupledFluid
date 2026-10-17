@@ -10,12 +10,6 @@ namespace FluidSimulation
         public ComputeBuffer deltaHv;
         public ComputeBuffer sweStateRead;
         public ComputeBuffer sweStateWrite;
-        public ComputeBuffer apicGridMass;
-        public ComputeBuffer apicGridVelX;
-        public ComputeBuffer apicGridVelY;
-        public ComputeBuffer apicGridVelZ;
-        public ComputeBuffer apicDivergence;
-        public ComputeBuffer apicPressureWrite;
         public ComputeBuffer particleCounter;
         public ComputeBuffer activeParticleList;
         public ComputeBuffer activeParticleCount;
@@ -43,12 +37,6 @@ namespace FluidSimulation
             deltaHv?.Release(); deltaHv = null;
             sweStateRead?.Release(); sweStateRead = null;
             sweStateWrite?.Release(); sweStateWrite = null;
-            apicGridMass?.Release(); apicGridMass = null;
-            apicGridVelX?.Release(); apicGridVelX = null;
-            apicGridVelY?.Release(); apicGridVelY = null;
-            apicGridVelZ?.Release(); apicGridVelZ = null;
-            apicDivergence?.Release(); apicDivergence = null;
-            apicPressureWrite?.Release(); apicPressureWrite = null;
             particleCounter?.Release(); particleCounter = null;
             activeParticleList?.Release(); activeParticleList = null;
             activeParticleCount?.Release(); activeParticleCount = null;

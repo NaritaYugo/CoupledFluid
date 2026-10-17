@@ -10,11 +10,17 @@
 
 // Pure vector algebra: no terrain, particles, APIC or grid dependency.
 uint _Count;
+int3 _Size;
 float _RelativeTolerance, _AbsoluteTolerance, _Relaxation;
-StructuredBuffer<float> _B, _Ax, _Diagonal, _Input;
+Texture3D<float> _B, _Ax, _Diagonal, _Input, _RRead, _ZRead, _PRead, _QRead;
 StructuredBuffer<float2> _Dot;
-RWStructuredBuffer<float> _X, _R, _Z, _P, _Q, _Output;
+RWTexture3D<float> _X, _R, _Z, _P, _Output;
 RWStructuredBuffer<float> _Scalars;
+
+int3 Coordinate(uint i) {
+    return int3(i % _Size.x, (i / _Size.x) % _Size.y,
+        i / (uint)(_Size.x * _Size.y));
+}
 
 static const uint RHO = 0;
 static const uint ALPHA = 1;
@@ -26,21 +32,24 @@ static const uint STATUS = 4;
 [numthreads(256, 1, 1)]
 void InitialResidual(uint i : SV_DispatchThreadID) {
     if (i < _Count) {
-        _R[i] = _B[i] - _Ax[i]; // r = b - Ax; nonzero initial guesses supported.
+        int3 cell = Coordinate(i);
+        _R[cell] = _B.Load(int4(cell, 0)) - _Ax.Load(int4(cell, 0));
     }
 }
 
 [numthreads(256, 1, 1)]
 void Precondition(uint i : SV_DispatchThreadID) {
     if (i < _Count) {
-        _Z[i] = _R[i] / _Diagonal[i]; // M = diag(A); z = M^-1 r.
+        int3 cell = Coordinate(i);
+        _Z[cell] = _RRead.Load(int4(cell, 0)) / _Diagonal.Load(int4(cell, 0));
     }
 }
 
 [numthreads(256, 1, 1)]
 void CopyVector(uint i : SV_DispatchThreadID) {
     if (i < _Count) {
-        _Output[i] = _Input[i];
+        int3 cell = Coordinate(i);
+        _Output[cell] = _Input.Load(int4(cell, 0));
     }
 }
 
@@ -84,8 +93,9 @@ void ComputeAlpha(uint i : SV_DispatchThreadID) {
 void UpdateSolutionAndResidual(uint i : SV_DispatchThreadID) {
     if (i >= _Count || _Scalars[STATUS] != 0) return;
 
-    _X[i] += _Scalars[ALPHA] * _P[i]; // x = x + alpha * p.
-    _R[i] -= _Scalars[ALPHA] * _Q[i]; // r = r - alpha * Ap.
+    int3 cell = Coordinate(i);
+    _X[cell] = _X[cell] + _Scalars[ALPHA] * _PRead.Load(int4(cell, 0));
+    _R[cell] = _R[cell] - _Scalars[ALPHA] * _QRead.Load(int4(cell, 0));
 }
 
 [numthreads(1, 1, 1)]
@@ -116,7 +126,8 @@ void ComputeBeta(uint i : SV_DispatchThreadID) {
 [numthreads(256, 1, 1)]
 void UpdateDirection(uint i : SV_DispatchThreadID) {
     if (i < _Count && _Scalars[STATUS] == 0) {
-        _P[i] = _Z[i] + _Scalars[BETA] * _P[i];
+        int3 cell = Coordinate(i);
+        _P[cell] = _ZRead.Load(int4(cell, 0)) + _Scalars[BETA] * _P[cell];
     }
 }
 
@@ -124,6 +135,8 @@ void UpdateDirection(uint i : SV_DispatchThreadID) {
 void JacobiStep(uint i : SV_DispatchThreadID) {
     // Ax was computed from the complete previous iterate in a separate dispatch.
     if (i < _Count) {
-        _X[i] += _Relaxation * (_B[i] - _Ax[i]) / _Diagonal[i];
+        int3 cell = Coordinate(i);
+        _X[cell] = _X[cell] + _Relaxation * (_B.Load(int4(cell, 0))
+            - _Ax.Load(int4(cell, 0))) / _Diagonal.Load(int4(cell, 0));
     }
 }

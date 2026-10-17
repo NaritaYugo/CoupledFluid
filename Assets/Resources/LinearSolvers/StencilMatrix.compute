@@ -6,14 +6,20 @@ uint _Count;
 
 // Symmetric seven-point stencil: diagonal, +x, +y, +z.
 // Negative edges belong to neighbouring rows.
-StructuredBuffer<float4> _Coefficients;
-StructuredBuffer<float> _Input;
-RWStructuredBuffer<float> _Output;
+Texture3D<float4> _Coefficients;
+Texture3D<float> _Input;
+RWTexture3D<float> _Output;
+
+int3 Coordinate(uint i) {
+    uint xy = (uint)(_Size.x * _Size.y);
+    return int3(i % _Size.x, (i / _Size.x) % _Size.y, i / xy);
+}
 
 [numthreads(256, 1, 1)]
 void ExtractDiagonal(uint i : SV_DispatchThreadID) {
     if (i < _Count) {
-        _Output[i] = _Coefficients[i].x;
+        int3 cell = Coordinate(i);
+        _Output[cell] = _Coefficients.Load(int4(cell, 0)).x;
     }
 }
 
@@ -21,26 +27,17 @@ void ExtractDiagonal(uint i : SV_DispatchThreadID) {
 void Multiply(uint i : SV_DispatchThreadID) {
     if (i >= _Count) return;
 
-    uint xy = _Size.x * _Size.y;
-    uint z = i / xy;
-    uint y = (i % xy) / _Size.x;
-    uint x = i % _Size.x;
-    float4 row = _Coefficients[i];
-    float result = row.x * _Input[i];
-
-    // Keep every address valid, even when a compiler flattens a conditional load.
-    uint right = min(i + 1, _Count - 1);
-    uint up = min(i + (uint)_Size.x, _Count - 1);
-    uint front = min(i + xy, _Count - 1);
-    uint left = i - min(i, 1u);
-    uint down = i - min(i, (uint)_Size.x);
-    uint back = i - min(i, xy);
-
-    result += (x + 1 < (uint)_Size.x ? row.y : 0) * _Input[right];
-    result += (y + 1 < (uint)_Size.y ? row.z : 0) * _Input[up];
-    result += (z + 1 < (uint)_Size.z ? row.w : 0) * _Input[front];
-    result += (x > 0 ? _Coefficients[left].y : 0) * _Input[left];
-    result += (y > 0 ? _Coefficients[down].z : 0) * _Input[down];
-    result += (z > 0 ? _Coefficients[back].w : 0) * _Input[back];
-    _Output[i] = result;
+    int3 cell = Coordinate(i);
+    float4 row = _Coefficients.Load(int4(cell, 0));
+    float result = row.x * _Input.Load(int4(cell, 0));
+    if (cell.x + 1 < _Size.x) result += row.y * _Input.Load(int4(cell + int3(1, 0, 0), 0));
+    if (cell.y + 1 < _Size.y) result += row.z * _Input.Load(int4(cell + int3(0, 1, 0), 0));
+    if (cell.z + 1 < _Size.z) result += row.w * _Input.Load(int4(cell + int3(0, 0, 1), 0));
+    if (cell.x > 0) result += _Coefficients.Load(int4(cell - int3(1, 0, 0), 0)).y
+        * _Input.Load(int4(cell - int3(1, 0, 0), 0));
+    if (cell.y > 0) result += _Coefficients.Load(int4(cell - int3(0, 1, 0), 0)).z
+        * _Input.Load(int4(cell - int3(0, 1, 0), 0));
+    if (cell.z > 0) result += _Coefficients.Load(int4(cell - int3(0, 0, 1), 0)).w
+        * _Input.Load(int4(cell - int3(0, 0, 1), 0));
+    _Output[cell] = result;
 }

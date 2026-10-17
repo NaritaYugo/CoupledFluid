@@ -8,12 +8,8 @@
 
 StructuredBuffer<SWECell> _SweState;
 StructuredBuffer<APICParticle> _Particles;
-StructuredBuffer<int> _GridMass;
-StructuredBuffer<int> _GridVelocityX;
-StructuredBuffer<int> _GridVelocityY;
-StructuredBuffer<int> _GridVelocityZ;
-StructuredBuffer<float> _PressureRhs;
-StructuredBuffer<float> _LinearResidual;
+Texture3D<int> _GridMass;
+Texture3D<float> _RawDivergence, _PressureRhs, _LinearResidual;
 RWStructuredBuffer<float4> _SweEvents;
 RWStructuredBuffer<float> _SublimationEvents;
 RWStructuredBuffer<float2> _ParticleEvents;
@@ -91,24 +87,12 @@ void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uin
     WriteGroupSum(value, lane, group.x);
 }
 
-uint Flatten(int3 cell)
-{
-    return (uint)(cell.x + _ApicSize.x * (cell.y + _ApicSize.y * cell.z));
-}
-
-float3 GridVelocity(int3 cell)
-{
-    uint index = Flatten(cell);
-    return float3(asfloat(_GridVelocityX[index]),
-        asfloat(_GridVelocityY[index]), asfloat(_GridVelocityZ[index]));
-}
-
 [numthreads(256, 1, 1)]
 void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
 {
     float4 value = 0.0;
     uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
-    if (id.x < count && _GridMass[id.x] > 0)
+    if (id.x < count)
     {
         uint xy = (uint)(_ApicSize.x * _ApicSize.y);
         int z = (int)(id.x / xy);
@@ -116,7 +100,7 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
         int y = (int)(remainder / (uint)_ApicSize.x);
         int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
         int3 cell = int3(x, y, z);
-        if (all(cell > 0) && all(cell < _ApicSize - 1))
+        if (_GridMass.Load(int4(cell, 0)) > 0 && all(cell > 0) && all(cell < _ApicSize - 1))
         {
             float div = (_ProjectedFaceX.Load(int4(cell + int3(1, 0, 0), 0))
                 - _ProjectedFaceX.Load(int4(cell, 0))
@@ -124,7 +108,7 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
                 - _ProjectedFaceY.Load(int4(cell, 0))
                 + _ProjectedFaceZ.Load(int4(cell + int3(0, 0, 1), 0))
                 - _ProjectedFaceZ.Load(int4(cell, 0))) / _ApicCellSize;
-            value = float4(abs(div), abs(_LinearResidual[id.x]), 1.0, 0.0);
+            value = float4(abs(div), abs(_LinearResidual.Load(int4(cell, 0))), 1.0, 0.0);
         }
     }
     WriteGroupSum(value, lane, group.x);
@@ -137,28 +121,20 @@ void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint
     uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
     if (id.x < count)
     {
-        if (_GridMass[id.x] > 0)
-        {
             uint xy = (uint)(_ApicSize.x * _ApicSize.y);
             int z = (int)(id.x / xy);
             uint remainder = id.x - (uint)z * xy;
             int y = (int)(remainder / (uint)_ApicSize.x);
             int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
             int3 cell = int3(x, y, z);
-            if (all(cell > 0) && all(cell < _ApicSize - 1))
+            if (_GridMass.Load(int4(cell, 0)) > 0 && all(cell > 0) && all(cell < _ApicSize - 1))
             {
-                float div = (GridVelocity(cell + int3(1, 0, 0)).x
-                    - GridVelocity(cell - int3(1, 0, 0)).x
-                    + GridVelocity(cell + int3(0, 1, 0)).y
-                    - GridVelocity(cell - int3(0, 1, 0)).y
-                    + GridVelocity(cell + int3(0, 0, 1)).z
-                    - GridVelocity(cell - int3(0, 0, 1)).z) / (2.0 * _ApicCellSize);
-                float rhs = _PressureRhs[id.x];
+                float div = _RawDivergence.Load(int4(cell, 0));
+                float rhs = _PressureRhs.Load(int4(cell, 0));
                 // Occupied interior cells only. Raw divergence is before projection;
                 // the pressure RHS is recorded separately because it has different units.
                 value = float4(abs(div), abs(rhs), 1.0, abs(rhs) > 1e-8 ? 1.0 : 0.0);
             }
-        }
     }
     WriteGroupSum(value, lane, group.x);
 }

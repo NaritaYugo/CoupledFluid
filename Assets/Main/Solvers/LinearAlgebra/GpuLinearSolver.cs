@@ -1,24 +1,28 @@
 using System;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 namespace FluidSimulation
 {
     public enum LinearSolverMethod { Pcg = 0, Jacobi = 1 }
 
-    /// <summary>Reusable GPU workspace. Solve updates x in place; A/x/b are borrowed.
-    /// No CPU readback or buffer allocation in Solve. Calls on an instance must be sequential.</summary>
+    /// <summary>Reusable 3D GPU workspace. Solve updates x in place; A/x/b are borrowed.</summary>
     public sealed class GpuLinearSolver : IDisposable
     {
-        public ComputeBuffer Residual => r; // borrowed, true b-Ax after either method
+        public RenderTexture Residual => r; // borrowed, true b-Ax after either method
         public ComputeBuffer PcgScalars => scalars; // optional asynchronous diagnostics; see PCG.compute
         private readonly int count, groups;
+        private readonly Vector3Int size;
         private readonly ComputeShader vectors, dot;
-        private readonly ComputeBuffer r, z, p, q, diagonal, scalars, partialA, partialB;
+        private readonly RenderTexture r, z, p, q, diagonal;
+        private readonly ComputeBuffer scalars, partialA, partialB;
         private readonly int initialResidual, precondition, copy, begin, alpha, updateXR, beta, updateP, jacobi, dotPartials, reducePartials;
         private bool disposed;
-        public GpuLinearSolver(int count)
+        public GpuLinearSolver(Vector3Int size)
         {
+            int count = checked(size.x * size.y * size.z);
             if (count < 1 || count > 256 * 65535) throw new ArgumentOutOfRangeException(nameof(count));
-            this.count = count; groups = (count + 255) / 256;
+            this.size = size; this.count = count; groups = (count + 255) / 256;
             try
             {
                 vectors = UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("LinearSolvers/PCG"));
@@ -29,27 +33,32 @@ namespace FluidSimulation
                 beta = RequiredKernel.Find(vectors, "ComputeBeta"); updateP = RequiredKernel.Find(vectors, "UpdateDirection");
                 jacobi = RequiredKernel.Find(vectors, "JacobiStep");
                 dotPartials = RequiredKernel.Find(dot, "DotPartials"); reducePartials = RequiredKernel.Find(dot, "ReducePartials");
-                r = Vector(); z = Vector(); p = Vector(); q = Vector(); diagonal = Vector(); scalars = new ComputeBuffer(5, 4);
+                r = Vector("PCG residual"); z = Vector("PCG preconditioned");
+                p = Vector("PCG direction"); q = Vector("PCG matrix product");
+                diagonal = Vector("PCG diagonal"); scalars = new ComputeBuffer(5, 4);
                 partialA = new ComputeBuffer(groups, 8); partialB = new ComputeBuffer(groups, 8);
                 vectors.SetInt("_Count", count);
+                vectors.SetInts("_Size", size.x, size.y, size.z);
+                dot.SetInts("_Size", size.x, size.y, size.z);
                 Bind(initialResidual, "_Ax", q); Bind(initialResidual, "_R", r);
-                Bind(precondition, "_R", r); Bind(precondition, "_Diagonal", diagonal); Bind(precondition, "_Z", z);
+                Bind(precondition, "_RRead", r); Bind(precondition, "_Diagonal", diagonal); Bind(precondition, "_Z", z);
                 Bind(copy, "_Input", z); Bind(copy, "_Output", p);
-                Bind(updateXR, "_R", r); Bind(updateXR, "_P", p); Bind(updateXR, "_Q", q); Bind(updateXR, "_Scalars", scalars);
-                Bind(updateP, "_Z", z); Bind(updateP, "_P", p); Bind(updateP, "_Scalars", scalars);
+                Bind(updateXR, "_R", r); Bind(updateXR, "_PRead", p); Bind(updateXR, "_QRead", q); BindScalar(updateXR, "_Scalars", scalars);
+                Bind(updateP, "_ZRead", z); Bind(updateP, "_P", p); BindScalar(updateP, "_Scalars", scalars);
                 Bind(jacobi, "_Ax", q); Bind(jacobi, "_Diagonal", diagonal);
-                foreach (int k in new[] { begin, alpha, beta }) Bind(k, "_Scalars", scalars);
+                foreach (int k in new[] { begin, alpha, beta }) BindScalar(k, "_Scalars", scalars);
             }
             catch { Dispose(); throw; }
         }
-        private ComputeBuffer Vector() => new ComputeBuffer(count, 4);
-        private void Bind(int kernel, string name, ComputeBuffer buffer) => vectors.SetBuffer(kernel, name, buffer);
-        public void Solve(IGpuLinearOperator a, ComputeBuffer x, ComputeBuffer b, int iterations,
+        private RenderTexture Vector(string name) => SimulationTextures.Create(size, GraphicsFormat.R32_SFloat, name);
+        private void Bind(int kernel, string name, RenderTexture texture) => vectors.SetTexture(kernel, name, texture);
+        private void BindScalar(int kernel, string name, ComputeBuffer buffer) => vectors.SetBuffer(kernel, name, buffer);
+        public void Solve(IGpuLinearOperator a, RenderTexture x, RenderTexture b, int iterations,
             LinearSolverMethod method = LinearSolverMethod.Pcg, float relativeTolerance = 1e-5f, float absoluteTolerance = 1e-7f, float relaxation = 1f)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GpuLinearSolver));
-            if (a == null || a.Count != count || x == null || b == null || x.count != count || b.count != count ||
-                x.stride != 4 || b.stride != 4 || ReferenceEquals(x, b)) throw new ArgumentException("A/x/b sizes must match; x and b cannot alias.");
+            if (a == null || a.Size != size || !Matches(x) || !Matches(b) || ReferenceEquals(x, b))
+                throw new ArgumentException("A/x/b volume sizes must match; x and b cannot alias.");
             if (iterations < 0 || !float.IsFinite(relativeTolerance) || relativeTolerance < 0 || !float.IsFinite(absoluteTolerance) ||
                 absoluteTolerance < 0 || !float.IsFinite(relaxation) || relaxation <= 0 || relaxation > 1 ||
                 (method != LinearSolverMethod.Pcg && method != LinearSolverMethod.Jacobi)) throw new ArgumentOutOfRangeException(nameof(iterations));
@@ -80,14 +89,16 @@ namespace FluidSimulation
             }
             a.Multiply(x, q); Dispatch(initialResidual); // true residual for comparable diagnostics
         }
+        private bool Matches(RenderTexture texture) => texture != null && texture.dimension == TextureDimension.Tex3D &&
+            texture.width == size.x && texture.height == size.y && texture.volumeDepth == size.z;
         private void Dispatch(int kernel) => vectors.Dispatch(kernel, groups, 1, 1);
         private void Scalar(int kernel, ComputeBuffer result)
         {
-            Bind(kernel, "_Dot", result); vectors.Dispatch(kernel, 1, 1, 1);
+            BindScalar(kernel, "_Dot", result); vectors.Dispatch(kernel, 1, 1, 1);
         }
-        private ComputeBuffer Dot(ComputeBuffer a, ComputeBuffer b)
+        private ComputeBuffer Dot(RenderTexture a, RenderTexture b)
         {
-            dot.SetInt("_Count", count); dot.SetBuffer(dotPartials, "_A", a); dot.SetBuffer(dotPartials, "_B", b);
+            dot.SetInt("_Count", count); dot.SetTexture(dotPartials, "_A", a); dot.SetTexture(dotPartials, "_B", b);
             dot.SetBuffer(dotPartials, "_PartialOutput", partialA); dot.Dispatch(dotPartials, groups, 1, 1);
             int remaining = groups;
             ComputeBuffer input = partialA, output = partialB;
@@ -103,8 +114,14 @@ namespace FluidSimulation
         public void Dispose()
         {
             if (disposed) return; disposed = true;
-            r?.Release(); z?.Release(); p?.Release(); q?.Release(); diagonal?.Release(); scalars?.Release(); partialA?.Release(); partialB?.Release();
+            Release(r); Release(z); Release(p); Release(q); Release(diagonal);
+            scalars?.Release(); partialA?.Release(); partialB?.Release();
             UnityEngine.Object.Destroy(vectors); UnityEngine.Object.Destroy(dot);
+        }
+        private static void Release(RenderTexture texture)
+        {
+            if (texture == null) return;
+            texture.Release(); UnityEngine.Object.Destroy(texture);
         }
     }
 }

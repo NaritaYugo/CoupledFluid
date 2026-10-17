@@ -2,7 +2,8 @@
 #pragma kernel ReducePartials
 
 uint _Count;
-StructuredBuffer<float> _A, _B;
+int3 _Size;
+Texture3D<float> _A, _B;
 StructuredBuffer<float2> _PartialInput;
 RWStructuredBuffer<float2> _PartialOutput;
 
@@ -24,7 +25,13 @@ void Reduce(uint lane, uint group) {
 
 [numthreads(256, 1, 1)]
 void DotPartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
-    sums[lane] = i < _Count ? float2(_A[i] * _B[i], _A[i] * _A[i]) : 0;
+    if (i < _Count) {
+        int3 cell = int3(i % _Size.x, (i / _Size.x) % _Size.y,
+            i / (uint)(_Size.x * _Size.y));
+        float a = _A.Load(int4(cell, 0));
+        float b = _B.Load(int4(cell, 0));
+        sums[lane] = float2(a * b, a * a);
+    } else sums[lane] = 0;
     Reduce(lane, group.x);
 }
 
