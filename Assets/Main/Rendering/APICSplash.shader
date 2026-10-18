@@ -37,7 +37,7 @@ Shader "APICSplash"
 
             StructuredBuffer<APICParticle> _ApicParticle;
             StructuredBuffer<uint> _ActiveParticleListRead;
-            StructuredBuffer<float> _VoxelFinalDensity;
+            Texture3D<float> _VoxelFinalDensity;
             
             float2 _WorldOffset;
             float3 _GridSize;
@@ -72,8 +72,7 @@ Shader "APICSplash"
 
                 float density = 0.0;
                 if (all(idx_zup >= 0) && all(idx_zup < gridSize)) {
-                    int flatIdx = idx_zup.x + idx_zup.y * gridSize.x + idx_zup.z * gridSize.x * gridSize.y;
-                    density = _VoxelFinalDensity[flatIdx];
+                    density = _VoxelFinalDensity.Load(int4(idx_zup, 0));
                 }
 
                 float3 unityPos = float3(p.position.x, p.position.z, p.position.y);

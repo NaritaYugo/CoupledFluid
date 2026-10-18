@@ -9,7 +9,6 @@ namespace FluidSimulation
         public ComputeBuffer activeParticleList;
         public ComputeBuffer activeParticleCount;
         public ComputeBuffer particleDispatchArgs;
-        public ComputeBuffer voxelGrid;
         public ComputeBuffer edgeToVertexTable;
         public ComputeBuffer triangle;
         public ComputeBuffer drawArgs;
@@ -20,9 +19,6 @@ namespace FluidSimulation
         public ComputeBuffer surfaceBounds;
         public ComputeBuffer triTable;
         public ComputeBuffer edgeTable;
-        public ComputeBuffer voxelBlurA;
-        public ComputeBuffer voxelBlurB;
-        public ComputeBuffer voxelFinalDensity;
         public void Dispose()
         {
             apicParticle?.Release(); apicParticle = null;
@@ -30,7 +26,6 @@ namespace FluidSimulation
             activeParticleList?.Release(); activeParticleList = null;
             activeParticleCount?.Release(); activeParticleCount = null;
             particleDispatchArgs?.Release(); particleDispatchArgs = null;
-            voxelGrid?.Release(); voxelGrid = null;
             edgeToVertexTable?.Release(); edgeToVertexTable = null;
             triangle?.Release(); triangle = null;
             drawArgs?.Release(); drawArgs = null;
@@ -41,9 +36,6 @@ namespace FluidSimulation
             surfaceBounds?.Release(); surfaceBounds = null;
             triTable?.Release(); triTable = null;
             edgeTable?.Release(); edgeTable = null;
-            voxelBlurA?.Release(); voxelBlurA = null;
-            voxelBlurB?.Release(); voxelBlurB = null;
-            voxelFinalDensity?.Release(); voxelFinalDensity = null;
         }
     }
 }

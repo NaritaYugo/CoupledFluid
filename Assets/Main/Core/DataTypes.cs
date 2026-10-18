@@ -3,13 +3,18 @@ using System.Runtime.InteropServices;
 
 namespace FluidSimulation
 {
+    // 2次元SWEの保存量
+    public struct SWEConserved
+    {
+        public float h;         // 水深
+        public Vector2 mom;     // x・y方向の運動量 (hu, hv)
+    }
+
     // 2次元SWEのセル構造体
     public struct SWECell
     {
-        public float h;         // 水深
-        public float hu;        // x方向の運動量
-        public float hv;        // y方向の運動量
-        public float padding;   
+        public SWEConserved U;
+        public float foam;
     }
 
     // 3次元APICの粒子構造体

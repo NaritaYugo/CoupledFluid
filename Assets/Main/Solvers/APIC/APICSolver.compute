@@ -73,8 +73,8 @@ float GetFFTSurfaceY(float2 worldPos) {
 
 inline float GetSWEAirFraction(uint3 apic_id) {
     float3 apic_origin = GetAPICOrigin();
-    float2 cell_world_pos = apic_origin.xy + (float2(apic_id.x, apic_id.y) + 0.5f) * _dxApic;
-    float2 sweLocalPos = cell_world_pos - _WorldOffset;
+    float2 cell_worldPos = apic_origin.xy + (float2(apic_id.x, apic_id.y) + 0.5f) * _dxApic;
+    float2 sweLocalPos = cell_worldPos - _WorldOffset;
     
     int swe_x = clamp((int)floor(sweLocalPos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
     int swe_y = clamp((int)floor(sweLocalPos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
@@ -99,7 +99,7 @@ inline float GetSWEAirFraction(uint3 apic_id) {
     float z_bottom = apic_origin.z + apic_id.z * _dxApic;
 
     float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
-    float fft_y = GetFFTSurfaceY(cell_world_pos);
+    float fft_y = GetFFTSurfaceY(cell_worldPos);
     float swe_surface_y = b_c + smoothed_h + fft_y;
 
     float phi = clamp((swe_surface_y - z_bottom) / _dxApic, 0, 1);
@@ -170,8 +170,8 @@ void Advect (uint3 id : SV_DispatchThreadID) {
     p.position += p.velocity * _dtApic;
 
     float3 apic_origin = GetAPICOrigin();
-    float3 min_bounds = apic_origin;
-    float3 max_bounds = apic_origin + float3(_ApicGridRes) * _dxApic;
+    float3 minBounds = apic_origin;
+    float3 maxBounds = apic_origin + float3(_ApicGridRes) * _dxApic;
 
     // 地形との衝突判定と摩擦
     float2 sweLocalPos = p.position.xy - _WorldOffset;
@@ -183,12 +183,11 @@ void Advect (uint3 id : SV_DispatchThreadID) {
     if (p.position.z < b_c) {
         p.position.z = b_c + 0.01f;
         p.velocity.z = max(0, p.velocity.z * -0.3f); 
-        p.velocity.x *= 0.5f; 
-        p.velocity.y *= 0.5f;
+        p.velocity.xy *= 0.5f; 
     }
 
     float margin = 0.1f;
-    if (any(p.position < min_bounds + margin) ||any( p.position > max_bounds - margin)) {
+    if (any(p.position < minBounds + margin) ||any( p.position > maxBounds - margin)) {
         if (_DiagnosticsEnabled != 0) {
             float2 events = _ParticleDiagnosticEvents[index];
             events.x += p.mass;
@@ -215,64 +214,59 @@ void Condense (uint3 id : SV_DispatchThreadID) {
     if (p.mass <= 0) return;
 
     float2 sweLocalPos = p.position.xy - _WorldOffset;
-    float2 swe_pos = sweLocalPos / _dxSwe;
-    int2 centerId = clamp((int2)floor(swe_pos), 0, _SweGridRes - 1);
+    float2 swePos = sweLocalPos / _dxSwe;
+    int2 centerId = clamp((int2)swePos, 0, _SweGridRes - 1);
 
     p.age += _dtApic;
 
     float b_c = TerrainHeightMap.Load(int3(centerId, 0)).r;
-    float2 cell_world_pos = _WorldOffset + float2(centerId) * _dxSwe;
-    float fft_y = GetFFTSurfaceY(cell_world_pos);
+    float2 cell_worldPos = _WorldOffset + float2(centerId) * _dxSwe;
+    float fft_y = GetFFTSurfaceY(cell_worldPos);
     float current_surface_z = b_c + _SweStateRead.Load(int3(centerId, 0)).x + fft_y;
 
     // Z軸で判定; 着水時の勢い（velocity.z）が強い場合は吸収させず、波として残す
-    if (p.position.z <= current_surface_z && p.age > 0.1f && p.velocity.z < 2)
-    {
+    if (p.position.z <= current_surface_z && p.age > 0.1f && p.velocity.z < 2) {
         float total_weight = 0;
         [unroll] for (int i = -1; i <= 1; i++) 
         [unroll] for (int j = -1; j <= 1; j++) {
             int2 cellId = centerId + int2(i, j);
             float2 cell_center = (float2)cellId + 0.5f;
-            float2 d_pos = swe_pos - cell_center;
-            float dist_sq = dot(d_pos, d_pos);
-            float weight = max(0, 1 - dist_sq * 0.5f);
+            float2 dPos = swePos - cell_center;
+            float distSq = dot(dPos, dPos);
+            float weight = max(0, 1 - distSq * 0.5f);
             total_weight += weight;
         }
 
-        if (total_weight > 0)
-        {
+        if (total_weight > 0) {
             float swe_cell_area = _dxSwe * _dxSwe;
             [unroll] for (int i = -1; i <= 1; i++)
             [unroll] for (int j = -1; j <= 1; j++) {
                 int2 cellId = centerId + int2(i, j);
                 float2 cell_center = (float2)cellId + 0.5f;
-                float2 d_pos = swe_pos - cell_center; 
-                float dist_sq = dot(d_pos, d_pos);
-                float weight = max(0, 1 - dist_sq * 0.5f) / total_weight;
+                float2 dPos = swePos - cell_center; 
+                float distSq = dot(dPos, dPos);
+                float weight = max(0, 1 - distSq * 0.5f) / total_weight;
 
-                float2 radial_dir = cell_center - swe_pos;
-                float r_len = max(length(radial_dir), 0.001f);
-                radial_dir /= r_len; 
+                float2 radialDir = cell_center - swePos;
+                float r_len = max(length(radialDir), 0.001f);
+                radialDir /= r_len; 
 
                 cellId = clamp(cellId, 0, _SweGridRes - 1);
 
-                float delta_hu_mass = p.mass * p.velocity.x * weight * horizontal_momentum_transfer;
-                float delta_hv_mass = p.mass * p.velocity.y * weight * horizontal_momentum_transfer;
-                float impact_energy = vertical_momentum_to_wave * p.mass * abs(p.velocity.z) * weight;
-                float current_h = max(_SweStateRead.Load(int3(cellId, 0)).x, 0.01f);
+                float deltaMomMass = p.mass * p.velocity * weight * horizontal_momentum_transfer;
+                float impactEnergy = vertical_momentum_to_wave * p.mass * abs(p.velocity.z) * weight;
+                float currentH = max(_SweStateRead.Load(int3(cellId, 0)).x, 0.01f);
 
-                float depth_factor = saturate(current_h / 1); 
+                float depthFactor = saturate(currentH / 1); 
 
-                float delta_hu_wave = impact_energy * radial_dir.x * depth_factor;
-                float delta_hv_wave = impact_energy * radial_dir.y * depth_factor;
+                float2 deltaMomWave = impactEnergy * radialDir * depthFactor;
 
-                float delta_h = (p.mass * weight) / swe_cell_area;
-                float delta_hu = (delta_hu_mass + delta_hu_wave) / swe_cell_area;
-                float delta_hv = (delta_hv_mass + delta_hv_wave) / swe_cell_area;
+                float deltaH = (p.mass * weight) / swe_cell_area;
+                float2 deltaMom = (deltaMomMass + deltaMomWave) / swe_cell_area;
 
-                InterlockedAdd(_DeltaHInt[cellId],  (int)(delta_h * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHuInt[cellId], (int)(delta_hu * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHvInt[cellId], (int)(delta_hv * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHInt[cellId],  (int)(deltaH * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHuInt[cellId], (int)(deltaMom.x * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHvInt[cellId], (int)(deltaMom.y * ATOMIC_SCALE));
             }
         }
         if (_DiagnosticsEnabled != 0) {

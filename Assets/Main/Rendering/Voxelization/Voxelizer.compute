@@ -2,15 +2,14 @@
 #pragma kernel SplatParticles
 #pragma kernel BuildSWEColumnHeights
 #pragma kernel SplatSWE
-#pragma kernel BlurX
-#pragma kernel BlurY
-#pragma kernel BlurZ
+#pragma kernel BlurSevenPoint
 #pragma kernel MarchingCubes
 #pragma kernel SetupSurfaceDispatchArgs
 #pragma kernel AccumulateSurfaceBounds
 #pragma kernel FinalizeSurfaceDispatchArgs
 
 #include "../../Solvers/Shared/CSCommon.hlsl"
+#include "../../Solvers/Shared/Constants.hlsl"
 
 struct Triangle {
     float3 v0, v1, v2;
@@ -27,13 +26,11 @@ float _SplashSpeedThreshold;
 StructuredBuffer<APICParticle> _ParticleBuffer;
 Texture2D<float4> _SweStateRead;
 
-RWStructuredBuffer<int> _VoxelDensity;
+RWTexture3D<int> _VoxelDensity;
 RWTexture2D<float> _SweColumnHeight;
 Texture2D<float> _SweColumnHeightRead;
 
-RWStructuredBuffer<float> _VoxelBlurA;
-RWStructuredBuffer<float> _VoxelBlurB;
-RWStructuredBuffer<float> _VoxelFinalDensity; 
+RWTexture3D<float> _VoxelFinalDensity;
 
 AppendStructuredBuffer<Triangle> _TriangleBuffer;
 StructuredBuffer<int> _EdgeTable;
@@ -193,8 +190,7 @@ inline float GetFFTSurfaceY(float2 worldPos)
 void ClearVoxelGrid(uint3 localId : SV_DispatchThreadID) {
     int3 id = int3(localId) + WorkMin();
     if (any(id >= WorkMax())) return;
-    int flatIdx = id.x + id.y * _GridSize.x + id.z * _GridSize.x * _GridSize.y;
-    _VoxelDensity[flatIdx] = 0;
+    _VoxelDensity[id] = 0;
 }
 
 // APIC粒子のスプラッティング
@@ -213,48 +209,31 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
     int3 baseIdx = floor(gridPos - 0.5f);
     float3 f = frac(gridPos - 0.5f); 
 
-    int slice = _GridSize.x * _GridSize.y;
-    int row = _GridSize.x;
-
     float densityBoost = 8.0f; 
     
     if (all(baseIdx >= 0) && all(baseIdx < _GridSize - 1)) {
-        int baseFlatIdx = baseIdx.x + baseIdx.y * row + baseIdx.z * slice;
-        
-        [unroll]
-        for (int z = 0; z <= 1; z++) {
-            [unroll]
-            for (int y = 0; y <= 1; y++) {
-                [unroll]
-                for (int x = 0; x <= 1; x++) {
-                    float wx = x == 0 ? 1.0f - f.x : f.x;
-                    float wy = y == 0 ? 1.0f - f.y : f.y;
-                    float wz = z == 0 ? 1.0f - f.z : f.z;
-                    float weight = wx * wy * wz;
-                    int offset = x + y * row + z * slice;
-                    InterlockedAdd(_VoxelDensity[baseFlatIdx + offset], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
-                }
-            }
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            float wx = x == 0 ? 1.0f - f.x : f.x;
+            float wy = y == 0 ? 1.0f - f.y : f.y;
+            float wz = z == 0 ? 1.0f - f.z : f.z;
+            float weight = wx * wy * wz;
+            InterlockedAdd(_VoxelDensity[baseIdx + int3(x, y, z)], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
         }
     } else {
         // 境界付近のパーティクルだけ重いチェック付きループ
-        [unroll]
-        for (int z = 0; z <= 1; z++) {
-            [unroll]
-            for (int y = 0; y <= 1; y++) {
-                [unroll]
-                for (int x = 0; x <= 1; x++) {
-                    int3 voxelIdx = baseIdx + int3(x, y, z);
-                    if (any(voxelIdx < 0) || any(voxelIdx >= _GridSize)) continue;
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            int3 voxelIdx = baseIdx + int3(x, y, z);
+            if (any(voxelIdx < 0) || any(voxelIdx >= _GridSize)) continue;
 
-                    float wx = x == 0 ? 1.0f - f.x : f.x;
-                    float wy = y == 0 ? 1.0f - f.y : f.y;
-                    float wz = z == 0 ? 1.0f - f.z : f.z;
-                    float weight = wx * wy * wz;
-                    int flatIdx = voxelIdx.x + voxelIdx.y * row + voxelIdx.z * slice;
-                    InterlockedAdd(_VoxelDensity[flatIdx], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
-                }
-            }
+            float wx = x == 0 ? 1.0f - f.x : f.x;
+            float wy = y == 0 ? 1.0f - f.y : f.y;
+            float wz = z == 0 ? 1.0f - f.z : f.z;
+            float weight = wx * wy * wz;
+            InterlockedAdd(_VoxelDensity[voxelIdx], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
         }
     }
 }
@@ -267,25 +246,21 @@ void BuildSWEColumnHeights(uint3 localId : SV_DispatchThreadID) {
     if (any(id >= WorkMax().xy)) return;
 
     float3 voxel_origin = GetVoxelOrigin();
-    float localX = id.x * _CellSize;
-    float localY = id.y * _CellSize;
+    float2 coord = id * _CellSize;
 
-    float sweLocalX = (localX + voxel_origin.x) - _WorldOffset.x;
-    float sweLocalY = (localY + voxel_origin.y) - _WorldOffset.y;
+    float2 sweCoord = (coord + voxel_origin.xy) - _WorldOffset;
 
-    int sweX = clamp(int(sweLocalX / _dxSwe), 0, _SweGridRes.x - 1);
-    int sweY = clamp(int(sweLocalY / _dxSwe), 0, _SweGridRes.y - 1); 
+    int2 sweId = clamp(int2(sweCoord / _dxSwe), 0, _SweGridRes - 1);
 
-
-    float h = _SweStateRead.Load(int3(sweX, sweY, 0)).x;
+    float h = _SweStateRead.Load(int3(sweId, 0)).x;
     if (h < 0.05) {
         _SweColumnHeight[id.xy] = -1e30f;
         return;
     }
 
-    float b_c = TerrainHeightMap.Load(int3(sweX, sweY, 0)).r;
+    float b_c = TerrainHeightMap.Load(int3(sweId, 0)).r;
 
-    float2 voxelWorldXY = float2(localX + voxel_origin.x, localY + voxel_origin.y);
+    float2 voxelWorldXY = coord + voxel_origin.xy;
     float fft_y = GetFFTSurfaceY(voxelWorldXY);
 
     float fft_blend = smoothstep(0.1, 1.0, h); 
@@ -305,66 +280,27 @@ void SplatSWE(uint3 localId : SV_DispatchThreadID) {
     float diff = absolute_swe_z - voxelWorldZ;
     if (diff > 0.0) {
         float density = saturate(diff / _CellSize); 
-        int flatIdx = id.x + id.y * _GridSize.x + id.z * _GridSize.x * _GridSize.y;
-        _VoxelDensity[flatIdx] += (int)(density * ATOMIC_SCALE);
+        _VoxelDensity[id] += (int)(density * ATOMIC_SCALE);
     }
 }
 
-// 密度ブラー
+// 中心と6近傍から直接最終密度を求める。散布先とは別のテクスチャへ書き込む。
 [numthreads(8, 8, 8)]
-void BlurX(uint3 localId : SV_DispatchThreadID) {
+void BlurSevenPoint(uint3 localId : SV_DispatchThreadID) {
     int3 id = int3(localId) + WorkMin();
     if (any(id >= WorkMax())) return;
-    
-    int x_left  = max(0, (int)id.x - 1);
-    int x_right = min(_GridSize.x - 1, (int)id.x + 1);
-    
-    int row = _GridSize.x;
-    int slice = _GridSize.x * _GridSize.y;
-    int baseIdx = id.y * row + id.z * slice;
-    
-    float dL = (float)_VoxelDensity[x_left + baseIdx];
-    float dC = (float)_VoxelDensity[id.x + baseIdx];
-    float dR = (float)_VoxelDensity[x_right + baseIdx];
-    
-    _VoxelBlurA[id.x + baseIdx] = (dL * 0.25f + dC * 0.5f + dR * 0.25f) / ATOMIC_SCALE;
-}
 
-[numthreads(8, 8, 8)]
-void BlurY(uint3 localId : SV_DispatchThreadID) {
-    int3 id = int3(localId) + WorkMin();
-    if (any(id >= WorkMax())) return;
-    
-    int y_down = max(0, (int)id.y - 1);
-    int y_up   = min(_GridSize.y - 1, (int)id.y + 1);
-    
-    int row = _GridSize.x;
-    int slice = _GridSize.x * _GridSize.y;
-    int base_xz = id.x + id.z * slice;
-    
-    float dD = _VoxelBlurA[base_xz + y_down * row];
-    float dC = _VoxelBlurA[base_xz + id.y * row];
-    float dU = _VoxelBlurA[base_xz + y_up * row];
-    
-    _VoxelBlurB[id.x + id.y * row + id.z * slice] = dD * 0.25f + dC * 0.5f + dU * 0.25f;
-}
+    float center = (float)_VoxelDensity[id];
 
-[numthreads(8, 8, 8)]
-void BlurZ(uint3 localId : SV_DispatchThreadID) {
-    int3 id = int3(localId) + WorkMin();
-    if (any(id >= WorkMax())) return;
-    
-    int z_back  = max(0, (int)id.z - 1);
-    int z_front = min(_GridSize.z - 1, (int)id.z + 1);
-    
-    int slice = _GridSize.x * _GridSize.y;
-    int base_xy = id.x + id.y * _GridSize.x;
-    
-    float dB = _VoxelBlurB[base_xy + z_back * slice];
-    float dC = _VoxelBlurB[base_xy + id.z * slice];
-    float dF = _VoxelBlurB[base_xy + z_front * slice];
-    
-    _VoxelFinalDensity[base_xy + id.z * slice] = dB * 0.25f + dC * 0.5f + dF * 0.25f;
+    float neighbors = 0;
+    int3 offsets[6] = {I3x, -I3x, I3y, -I3y, I3z, -I3z};
+
+    [unroll] for (int i = 0; i < 6; ++i) {
+        int3 nextId = clamp(id + offsets[i], 0, _GridSize - 1);
+        neighbors += (float)_VoxelDensity[nextId];
+    }
+
+    _VoxelFinalDensity[id] = (center * 0.5f + neighbors / 12.0f) / ATOMIC_SCALE;
 }
 
 // ==========================================
@@ -372,7 +308,7 @@ void BlurZ(uint3 localId : SV_DispatchThreadID) {
 // ==========================================
 float GetFinalDensity(int3 idx) {
     if (any(idx < 0) || any(idx >= _GridSize)) return 0.0;
-    return _VoxelFinalDensity[idx.x + idx.y * _GridSize.x + idx.z * _GridSize.x * _GridSize.y];
+    return _VoxelFinalDensity[idx];
 }
 
 float3 VertexInterp(float iso, float3 p1, float3 p2, float valp1, float valp2) {
@@ -386,7 +322,7 @@ float3 VertexInterp(float iso, float3 p1, float3 p2, float valp1, float valp2) {
 float GetDensitySafe(int3 idx) {
     if (idx.z < 0) return 1.0f;
     if (any(idx < 0) || any(idx >= _GridSize)) return 0.0f;
-    return _VoxelFinalDensity[idx.x + idx.y * _GridSize.x + idx.z * _GridSize.x * _GridSize.y];
+    return _VoxelFinalDensity[idx];
 }
 
 float GetTerrainHeight(float2 world_xy) {

@@ -6,10 +6,13 @@ Texture2D<float> TerrainHeightMap;
 // ==========================================
 // データ構造体
 // ==========================================
-struct SWECell {
+struct SWEConserved {
     float h;
-    float hu;
-    float hv;
+    float2 mom;
+};
+
+struct SWECell {
+    SWEConserved U;
     float foam;
 };
 
@@ -50,21 +53,21 @@ inline float3 GetAPICOrigin() {
     return float3(
         _WorldOffset.x,
         _WorldOffset.y,
-        - (_ApicGridRes.z * 0.5f) * _dxApic
+        - (_ApicGridRes.z * 0.5) * _dxApic
     );
 }
 
 inline bool IsObstacle(uint3 id) {
     float3 apic_origin = GetAPICOrigin();
-    float2 cell_world_pos = apic_origin.xy + (float2(id.x, id.y) + 0.5f) * _dxApic;
-    float2 swe_local_pos = cell_world_pos - _WorldOffset;
-    int swe_x = clamp((int)floor(swe_local_pos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
-    int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
+    float2 cellWorldPos = apic_origin.xy + (float2(id.x, id.y) + 0.5) * _dxApic;
+
+    float2 swePos = cellWorldPos - _WorldOffset;
+    int2 sweId = clamp((int2)(swePos / _dxSwe), 0, _SweGridRes - 1);
     
-    float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
+    float b_c = TerrainHeightMap.Load(int3(sweId, 0)).r;
     float z_bottom = apic_origin.z + id.z * _dxApic;
     
-    // SWEの水深(h_swe)は含めず、純粋な地形のみを障害物とする
+    // SWEの水深は含めず、純粋な地形のみを障害物とする
     return z_bottom <= b_c;
 }
 

@@ -1,8 +1,8 @@
-// 流体固有の行列構築だけを扱う。PCGとJacobiはセルの種類を知らない。
+// 流体固有の行列構築だけを扱う。PCGとJacobiはセルの種類を知らない
 
 #include "../Shared/Constants.hlsl"
 
-RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方向の結合。
+RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方向の結合
 float _PressureDiagonalShift;
 
 [numthreads(8, 8, 8)]
@@ -23,7 +23,7 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
     if (_PressureCellTypeRead.Load(int4(id, 0)) != FLUID) {
-        _PressureCoefficients[id] = float4(1, 0, 0, 0); // 無効な未知数は x = 0 に固定する。
+        _PressureCoefficients[id] = float4(1, 0, 0, 0); // 無効な未知数は x = 0 に固定する
         _ApicDivergence[id] = 0;
         return;
     }

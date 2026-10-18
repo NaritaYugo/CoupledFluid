@@ -24,14 +24,13 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     }
 
     float h_min = _dxSwe * 0.5f;
-    if (current.h <= h_min + 0.1f) {
+    if (current.U.h <= h_min + 0.1f) {
         StoreSwe(id.xy, current);
         return;
     }
 
     float smooth_h = 0;
-    float smooth_hu = 0;
-    float smooth_hv = 0;
+    float2 smooth_mom = float2(0, 0);
     // 中心・上下左右・斜めの重みの合計は1
     [unroll]
     for (int i = -1; i <= 1; i++) {
@@ -46,9 +45,8 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             } else if (abs(i) + abs(j) == 1) {
                 w = 0.125f;
             }
-            smooth_h += n_swe.h * w;
-            smooth_hu += n_swe.hu * w;
-            smooth_hv += n_swe.hv * w;
+            smooth_h += n_swe.U.h * w;
+            smooth_mom += n_swe.U.mom * w;
         }
     }
 
@@ -60,8 +58,9 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     SWECell cD = LoadSwe(int2(id.x, max((int)id.y - 1, 0)));
     SWECell cU = LoadSwe(int2(id.x, min((int)id.y + 1, _SweGridRes.y - 1)));
 
-    float u_c = smooth_hu / safe_h;
-    float v_c = smooth_hv / safe_h;
+    float2 smooth_velocity = smooth_mom / safe_h;
+    float u_c = smooth_velocity.x;
+    float v_c = smooth_velocity.y;
 
     float B_L = GetBedElevation(max(id.xy - uint2(1, 0), 0));
     float B_R = GetBedElevation(min(id.xy + uint2(1, 0), _SweGridRes - 1));
@@ -69,11 +68,11 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     float B_U = GetBedElevation(min(id.xy + uint2(0, 1), _SweGridRes - 1));
     float B_C = GetBedElevation(id.xy);
 
-    float Eta_L = cL.h + B_L;
-    float Eta_R = cR.h + B_R;
-    float Eta_D = cD.h + B_D;
-    float Eta_U = cU.h + B_U;
-    float Eta_C = current.h + B_C;
+    float Eta_L = cL.U.h + B_L;
+    float Eta_R = cR.U.h + B_R;
+    float Eta_D = cD.U.h + B_D;
+    float Eta_U = cU.U.h + B_U;
+    float Eta_C = current.U.h + B_C;
 
     float dEta_dx = (Eta_R - Eta_L) / (2.0f * safe_dx);
     float dEta_dy = (Eta_U - Eta_D) / (2.0f * safe_dx);
@@ -96,7 +95,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     if (is_breaking)
     {
         float conversion_rate = 1.0f - exp(-conversion_rate_multiplier * _dtSwe); 
-        float delta_h = (current.h - h_min) * conversion_rate;
+        float delta_h = (current.U.h - h_min) * conversion_rate;
         if (delta_h < 0.05f) {
             StoreSwe(id.xy, current);
             return;
@@ -132,7 +131,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             p.position.x = _WorldOffset.x + ((float)id.x + rx) * _dxSwe;
             p.position.y = _WorldOffset.y + ((float)id.y + ry) * _dxSwe;
             float B_C = GetBedElevation(id.xy);
-            float spawn_base_z = B_C + current.h - delta_h; 
+            float spawn_base_z = B_C + current.U.h - delta_h;
             p.position.z = spawn_base_z + rz * delta_h;
 
             float2 flow_dir = float2(u_c, v_c);
@@ -160,10 +159,9 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         float actual_delta_h = actual_sublimated_mass / (safe_dx * safe_dx);
         if (_DiagnosticsEnabled != 0)
             _SublimationDiagnosticEvents[id.xy] += actual_sublimated_mass;
-        current.h -= actual_delta_h;
-        float remain_ratio = (current.h > 0.001f) ? (current.h / (current.h + actual_delta_h)) : 0;
-        current.hu *= remain_ratio;
-        current.hv *= remain_ratio;
+        current.U.h -= actual_delta_h;
+        float remain_ratio = (current.U.h > 0.001f) ? (current.U.h / (current.U.h + actual_delta_h)) : 0;
+        current.U.mom *= remain_ratio;
     }
     StoreSwe(id.xy, current);
 }

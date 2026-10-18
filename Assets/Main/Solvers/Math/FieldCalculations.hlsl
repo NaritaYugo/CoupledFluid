@@ -3,19 +3,19 @@
 
 #include "../Shared/Constants.hlsl"
 
-// APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする。
+// APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする
 // セル中心は(i + 0.5, j + 0.5, k + 0.5)。各面の位置はオフセットだけが異なり、
-// 保存領域には端の面も含める。これらの型はSWEに依存しないため、呼び出す前にワールド座標を変換する。
+// 保存領域には端の面も含める。これらの型はSWEに依存しないため、呼び出す前にワールド座標を変換する
 
 float QuadraticWeight(float distanceFromSample)
 {
     float distance = abs(distanceFromSample);
-    if (distance < 0.5f) return 0.75f - distance * distance;
-    if (distance < 1.5f) {
-        float shoulder = 1.5f - distance;
-        return 0.5f * shoulder * shoulder;
+    if (distance < 0.5) return 0.75 - distance * distance;
+    if (distance < 1.5) {
+        float shoulder = 1.5 - distance;
+        return 0.5 * shoulder * shoulder;
     }
-    return 0.0f;
+    return 0;
 }
 
 float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize)
@@ -23,8 +23,8 @@ float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize)
     return (worldPosition - gridOrigin) / cellSize;
 }
 
-// 整数テクスチャには質量と補間重みの積の総和を保存し、セルの占有判定に使う。
-// 各セル面の正規化重みは、それぞれ別に保持する。
+// 整数テクスチャには質量と補間重みの積の総和を保存し、セルの占有判定に使う
+// 各セル面の正規化重みは、それぞれ別に保持する
 struct ScalarScatter3D
 {
     RWTexture3D<int> tex;
@@ -34,7 +34,7 @@ struct ScalarScatter3D
     void Add(float3 gridPosition, float value, float atomicScale)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5f);
+        int3 baseIndex = (int3)floor(coordinate + 0.5);
 
         [unroll] for (int z = -1; z <= 1; z++)
         [unroll] for (int y = -1; y <= 1; y++)
@@ -49,8 +49,8 @@ struct ScalarScatter3D
     }
 };
 
-// APICのP2Gではm*wとm*w*(v + C*(x_face-x_particle))をそれぞれ加算する。
-// Cと位置差は粒子の既存の表現に合わせ、格子単位で扱う。
+// APICのP2Gではm*wとm*w*(v + C*(x_face-x_particle))をそれぞれ加算する
+// Cと位置差は粒子の既存の表現に合わせ、格子単位で扱う
 struct FaceScatter3D
 {
     RWTexture3D<int> momentum;
@@ -124,29 +124,28 @@ struct ScalarField3D
     float Sample(float3 gridPosition)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5f);
-        float value = 0.0f;
-        float totalWeight = 0.0f;
+        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        float value = 0;
+        float totalWeight = 0;
         [unroll] for (int z = -1; z <= 1; z++)
         [unroll] for (int y = -1; y <= 1; y++)
         [unroll] for (int x = -1; x <= 1; x++) {
             int3 index = baseIndex + int3(x, y, z);
             float3 d = coordinate - index;
-            float weight = QuadraticWeight(d.x)
-                * QuadraticWeight(d.y) * QuadraticWeight(d.z);
+            float weight = QuadraticWeight(d.x) * QuadraticWeight(d.y) * QuadraticWeight(d.z);
             value += Get(index) * weight;
             totalWeight += weight;
         }
-        return totalWeight > 0.0f ? value / totalWeight : 0.0f;
+        return totalWeight > 0 ? value / totalWeight : 0;
     }
 
     void SampleAffine(float3 gridPosition, out float value, out float3 affineRow)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5f);
-        value = 0.0f;
-        affineRow = 0.0f;
-        float totalWeight = 0.0f;
+        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        value = 0;
+        affineRow = 0;
+        float totalWeight = 0;
         [unroll] for (int z = -1; z <= 1; z++)
         [unroll] for (int y = -1; y <= 1; y++)
         [unroll] for (int x = -1; x <= 1; x++) {
@@ -158,10 +157,10 @@ struct ScalarField3D
             affineRow += weight * sampleValue * d;
             totalWeight += weight;
         }
-        if (totalWeight > 0.0f) {
+        if (totalWeight > 0) {
             value /= totalWeight;
             // 2次Bスプラインの内部における2次モーメントは、セル幅の2乗の1/4。
-            affineRow *= 4.0f / totalWeight;
+            affineRow *= 4.0 / totalWeight;
         }
     }
 };
@@ -173,6 +172,7 @@ struct Float3Field3D
 
     float3 Sample(float3 gridPosition)
     {
+        // スタッガードぶんずらす
         ScalarField3D xField = { x, cellResolution + I3x, float3(0, 0.5, 0.5) };
         ScalarField3D yField = { y, cellResolution + I3y, float3(0.5, 0, 0.5) };
         ScalarField3D zField = { z, cellResolution + I3z, float3(0.5, 0.5, 0) };

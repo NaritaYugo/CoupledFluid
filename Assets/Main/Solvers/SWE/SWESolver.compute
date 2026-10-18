@@ -29,15 +29,26 @@ int _MouseActive;
 SWECell LoadSwe(int2 cell) {
     float4 value = _SweStateRead.Load(int3(cell, 0));
     SWECell state;
-    state.h = value.x;
-    state.hu = value.y;
-    state.hv = value.z;
+    state.U.h = value.x;
+    state.U.mom = value.yz;
     state.foam = value.w;
     return state;
 }
 
 void StoreSwe(uint2 cell, SWECell state) {
-    _SweStateWrite[cell] = float4(state.h, state.hu, state.hv, state.foam);
+    _SweStateWrite[cell] = float4(state.U.h, state.U.mom, state.foam);
+}
+
+SWEConserved MakeSWEConserved(float h, float2 mom) {
+    SWEConserved U;
+    U.h = h;
+    U.mom = mom;
+    return U;
+}
+
+SWEConserved SwapSweAxes(SWEConserved U) {
+    U.mom = U.mom.yx;
+    return U;
 }
 
 // MinModリミッター
@@ -54,45 +65,40 @@ float GetBedElevation(int2 id) {
     return TerrainHeightMap.Load(int3(id, 0)).r;
 }
 
-float3 GetSWEState(int cx, int cy) {
-    if (cx < 0 || cx >= _SweGridRes.x || cy < 0 || cy >= _SweGridRes.y) {
-        int2 clampId = clamp(int2(cx, cy), 0, _SweGridRes - 1);
-        SWECell edgeCell = LoadSwe(clampId);
-        return float3(edgeCell.h, edgeCell.hu, edgeCell.hv);
-    }
-    SWECell cell = LoadSwe(int2(cx, cy));
-    return float3(cell.h, cell.hu, cell.hv);
+SWEConserved GetSWEState(int2 id) {
+    SWECell cell = LoadSwe(clamp(id, 0, _SweGridRes - 1));
+    return cell.U;
 }
 
-inline float2 GetVelocity(float h, float hu, float hv) {
-    if (h < H_MIN) return float2(0, 0);
-    return float2(hu, hv) / h;
+inline float2 GetVelocity(SWEConserved U) {
+    if (U.h < H_MIN) return float2(0, 0);
+    return U.mom / U.h;
 }
 
 // フラックス
-inline float3 ComputeFlux(float h, float u, float v) { 
+inline SWEConserved ComputeFlux(float h, float u, float v) {
     float q = h * u; 
-    return float3(q, q * u + 0.5f * GRAVITY * h * h, q * v); 
+    return MakeSWEConserved(q, float2(q * u + 0.5f * GRAVITY * h * h, q * v));
 }
 
 // HLL近似リーマンソルバ
-inline float3 HLL_Flux(float3 UL, float3 UR) {
-    float2 vL = GetVelocity(UL.x, UL.y, UL.z);
-    float2 vR = GetVelocity(UR.x, UR.y, UR.z);
+inline SWEConserved HLL_Flux(SWEConserved UL, SWEConserved UR) {
+    float2 vL = GetVelocity(UL);
+    float2 vR = GetVelocity(UR);
     
     // 重力波の伝播速度 c = sqrt(g * h)
-    float cL = sqrt(GRAVITY * max(0, UL.x));
-    float cR = sqrt(GRAVITY * max(0, UR.x));
+    float cL = sqrt(GRAVITY * max(0, UL.h));
+    float cR = sqrt(GRAVITY * max(0, UR.h));
     float sL, sR;
 
     // 水域・乾燥域の状態に応じて波の速度を予測する
-    if (UL.x <= H_MIN && UR.x <= H_MIN) {
+    if (UL.h <= H_MIN && UR.h <= H_MIN) {
         sL = 0;
         sR = 0;
-    } else if (UL.x <= H_MIN) { // 左が陸、右が水
+    } else if (UL.h <= H_MIN) { // 左が陸、右が水
         sL = vR.x - 2.0f * cR;
         sR = vR.x + cR;
-    } else if (UR.x <= H_MIN) { // 左が水、右が陸
+    } else if (UR.h <= H_MIN) { // 左が水、右が陸
         sL = vL.x - cL;
         sR = vL.x + 2.0f * cL;
     } else { // 両方水
@@ -100,87 +106,93 @@ inline float3 HLL_Flux(float3 UL, float3 UR) {
         sR = max(vL.x + cL, vR.x + cR);
     }
 
-    float3 FL = ComputeFlux(UL.x, vL.x, vL.y);
-    float3 FR = ComputeFlux(UR.x, vR.x, vR.y);
+    SWEConserved FL = ComputeFlux(UL.h, vL.x, vL.y);
+    SWEConserved FR = ComputeFlux(UR.h, vR.x, vR.y);
 
     // HLLフラックスの評価式
     // 波が左に逃げるならFL、右ならFR、挟まれていれば中間状態を計算
     if (sL >= 0) return FL;
     else if (sR <= 0) return FR;
-    else if (sR > sL) return (sR * FL - sL * FR + sL * sR * (UR - UL)) / (sR - sL);
-    else return float3(0, 0, 0);
+    else if (sR > sL) {
+        float invWidth = 1.0f / (sR - sL);
+        return MakeSWEConserved(
+            (sR * FL.h - sL * FR.h + sL * sR * (UR.h - UL.h)) * invWidth,
+            (sR * FL.mom - sL * FR.mom + sL * sR * (UR.mom - UL.mom)) * invWidth
+        );
+    }
+    else return MakeSWEConserved(0, float2(0, 0));
 }
 
 // 1次元軸方向のフラックスとソースタームを計算する汎用関数
 inline void ComputeAxisFlux(
-    float3 U_M2, float3 U_M1, float3 U_0, float3 U_P1, float3 U_P2, 
+    SWEConserved U_M2, SWEConserved U_M1, SWEConserved U_0, SWEConserved U_P1, SWEConserved U_P2,
     float B_M1, float B_0, float B_P1,
-    out float3 flux_pos, out float3 flux_neg, out float source_term
+    out SWEConserved fluxPos, out SWEConserved fluxNeg, out float source_term
 ) {
-    float2 V_M2 = GetVelocity(U_M2.x, U_M2.y, U_M2.z);
-    float2 V_M1 = GetVelocity(U_M1.x, U_M1.y, U_M1.z);
-    float2 V_0  = GetVelocity(U_0.x,  U_0.y,  U_0.z);
-    float2 V_P1 = GetVelocity(U_P1.x, U_P1.y, U_P1.z);
-    float2 V_P2 = GetVelocity(U_P2.x, U_P2.y, U_P2.z);
+    float2 V_M2 = GetVelocity(U_M2);
+    float2 V_M1 = GetVelocity(U_M1);
+    float2 V0  = GetVelocity(U_0);
+    float2 V_P1 = GetVelocity(U_P1);
+    float2 V_P2 = GetVelocity(U_P2);
 
     // 勾配計算 (MinMod)
-    float slopeH_M1 = MinMod(U_M1.x - U_M2.x, U_0.x  - U_M1.x);
-    float slopeH_0  = MinMod(U_0.x  - U_M1.x, U_P1.x - U_0.x);
-    float slopeH_P1 = MinMod(U_P1.x - U_0.x,  U_P2.x - U_P1.x);
+    float slopeH_M1 = MinMod(U_M1.h - U_M2.h, U_0.h  - U_M1.h);
+    float slopeH_0  = MinMod(U_0.h  - U_M1.h, U_P1.h - U_0.h);
+    float slopeH_P1 = MinMod(U_P1.h - U_0.h,  U_P2.h - U_P1.h);
 
-    float2 slopeV_M1 = MinMod(V_M1 - V_M2, V_0  - V_M1);
-    float2 slopeV_0  = MinMod(V_0  - V_M1, V_P1 - V_0);
-    float2 slopeV_P1 = MinMod(V_P1 - V_0,  V_P2 - V_P1);
+    float2 slopeV_M1 = MinMod(V_M1 - V_M2, V0  - V_M1);
+    float2 slopeV0   = MinMod(V0  - V_M1, V_P1 - V0);
+    float2 slopeV_P1 = MinMod(V_P1 - V0,  V_P2 - V_P1);
 
     // 水深が浅い場合の勾配制限
-    if (U_0.x < 0.01f) {
+    if (U_0.h < 0.01f) {
         slopeH_0 = 0;
-        slopeV_0 = float2(0, 0);
-    } else if (U_M1.x < 0.01f || U_P1.x < 0.01f) {
-        slopeV_0 = float2(0, 0);
+        slopeV0 = float2(0, 0);
+    } else if (U_M1.h < 0.01f || U_P1.h < 0.01f) {
+        slopeV0 = float2(0, 0);
     }
 
     // セル境界の Eta
-    float Eta_pos_L = U_0.x  + 0.5f * slopeH_0  + B_0;
-    float Eta_pos_R = U_P1.x - 0.5f * slopeH_P1 + B_P1;
-    float Eta_neg_L = U_M1.x + 0.5f * slopeH_M1 + B_M1;
-    float Eta_neg_R = U_0.x  - 0.5f * slopeH_0  + B_0;
+    float EtaPosL = U_0.h  + 0.5f * slopeH_0  + B_0;
+    float EtaPosR = U_P1.h - 0.5f * slopeH_P1 + B_P1;
+    float EtaNegL = U_M1.h + 0.5f * slopeH_M1 + B_M1;
+    float EtaNegR = U_0.h  - 0.5f * slopeH_0  + B_0;
 
     // 地形高の最大値 (静水圧再構築)
-    float B_pos = max(B_0, B_P1);
-    float B_neg = max(B_M1, B_0);
+    float BPos = max(B_0, B_P1);
+    float BNeg = max(B_M1, B_0);
 
     // 再構築された水深 h と流速 V
-    float h_pos_L = max(0, Eta_pos_L - B_pos);
-    float h_pos_R = max(0, Eta_pos_R - B_pos);
-    float h_neg_L = max(0, Eta_neg_L - B_neg);
-    float h_neg_R = max(0, Eta_neg_R - B_neg);
+    float hPosL = max(0, EtaPosL - BPos);
+    float hPosR = max(0, EtaPosR - BPos);
+    float hNegL = max(0, EtaNegL - BNeg);
+    float hNegR = max(0, EtaNegR - BNeg);
 
-    float2 V_pos_L = V_0  + 0.5f * slopeV_0;
-    float2 V_pos_R = V_P1 - 0.5f * slopeV_P1;
-    float2 V_neg_L = V_M1 + 0.5f * slopeV_M1;
-    float2 V_neg_R = V_0  - 0.5f * slopeV_0;
+    float2 VPosL = V0  + 0.5f * slopeV0;
+    float2 VPosR = V_P1 - 0.5f * slopeV_P1;
+    float2 VNegL = V_M1 + 0.5f * slopeV_M1;
+    float2 VNegR = V0  - 0.5f * slopeV0;
 
     // フラックス計算 (HLL_Fluxのみを使用)
-    flux_pos = HLL_Flux(float3(h_pos_L, h_pos_L * V_pos_L), float3(h_pos_R, h_pos_R * V_pos_R));
-    flux_neg = HLL_Flux(float3(h_neg_L, h_neg_L * V_neg_L), float3(h_neg_R, h_neg_R * V_neg_R));
+    fluxPos = HLL_Flux(MakeSWEConserved(hPosL, hPosL * VPosL), MakeSWEConserved(hPosR, hPosR * VPosR));
+    fluxNeg = HLL_Flux(MakeSWEConserved(hNegL, hNegL * VNegL), MakeSWEConserved(hNegR, hNegR * VNegR));
 
     // 地形の壁判定 (フラックス遮断)
-    float Eta_M1 = U_M1.x + B_M1;
-    float Eta_0  = U_0.x  + B_0;
-    float Eta_P1 = U_P1.x + B_P1;
+    float Eta_M1 = U_M1.h + B_M1;
+    float Eta_0  = U_0.h  + B_0;
+    float Eta_P1 = U_P1.h + B_P1;
 
-    if (flux_pos.x > 0 && Eta_0 <= B_P1) flux_pos = float3(0, 0, 0);
-    if (flux_pos.x < 0 && Eta_P1 <= B_0) flux_pos = float3(0, 0, 0);
-    if (flux_neg.x > 0 && Eta_M1 <= B_0) flux_neg = float3(0, 0, 0);
-    if (flux_neg.x < 0 && Eta_0 <= B_M1) flux_neg = float3(0, 0, 0);
+    if (fluxPos.h > 0 && Eta_0 <= B_P1) fluxPos = MakeSWEConserved(0, float2(0, 0));
+    if (fluxPos.h < 0 && Eta_P1 <= B_0) fluxPos = MakeSWEConserved(0, float2(0, 0));
+    if (fluxNeg.h > 0 && Eta_M1 <= B_0) fluxNeg = MakeSWEConserved(0, float2(0, 0));
+    if (fluxNeg.h < 0 && Eta_0 <= B_M1) fluxNeg = MakeSWEConserved(0, float2(0, 0));
 
     // 重力ソースターム
-    float h_0_pos = max(0, Eta_pos_L - B_0);
-    float h_0_neg = max(0, Eta_neg_R - B_0);
+    float h0Pos = max(0, EtaPosL - B_0);
+    float h0Neg = max(0, EtaNegR - B_0);
     
-    source_term = 0.5f * GRAVITY * (h_pos_L * h_pos_L - h_neg_R * h_neg_R)
-                - 0.5f * GRAVITY * (h_0_pos * h_0_pos - h_0_neg * h_0_neg);
+    source_term = 0.5f * GRAVITY * (hPosL * hPosL - hNegR * hNegR)
+                - 0.5f * GRAVITY * (h0Pos * h0Pos - h0Neg * h0Neg);
 }
 
 #include "SWEFoam.hlsl"
@@ -192,15 +204,13 @@ inline void ComputeAxisFlux(
 void InitSwe(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)_SweGridRes.x || id.y >= (uint)_SweGridRes.y) return;
 
-    float B_C = GetBedElevation(id.xy);
-    float rest_water_level = 0; 
+    float BC = GetBedElevation(id.xy);
+    float restWaterLevel = 0;
     
-    float initial_h = max(rest_water_level - B_C, 0); 
+    float initialH = max(restWaterLevel - BC, 0);
 
     SWECell cell;
-    cell.h = initial_h;
-    cell.hu = 0;
-    cell.hv = 0;
+    cell.U = MakeSWEConserved(initialH, float2(0, 0));
     cell.foam = 0;
     StoreSwe(id.xy, cell);
 }
@@ -210,98 +220,90 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
 
     SWECell current = LoadSwe(id.xy);
-    float3 U_C = float3(current.h, current.hu, current.hv);
-    float B_C = GetBedElevation(id.xy);
+    SWEConserved UC = current.U;
+    float BC = GetBedElevation(id.xy);
 
     // 1段隣のセル状態を取得
-    float3 U_L = GetSWEState(id.x - 1, id.y);
-    float3 U_R = GetSWEState(id.x + 1, id.y);
-    float3 U_B = GetSWEState(id.x, id.y - 1);
-    float3 U_T = GetSWEState(id.x, id.y + 1);
+    SWEConserved UL = GetSWEState(id.xy - int2(1, 0));
+    SWEConserved UR = GetSWEState(id.xy + int2(1, 0));
+    SWEConserved UB = GetSWEState(id.xy - int2(0, 1));
+    SWEConserved UT = GetSWEState(id.xy + int2(0, 1));
 
-    float B_L = GetBedElevation(id.xy - uint2(1,0));
-    float B_R = GetBedElevation(id.xy + uint2(1,0));
-    float B_B = GetBedElevation(id.xy - uint2(0,1));
-    float B_T = GetBedElevation(id.xy + uint2(0,1));
+    float BL = GetBedElevation(id.xy - int2(1, 0));
+    float BR = GetBedElevation(id.xy + int2(1, 0));
+    float BB = GetBedElevation(id.xy - int2(0, 1));
+    float BT = GetBedElevation(id.xy + int2(0, 1));
+
+    float2 source;
 
     // X方向
-    float3 fluxX_right, fluxX_left;
-    float source_X;
+    SWEConserved fluxX_right, fluxX_left;
     ComputeAxisFlux(
-        GetSWEState(id.x - 2, id.y), U_L, U_C, U_R, GetSWEState(id.x + 2, id.y),
-        B_L, B_C, B_R, fluxX_right, fluxX_left, source_X
+        GetSWEState(id.xy - int2(2, 0)), UL, UC, UR, GetSWEState(id.xy + int2(2, 0)),
+        BL, BC, BR, fluxX_right, fluxX_left, source.x
     );
 
-    // Y方向(スウィズル)
-    float3 fluxY_up, fluxY_down;
-    float source_Y;
+    // Y方向
+    SWEConserved fluxY_up, fluxY_down;
     ComputeAxisFlux(
-        GetSWEState(id.x, id.y - 2).xzy, U_B.xzy, U_C.xzy, U_T.xzy, GetSWEState(id.x, id.y + 2).xzy,
-        B_B, B_C, B_T, fluxY_up, fluxY_down, source_Y
+        SwapSweAxes(GetSWEState(id.xy - int2(0, 2))), SwapSweAxes(UB), SwapSweAxes(UC),
+        SwapSweAxes(UT), SwapSweAxes(GetSWEState(id.xy + int2(0, 2))),
+        BB, BC, BT, fluxY_up, fluxY_down, source.y
     );
-    fluxY_up = fluxY_up.xzy;
-    fluxY_down = fluxY_down.xzy;
+    fluxY_up = SwapSweAxes(fluxY_up);
+    fluxY_down = SwapSweAxes(fluxY_down);
 
-    // 状態の更新 (保存則)
+    // 状態の更新
     float dtdx = _dtSwe / _dxSwe;
-    current.h  += -dtdx * (fluxX_right.x - fluxX_left.x) - dtdx * (fluxY_up.x - fluxY_down.x);
-    current.hu += -dtdx * (fluxX_right.y - fluxX_left.y) - dtdx * (fluxY_up.y - fluxY_down.y) + dtdx * source_X;
-    current.hv += -dtdx * (fluxX_right.z - fluxX_left.z) - dtdx * (fluxY_up.z - fluxY_down.z) + dtdx * source_Y;
-    float solverDeltaH = current.h - U_C.x;
+    UC.h += -dtdx * (fluxX_right.h - fluxX_left.h) - dtdx * (fluxY_up.h - fluxY_down.h);
+    UC.mom += -dtdx * (fluxX_right.mom - fluxX_left.mom) - dtdx * (fluxY_up.mom - fluxY_down.mom) + dtdx * source;
+    float solverDeltaH = UC.h - current.U.h;
 
-    // 水域・乾燥域の境界処理（摩擦と減衰）
-    float new_h  = current.h;
-    float new_hu = current.hu;
-    float new_hv = current.hv;
+    // 水域・乾燥域の境界処理
+    SWEConserved newU = UC;
 
     float n_manning = 0.01f;
-    float2 vel = GetVelocity(new_h, new_hu, new_hv);
+    float2 vel = GetVelocity(newU);
     float speed = length(vel);
     
-    float safe_h = max(new_h, 0.05f);
+    float safe_h = max(newU.h, 0.05f);
     float friction = (GRAVITY * n_manning * n_manning * speed) / pow(safe_h, 0.3333f);
     float damp = 1.0f / (1.0f + _dtSwe * max(0, friction));
-    new_hu *= damp;
-    new_hv *= damp;
+    newU.mom *= damp;
 
-    float c = sqrt(GRAVITY * max(new_h, 0.001f));
+    float c = sqrt(GRAVITY * max(newU.h, 0.001f));
     float max_safe_speed = max(0, (0.2f * _dxSwe / _dtSwe) - c);
     if (speed > max_safe_speed) {
         float excess_speed = speed - max_safe_speed;
         float drag = max(0, 1.0f - _dtSwe * excess_speed * excess_speed * 0.1f);
-        new_hu *= drag; 
-        new_hv *= drag;
+        newU.mom *= drag;
     }
 
     float sponge_width = 12.0f; 
-    float dist_x = min((float)id.x, (float)(_SweGridRes.x - 1 - id.x));
-    float dist_y = min((float)id.y, (float)(_SweGridRes.y - 1 - id.y));
-    float alpha = smoothstep(0, 1.0f, min(dist_x, dist_y) / sponge_width);
+    float2 distId = min((float)id, (float)(_SweGridRes - 1 - id.xy));
+    float alpha = smoothstep(0, 1.0f, min(distId.x, distId.y) / sponge_width);
 
     float spongeDeltaH = 0;
     if (alpha < 1.0f) {
-        float rest_h = max(0 - B_C, 0);
-        float beforeSponge = new_h;
-        new_h += (rest_h - new_h) * (1.0f - alpha) * _dtSwe * 2.0f;
-        spongeDeltaH = new_h - beforeSponge;
-        new_hu *= (0.95f + 0.05f * alpha);
-        new_hv *= (0.95f + 0.05f * alpha);
+        float rest_h = max(0 - BC, 0);
+        float beforeSponge = newU.h;
+        newU.h += (rest_h - newU.h) * (1.0f - alpha) * _dtSwe * 2.0f;
+        spongeDeltaH = newU.h - beforeSponge;
+        newU.mom *= (0.95f + 0.05f * alpha);
     }
 
-    if (new_h < 0.005f) {
-        new_hu = 0;
-        new_hv = 0;
+    if (newU.h < 0.005f) {
+        newU.mom = float2(0, 0);
     }
 
     // 泡の生成と移流
-    float4 neighborEta = float4(U_L.x + B_L, U_R.x + B_R, U_T.x + B_T, U_B.x + B_B);
-    float new_foam = ComputeSweFoam(id.xy, neighborEta, U_C.x + B_C, new_h, speed, vel, alpha);
+    float4 neighborEta = float4(UL.h + BL, UR.h + BR, UT.h + BT, UB.h + BB);
+    float new_foam = ComputeSweFoam(id.xy, neighborEta, UC.h + BC, newU.h, speed, vel, alpha);
 
     // 結果の書き込み
     SWECell nextState;
-    nextState.h  = max(new_h, 0);
-    nextState.hu = (nextState.h > H_MIN) ? new_hu : 0;
-    nextState.hv = (nextState.h > H_MIN) ? new_hv : 0;
+    nextState.U.h = max(newU.h, 0);
+    nextState.U.mom = (nextState.U.h > H_MIN) ? newU.mom : float2(0, 0);
     nextState.foam = new_foam;
     StoreSwe(id.xy, nextState);
     if (_DiagnosticsEnabled != 0) {
@@ -309,7 +311,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         float4 events = _SweDiagnosticEvents[id.xy];
         events.x += solverDeltaH * cellArea;
         events.y += spongeDeltaH * cellArea;
-        events.z += (nextState.h - new_h) * cellArea;
+        events.z += (nextState.U.h - newU.h) * cellArea;
         _SweDiagnosticEvents[id.xy] = events;
     }
 }
@@ -321,15 +323,15 @@ void ApplyCondensation (uint3 id : SV_DispatchThreadID) {
     SWECell current = LoadSwe(id.xy);
     
     // 整数倍してアトミック加算していたので、ATOMIC_SCALEで割って戻す
-    float delta_h = (float)_DeltaHInt[id.xy] / ATOMIC_SCALE;
-    current.h  += delta_h;
+    float deltaH = (float)_DeltaHInt[id.xy] / ATOMIC_SCALE;
+    current.U.h += deltaH;
     if (_DiagnosticsEnabled != 0) {
         float4 events = _SweDiagnosticEvents[id.xy];
-        events.w += delta_h * _dxSwe * _dxSwe;
+        events.w += deltaH * _dxSwe * _dxSwe;
         _SweDiagnosticEvents[id.xy] = events;
     }
-    current.hu += (float)_DeltaHuInt[id.xy] / ATOMIC_SCALE;
-    current.hv += (float)_DeltaHvInt[id.xy] / ATOMIC_SCALE;
+    current.U.mom.x += (float)_DeltaHuInt[id.xy] / ATOMIC_SCALE;
+    current.U.mom.y += (float)_DeltaHvInt[id.xy] / ATOMIC_SCALE;
 
     StoreSwe(id.xy, current);
 }
@@ -340,14 +342,11 @@ void InteractSwe (uint3 id : SV_DispatchThreadID) {
 
     SWECell current = LoadSwe(id.xy);
 
-    if (_MouseActive == 1)
-    {
-        float2 cell_world_pos = _WorldOffset + float2(id.x, id.y) * _dxSwe;
-        if (distance(cell_world_pos, _MousePos) < _MouseRadius)
-        {
-            if (current.h > 0.01f) {
-                current.hu += _MouseDir.x * _MouseForce * _dtApic * current.h;
-                current.hv += _MouseDir.y * _MouseForce * _dtApic * current.h;
+    if (_MouseActive == 1) {
+        float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
+        if (distance(cellWorldPos, _MousePos) < _MouseRadius) {
+            if (current.U.h > 0.01f) {
+                current.U.mom += _MouseDir * _MouseForce * _dtApic * current.U.h;
             }
         }
     }

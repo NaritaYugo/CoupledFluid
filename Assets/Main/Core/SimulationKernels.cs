@@ -50,7 +50,7 @@ namespace FluidSimulation
     }
     internal sealed class VoxelizerKernels
     {
-        public readonly int ClearVoxelGrid, SplatParticles, BuildSWEColumnHeights, SplatSWE, BlurX, BlurY, BlurZ, MarchingCubes;
+        public readonly int ClearVoxelGrid, SplatParticles, BuildSWEColumnHeights, SplatSWE, BlurSevenPoint, MarchingCubes;
         public readonly int SetupSurfaceDispatchArgs, AccumulateSurfaceBounds, FinalizeSurfaceDispatchArgs;
         public VoxelizerKernels(ComputeShader shader)
         {
@@ -58,9 +58,7 @@ namespace FluidSimulation
             SplatParticles = RequiredKernel.Find(shader, "SplatParticles");
             BuildSWEColumnHeights = RequiredKernel.Find(shader, "BuildSWEColumnHeights");
             SplatSWE = RequiredKernel.Find(shader, "SplatSWE");
-            BlurX = RequiredKernel.Find(shader, "BlurX");
-            BlurY = RequiredKernel.Find(shader, "BlurY");
-            BlurZ = RequiredKernel.Find(shader, "BlurZ");
+            BlurSevenPoint = RequiredKernel.Find(shader, "BlurSevenPoint");
             MarchingCubes = RequiredKernel.Find(shader, "MarchingCubes");
             SetupSurfaceDispatchArgs = RequiredKernel.Find(shader, "SetupSurfaceDispatchArgs");
             AccumulateSurfaceBounds = RequiredKernel.Find(shader, "AccumulateSurfaceBounds");

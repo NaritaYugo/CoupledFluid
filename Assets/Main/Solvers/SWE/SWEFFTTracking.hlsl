@@ -14,7 +14,7 @@ SamplerState sampler_LinearRepeat {
     AddressV = Wrap;
 };
 
-float3 GetFFTState(float2 worldPos, float bed_elevation) {
+SWEConserved GetFFTState(float2 worldPos, float bed_elevation) {
     float2 uv0 = worldPos / FFT_Size0;
     float2 uv1 = worldPos / FFT_Size1;
     float2 uv2 = worldPos / FFT_Size2;
@@ -36,7 +36,7 @@ float3 GetFFTState(float2 worldPos, float bed_elevation) {
 
     float surface_y = d0.y + d1.y + d2.y;
     float h_fft = max(0, surface_y - bed_elevation);
-    return float3(h_fft, 0, 0);
+    return MakeSWEConserved(h_fft, float2(0, 0));
 }
 
 [numthreads(8, 8, 1)]
@@ -51,12 +51,10 @@ void ShiftSweGrid(uint3 id : SV_DispatchThreadID) {
     } else {
         float newB = GetBedElevation(id.xy);
         float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
-        float3 fft = GetFFTState(cellWorldPos, newB);
+        SWEConserved fft = GetFFTState(cellWorldPos, newB);
         
         // 陸地に入った場合は H_MIN ではなく 0 にする
-        nextState.h = max(fft.x, 0); 
-        nextState.hu = 0;
-        nextState.hv = 0;
+        nextState.U = fft;
         nextState.foam = 0;
     }
     StoreSwe(id.xy, nextState);

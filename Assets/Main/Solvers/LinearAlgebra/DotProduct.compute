@@ -9,15 +9,18 @@ RWStructuredBuffer<float2> _PartialOutput;
 
 groupshared float2 sums[256];
 
-// dot(a, b) と dot(a, a) を返す。大域的な浮動小数点アトミック加算やCPUへの読み戻しは行わない。
+// dot(a, b) と dot(a, a) を返す
 void Reduce(uint lane, uint group) {
-    GroupMemoryBarrierWithGroupSync();
+    GroupMemoryBarrierWithGroupSync(); // 同期
+
+    // グループ内でリダクション
     for (uint stride = 128; stride > 0; stride >>= 1) {
         if (lane < stride) {
             sums[lane] += sums[lane + stride];
         }
         GroupMemoryBarrierWithGroupSync();
     }
+
     if (lane == 0) {
         _PartialOutput[group] = sums[0];
     }

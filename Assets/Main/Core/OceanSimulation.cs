@@ -111,9 +111,8 @@ namespace FluidSimulation
         private void InitializeBuffers()
         {
             int cellsPerApicCell = state.settings.Surface.CellsPerApicCell;
-            var voxelColumnSize = new Vector2Int(state.apicGridRes.x * cellsPerApicCell,
-                state.apicGridRes.y * cellsPerApicCell);
-            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes, voxelColumnSize);
+            var voxelSize = state.apicGridRes * cellsPerApicCell;
+            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes, voxelSize);
             state.buffers.apicParticle = new ComputeBuffer(state.settings.Domain.ParticleCapacity, Marshal.SizeOf(typeof(APICParticle)), ComputeBufferType.Default);
 
             state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
