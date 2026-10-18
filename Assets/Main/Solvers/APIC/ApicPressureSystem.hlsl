@@ -1,6 +1,7 @@
 // Fluid-specific assembly only. PCG/Jacobi know nothing about these cell types.
 
-// _PressureCellType is declared by APICSolver.compute. 0 = air, 1 = solid, 2 = fluid.
+#include "../Shared/Constants.hlsl"
+
 RWTexture3D<float4> _PressureCoefficients; // diagonal, +x, +y, +z.
 float _PressureDiagonalShift;
 
@@ -9,11 +10,11 @@ void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
     if (IsObstacle(id)) {
-        _PressureCellType[id] = 1;
+        _PressureCellType[id] = SOLID;
     } else if (_ApicCellMassRead.Load(int4(id, 0)) > 0) {
-        _PressureCellType[id] = 2;
+        _PressureCellType[id] = FLUID;
     } else {
-        _PressureCellType[id] = 0;
+        _PressureCellType[id] = AIR;
     }
 }
 
@@ -21,7 +22,7 @@ void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
 void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
-    if (_PressureCellTypeRead.Load(int4(id, 0)) != 2) {
+    if (_PressureCellTypeRead.Load(int4(id, 0)) != FLUID) {
         _PressureCoefficients[id] = float4(1, 0, 0, 0); // Inactive unknown: x = 0.
         _ApicDivergence[id] = 0;
         return;
@@ -29,11 +30,7 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
 
     float diagonal = _PressureDiagonalShift;
     float3 positive = 0;
-    int3 offsets[6] = {
-        int3(1, 0, 0), int3(-1, 0, 0),
-        int3(0, 1, 0), int3(0, -1, 0),
-        int3(0, 0, 1), int3(0, 0, -1)
-    };
+    int3 offsets[6] = {I3x, -I3x, I3y, -I3y, I3z, -I3z};
 
     [unroll]
     for (int face = 0; face < 6; face++) {
@@ -43,10 +40,10 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
         if (any(neighbour < 0) || any(neighbour >= (int3)_ApicGridRes)) continue;
 
         uint kind = _PressureCellTypeRead.Load(int4(neighbour, 0));
-        if (kind == 1) continue;
+        if (kind == SOLID) continue;
 
         diagonal += 1; // Air: Dirichlet x = 0; fluid: symmetric -1 edge.
-        if (kind == 2) {
+        if (kind == FLUID) {
             if (face == 0) positive.x = -1;
             if (face == 2) positive.y = -1;
             if (face == 4) positive.z = -1;

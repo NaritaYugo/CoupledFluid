@@ -94,8 +94,8 @@ float3 GetFFTState(float2 worldPos, float bed_elevation) {
     d2 = FFT_DispLOD2.SampleLevel(sampler_LinearRepeat, uv2, 0);
 
     float surface_y = d0.y + d1.y + d2.y;
-    float h_fft = max(0.0f, surface_y - bed_elevation);
-    return float3(h_fft, 0.0f, 0.0f);
+    float h_fft = max(0, surface_y - bed_elevation);
+    return float3(h_fft, 0, 0);
 }
 
 float3 GetSWEState(int cx, int cy) {
@@ -111,7 +111,7 @@ float3 GetSWEState(int cx, int cy) {
 }
 
 inline float2 GetVelocity(float h, float hu, float hv) {
-    if (h < H_MIN) return float2(0.0f, 0.0f);
+    if (h < H_MIN) return float2(0, 0);
     
     float h2 = h * h;
     float den = h2 + max(h2, 1e-6f);
@@ -130,14 +130,14 @@ inline float3 HLL_Flux(float3 UL, float3 UR) {
     float2 vR = GetVelocity(UR.x, UR.y, UR.z);
     
     // 波の伝播速度 (Gravity Wave Speed) c = sqrt(g * h)
-    float cL = sqrt(GRAVITY * max(0.0f, UL.x));
-    float cR = sqrt(GRAVITY * max(0.0f, UR.x));
+    float cL = sqrt(GRAVITY * max(0, UL.x));
+    float cR = sqrt(GRAVITY * max(0, UR.x));
     float sL, sR;
 
     // Wet/Dry(水/陸) 状態に応じた波の速度の予測
     if (UL.x <= H_MIN && UR.x <= H_MIN) {
-        sL = 0.0f;
-        sR = 0.0f;
+        sL = 0;
+        sR = 0;
     } else if (UL.x <= H_MIN) { // 左が陸、右が水
         sL = vR.x - 2.0f * cR;
         sR = vR.x + cR;
@@ -154,10 +154,10 @@ inline float3 HLL_Flux(float3 UL, float3 UR) {
 
     // HLLフラックスの評価式
     // 波が左に逃げるならFL、右ならFR、挟まれていれば中間状態を計算
-    if (sL >= 0.0f) return FL;
-    else if (sR <= 0.0f) return FR;
+    if (sL >= 0) return FL;
+    else if (sR <= 0) return FR;
     else if (sR > sL) return (sR * FL - sL * FR + sL * sR * (UR - UL)) / (sR - sL);
-    else return float3(0.0f, 0.0f, 0.0f);
+    else return float3(0, 0, 0);
 }
 
 // 1次元軸方向のフラックスとソースタームを計算する汎用関数
@@ -183,10 +183,10 @@ inline void ComputeAxisFlux(
 
     // 水深が浅い場合の勾配制限
     if (U_0.x < 0.01f) {
-        slopeH_0 = 0.0f;
-        slopeV_0 = float2(0.0f, 0.0f);
+        slopeH_0 = 0;
+        slopeV_0 = float2(0, 0);
     } else if (U_M1.x < 0.01f || U_P1.x < 0.01f) {
-        slopeV_0 = float2(0.0f, 0.0f);
+        slopeV_0 = float2(0, 0);
     }
 
     // セル境界の Eta
@@ -200,10 +200,10 @@ inline void ComputeAxisFlux(
     float B_neg = max(B_M1, B_0);
 
     // 再構築された水深 h と流速 V
-    float h_pos_L = max(0.0f, Eta_pos_L - B_pos);
-    float h_pos_R = max(0.0f, Eta_pos_R - B_pos);
-    float h_neg_L = max(0.0f, Eta_neg_L - B_neg);
-    float h_neg_R = max(0.0f, Eta_neg_R - B_neg);
+    float h_pos_L = max(0, Eta_pos_L - B_pos);
+    float h_pos_R = max(0, Eta_pos_R - B_pos);
+    float h_neg_L = max(0, Eta_neg_L - B_neg);
+    float h_neg_R = max(0, Eta_neg_R - B_neg);
 
     float2 V_pos_L = V_0  + 0.5f * slopeV_0;
     float2 V_pos_R = V_P1 - 0.5f * slopeV_P1;
@@ -219,14 +219,14 @@ inline void ComputeAxisFlux(
     float Eta_0  = U_0.x  + B_0;
     float Eta_P1 = U_P1.x + B_P1;
 
-    if (flux_pos.x > 0.0f && Eta_0 <= B_P1) flux_pos = float3(0.0f, 0.0f, 0.0f);
-    if (flux_pos.x < 0.0f && Eta_P1 <= B_0) flux_pos = float3(0.0f, 0.0f, 0.0f);
-    if (flux_neg.x > 0.0f && Eta_M1 <= B_0) flux_neg = float3(0.0f, 0.0f, 0.0f);
-    if (flux_neg.x < 0.0f && Eta_0 <= B_M1) flux_neg = float3(0.0f, 0.0f, 0.0f);
+    if (flux_pos.x > 0 && Eta_0 <= B_P1) flux_pos = float3(0, 0, 0);
+    if (flux_pos.x < 0 && Eta_P1 <= B_0) flux_pos = float3(0, 0, 0);
+    if (flux_neg.x > 0 && Eta_M1 <= B_0) flux_neg = float3(0, 0, 0);
+    if (flux_neg.x < 0 && Eta_0 <= B_M1) flux_neg = float3(0, 0, 0);
 
     // 重力ソースターム
-    float h_0_pos = max(0.0f, Eta_pos_L - B_0);
-    float h_0_neg = max(0.0f, Eta_neg_R - B_0);
+    float h_0_pos = max(0, Eta_pos_L - B_0);
+    float h_0_neg = max(0, Eta_neg_R - B_0);
     
     source_term = 0.5f * GRAVITY * (h_pos_L * h_pos_L - h_neg_R * h_neg_R)
                 - 0.5f * GRAVITY * (h_0_pos * h_0_pos - h_0_neg * h_0_neg);
@@ -242,15 +242,15 @@ void InitSwe(uint3 id : SV_DispatchThreadID) {
     uint index = id.y * _SweGridRes.x + id.x;
 
     float B_C = GetBedElevation(id.xy);
-    float rest_water_level = 0.0f; 
+    float rest_water_level = 0; 
     
-    float initial_h = max(rest_water_level - B_C, 0.0f); 
+    float initial_h = max(rest_water_level - B_C, 0); 
 
     SWECell cell;
     cell.h = initial_h;
-    cell.hu = 0.0f;
-    cell.hv = 0.0f;
-    cell.foam = 0.0f;
+    cell.hu = 0;
+    cell.hv = 0;
+    cell.foam = 0;
     _SweState_W[index] = cell;
 }
 
@@ -310,15 +310,15 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     
     float safe_h = max(new_h, 0.05f);
     float friction = (GRAVITY * n_manning * n_manning * speed) / pow(safe_h, 0.3333f);
-    float damp = 1.0f / (1.0f + _dtSwe * max(0.0f, friction));
+    float damp = 1.0f / (1.0f + _dtSwe * max(0, friction));
     new_hu *= damp;
     new_hv *= damp;
 
     float c = sqrt(GRAVITY * max(new_h, 0.001f));
-    float max_safe_speed = max(0.0f, (0.2f * _dxSwe / _dtSwe) - c);
+    float max_safe_speed = max(0, (0.2f * _dxSwe / _dtSwe) - c);
     if (speed > max_safe_speed) {
         float excess_speed = speed - max_safe_speed;
-        float drag = max(0.0f, 1.0f - _dtSwe * excess_speed * excess_speed * 0.1f);
+        float drag = max(0, 1.0f - _dtSwe * excess_speed * excess_speed * 0.1f);
         new_hu *= drag; 
         new_hv *= drag;
     }
@@ -326,11 +326,11 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     float sponge_width = 12.0f; 
     float dist_x = min((float)id.x, (float)(_SweGridRes.x - 1 - id.x));
     float dist_y = min((float)id.y, (float)(_SweGridRes.y - 1 - id.y));
-    float alpha = smoothstep(0.0f, 1.0f, min(dist_x, dist_y) / sponge_width);
+    float alpha = smoothstep(0, 1.0f, min(dist_x, dist_y) / sponge_width);
 
-    float spongeDeltaH = 0.0f;
+    float spongeDeltaH = 0;
     if (alpha < 1.0f) {
-        float rest_h = max(0.0f - B_C, 0.0f);
+        float rest_h = max(0 - B_C, 0);
         float beforeSponge = new_h;
         new_h += (rest_h - new_h) * (1.0f - alpha) * _dtSwe * 2.0f;
         spongeDeltaH = new_h - beforeSponge;
@@ -339,8 +339,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     }
 
     if (new_h < 0.005f) {
-        new_hu = 0.0f;
-        new_hv = 0.0f;
+        new_hu = 0;
+        new_hv = 0;
     }
 
     // 泡の生成と移流
@@ -354,8 +354,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     float laplacian_Eta_foam = (Eta_L + Eta_R + Eta_T + Eta_B - 4.0f * Eta_C) / (safe_dx_foam * safe_dx_foam);
     float foam_gen_mask = smoothstep(0.01f, 0.05f, new_h);
 
-    float crest_foam = (laplacian_Eta_foam < -1.5f) ? (-laplacian_Eta_foam * _dtSwe * 0.5f) : 0.0f;
-    float shore_foam = (new_h > 0.02f && new_h < 0.3f && speed > 0.8f) ? (speed * _dtSwe * 1.5f) : 0.0f;
+    float crest_foam = (laplacian_Eta_foam < -1.5f) ? (-laplacian_Eta_foam * _dtSwe * 0.5f) : 0;
+    float shore_foam = (new_h > 0.02f && new_h < 0.3f && speed > 0.8f) ? (speed * _dtSwe * 1.5f) : 0;
     crest_foam *= pow(alpha, 4.0f) * foam_gen_mask; 
     shore_foam *= alpha * foam_gen_mask;
 
@@ -365,18 +365,18 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     float advected_foam = _SweState_R[by * _SweGridRes.x + bx].foam;
 
     float new_foam = advected_foam + crest_foam + shore_foam;
-    float foam_decay = exp(-(0.5f + smoothstep(0.05f, 0.0f, new_h) * 20.0f) * _dtSwe); 
+    float foam_decay = exp(-(0.5f + smoothstep(0.05f, 0, new_h) * 20) * _dtSwe); 
     new_foam *= foam_decay;
 
     if (new_h < 0.01f) {
-        new_foam = max(0.0f, new_foam - _dtSwe * 5.0f);
+        new_foam = max(0, new_foam - _dtSwe * 5.0f);
     }
 
     // 結果の書き込み
     SWECell nextState;
-    nextState.h  = max(new_h, 0.0f);
-    nextState.hu = (nextState.h > H_MIN) ? new_hu : 0.0f;
-    nextState.hv = (nextState.h > H_MIN) ? new_hv : 0.0f;
+    nextState.h  = max(new_h, 0);
+    nextState.hu = (nextState.h > H_MIN) ? new_hu : 0;
+    nextState.hv = (nextState.h > H_MIN) ? new_hv : 0;
     nextState.foam = min(new_foam, 5.0f);
     _SweState_W[index] = nextState;
     if (_DiagnosticsEnabled != 0) {
@@ -419,10 +419,10 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return; 
     }
 
-    float smooth_h = 0.0f;
-    float smooth_hu = 0.0f;
-    float smooth_hv = 0.0f;
-    float weight_sum = 0.0f;
+    float smooth_h = 0;
+    float smooth_hu = 0;
+    float smooth_hv = 0;
+    float weight_sum = 0;
     [unroll]
     for (int i = -1; i <= 1; i++) {
         [unroll]
@@ -469,11 +469,11 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
     float dEta_dx = (Eta_R - Eta_L) / (2.0f * safe_dx);
     float dEta_dy = (Eta_U - Eta_D) / (2.0f * safe_dx);
-    float grad_mag = sqrt(max(0.0f, dEta_dx * dEta_dx + dEta_dy * dEta_dy));
+    float grad_mag = sqrt(max(0, dEta_dx * dEta_dx + dEta_dy * dEta_dy));
     
     float laplacian_Eta = (Eta_L + Eta_R + Eta_D + Eta_U - 4.0f * Eta_C) / (safe_dx * safe_dx);
     
-    float speed = sqrt(max(0.0f, u_c * u_c + v_c * v_c));
+    float speed = sqrt(max(0, u_c * u_c + v_c * v_c));
     float fr = speed / sqrt(GRAVITY * safe_h);
 
     // 昇華(砕波)の判定条件
@@ -516,7 +516,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
             APICParticle p = (APICParticle)0;
             p.mass = mass_per_particle;
-            p.age = 0.0f;
+            p.age = 0;
 
             float rx = frac(sin((id.x + i) * 12.9898f + id.y * 78.233f) * 43758.5453f);
             float ry = frac(sin(id.x * 93.989f  + (id.y + i) * 67.345f) * 43758.5453f);
@@ -531,12 +531,12 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             float2 flow_dir = float2(u_c, v_c);
             float flow_speed = length(flow_dir);
             if (flow_speed > 0.001f) flow_dir /= flow_speed;
-            else flow_dir = float2(0.0f, 0.0f);
+            else flow_dir = float2(0, 0);
 
             // 連続の式を援用して鉛直速度を計算
             float c_wave = sqrt(9.81f * safe_h);
             float curl_boost = c_wave * 0.8f; 
-            float push_z = clamp(max(0.0f, -laplacian_Eta) * push_z_multiplier, 0.0f, c_wave);
+            float push_z = clamp(max(0, -laplacian_Eta) * push_z_multiplier, 0, c_wave);
 
             p.velocity.x = u_c + flow_dir.x * curl_boost + (rx - 0.5f) * 2.0f * _dxSwe; 
             p.velocity.y = v_c + flow_dir.y * curl_boost + (ry - 0.5f) * 2.0f * _dxSwe;
@@ -554,7 +554,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         if (_DiagnosticsEnabled != 0)
             _SublimationDiagnosticEvents[index] += actual_sublimated_mass;
         current.h -= actual_delta_h;
-        float remain_ratio = (current.h > 0.001f) ? (current.h / (current.h + actual_delta_h)) : 0.0f;
+        float remain_ratio = (current.h > 0.001f) ? (current.h / (current.h + actual_delta_h)) : 0;
         current.hu *= remain_ratio;
         current.hv *= remain_ratio;
     }
@@ -620,11 +620,11 @@ void ShiftSweGrid(uint3 id : SV_DispatchThreadID) {
         float2 cellWorldPos = _WorldOffset + float2(id.x, id.y) * _dxSwe;
         float3 fft = GetFFTState(cellWorldPos, new_B);
         
-        // 陸地に入った場合は H_MIN ではなく 0.0f にする
-        nextState.h = max(fft.x, 0.0f); 
-        nextState.hu = 0.0f;
-        nextState.hv = 0.0f;
-        nextState.foam = 0.0f;
+        // 陸地に入った場合は H_MIN ではなく 0 にする
+        nextState.h = max(fft.x, 0); 
+        nextState.hu = 0;
+        nextState.hv = 0;
+        nextState.foam = 0;
     }
     _SweState_W[dst_index] = nextState;
 }

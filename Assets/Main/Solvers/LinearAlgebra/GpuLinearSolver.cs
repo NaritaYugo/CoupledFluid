@@ -72,14 +72,14 @@ namespace FluidSimulation
                 Dispatch(initialResidual);      // r = b - Ax
                 Dispatch(precondition);         // z = r / diag(A)
                 Dispatch(copy);                 // p = z
-                Scalar(begin, Dot(r, z));         // rho = dot(r,z)
+                Scalar(begin, Dot(r, z));       // rho = dot(r,z)
                 for (int k = 0; k < iterations; k++)
                 {
-                    a.Multiply(p, q);            // q = Ap
-                    Scalar(alpha, Dot(p, q));     // alpha = rho / dot(p,q)
+                    a.Multiply(p, q);           // q = Ap
+                    Scalar(alpha, Dot(p, q));   // alpha = rho / dot(p,q)
                     Dispatch(updateXR);         // x += alpha*p; r -= alpha*q
                     Dispatch(precondition);     // z = r / diag(A)
-                    Scalar(beta, Dot(r, z));      // beta = rhoNew/rho; rho = rhoNew
+                    Scalar(beta, Dot(r, z));    // beta = rhoNew/rho; rho = rhoNew
                     Dispatch(updateP);          // p = z + beta*p
                 }
             }
