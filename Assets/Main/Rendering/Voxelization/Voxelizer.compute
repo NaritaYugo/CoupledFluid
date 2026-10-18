@@ -14,7 +14,7 @@
 
 struct Triangle {
     float3 v0, v1, v2;
-    float3 norm;
+    uint3 packedNormals;
     float3 velocity;
 };
 
@@ -300,6 +300,24 @@ float3 VertexInterp(float iso, float3 p1, float3 p2, float valp1, float valp2) {
     return p1 + mu * (p2 - p1);
 }
 
+float EdgeInterpolation(float iso, float valA, float valB) {
+    if (abs(iso - valA) < 0.00001 || abs(valA - valB) < 0.00001) return 0.0;
+    if (abs(iso - valB) < 0.00001) return 1.0;
+    return saturate((iso - valA) / (valB - valA));
+}
+
+uint PackNormal10(float3 normal) {
+    uint3 bits = (uint3)round(saturate(normal * 0.5f + 0.5f) * 1023.0f);
+    return bits.x | (bits.y << 10) | (bits.z << 20);
+}
+
+uint PackSurfaceNormal(float3 gradientZUp, float3 faceNormal) {
+    float3 normal = float3(gradientZUp.x, gradientZUp.z, gradientZUp.y);
+    normal = dot(normal, normal) > 1e-10f ? normalize(normal) : faceNormal;
+    if (dot(normal, faceNormal) < 0.0f) normal = -normal;
+    return PackNormal10(normal);
+}
+
 float GetDensitySafe(int3 idx) {
     if (idx.z < 0) return 1.0f;
     if (any(idx < 0) || any(idx >= _GridSize)) return 0.0f;
@@ -388,6 +406,20 @@ void MarchingCubes(uint3 localId : SV_DispatchThreadID) {
     int edges = _EdgeTable[cubeIndex];
     if (edges == 0) return;
 
+    // 格子点の中心差分を共有し、隣のキューブと接する頂点でも同じ法線を使う。
+    int3 cornerOffset[8] = {
+        int3(0, 0, 0), int3(1, 0, 0), int3(1, 1, 0), int3(0, 1, 0),
+        int3(0, 0, 1), int3(1, 0, 1), int3(1, 1, 1), int3(0, 1, 1)
+    };
+    float3 cornerGradient[8];
+    [unroll] for (int corner = 0; corner < 8; corner++) {
+        int3 c = id + cornerOffset[corner];
+        cornerGradient[corner] = float3(
+            GetFinalDensity(c + int3(1, 0, 0)) - GetFinalDensity(c - int3(1, 0, 0)),
+            GetFinalDensity(c + int3(0, 1, 0)) - GetFinalDensity(c - int3(0, 1, 0)),
+            GetFinalDensity(c + int3(0, 0, 1)) - GetFinalDensity(c - int3(0, 0, 1)));
+    }
+
     float3 voxel_origin = GetVoxelOrigin();
     p[0] += voxel_origin;
     p[1] += voxel_origin;
@@ -417,7 +449,17 @@ void MarchingCubes(uint3 localId : SV_DispatchThreadID) {
         tri.v1 = float3(v1_zup.x, v1_zup.z, v1_zup.y);
         tri.v2 = float3(v2_zup.x, v2_zup.z, v2_zup.y);
 
-        tri.norm = normalize(cross(tri.v1 - tri.v0, tri.v2 - tri.v0)); 
+        float3 faceNormal = normalize(cross(tri.v1 - tri.v0, tri.v2 - tri.v0));
+        float3 gradient0 = lerp(cornerGradient[ev0.x], cornerGradient[ev0.y],
+            EdgeInterpolation(_IsoLevel, val[ev0.x], val[ev0.y]));
+        float3 gradient1 = lerp(cornerGradient[ev1.x], cornerGradient[ev1.y],
+            EdgeInterpolation(_IsoLevel, val[ev1.x], val[ev1.y]));
+        float3 gradient2 = lerp(cornerGradient[ev2.x], cornerGradient[ev2.y],
+            EdgeInterpolation(_IsoLevel, val[ev2.x], val[ev2.y]));
+        tri.packedNormals = uint3(
+            PackSurfaceNormal(gradient0, faceNormal),
+            PackSurfaceNormal(gradient1, faceNormal),
+            PackSurfaceNormal(gradient2, faceNormal));
 
         float r = 2.0f * _CellSize; 
         float aeration0 = GetAeration(v0_zup, r);

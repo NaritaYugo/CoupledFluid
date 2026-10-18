@@ -27,16 +27,16 @@ Material:
     m_Floats:
     - _DensityThreshold: 0.2
     - _FoamFactorThreshold: 0.47
-    - _MaxSize: 0.1
+    - _MaxSize: 0.07
     - _MinSize: 0.005
     - _ScatterSpread: 0.2
     - _Shininess: 167.71
-    - _SparkleProbability: 1
+    - _SparkleProbability: 0.373
     - _SpeedForMin: 15
     - _SpeedThreshold: 10
     - _SplashSize: 0.05
-    - _StretchMultiplier: 0.05
+    - _StretchMultiplier: 0.103
     m_Colors:
-    - _SplashColor: {r: 0.8886792, g: 1, b: 0.977864, a: 1}
+    - _SplashColor: {r: 0.6656382, g: 0.7490197, b: 0.7324394, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

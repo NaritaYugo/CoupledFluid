@@ -81,8 +81,9 @@ Material:
     - _Edge1: 3681
     - _Edge2: -491
     - _Float: 0
+    - _FoamBrightness: 1.1
     - _FoamFactorThreshold: 11.26
-    - _FoamIntensity: 0
+    - _FoamIntensity: 0.1
     - _FoamTexSize: 0
     - _QueueControl: 1
     - _QueueOffset: 0
@@ -97,6 +98,7 @@ Material:
     - _swe_width: 128
     m_Colors:
     - _DeepWaterColor: {r: 0, g: 0, b: 0, a: 1}
+    - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
     - _GridSize: {r: 128, g: 128, b: 128, a: 0}
     - _ShallowWaterColor: {r: 0, g: 0, b: 0, a: 1}
     - _WaterColor: {r: 0, g: 0, b: 0, a: 1}

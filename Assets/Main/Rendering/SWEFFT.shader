@@ -16,6 +16,8 @@ Shader "REIMU/SWEFFT"
         _WaterColor ("Water Color", Color) = (0.31, 0.82, 0.79, 1)
         _FoamIntensity ("Foam Threshold", Float) = 0.1
         _FoamTexSize ("Foam Texture Scale", Float) = 0.89
+        [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
+        _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
         _CausticsIntensity ("Caustics Intensity", Float) = 2.29
         _CausticsTexSize ("Caustics Texture Scale", Float) = 3.47
         _Density ("Water Density", Float) = 0.04
@@ -24,6 +26,14 @@ Shader "REIMU/SWEFFT"
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
         _FullQualityDistance ("Full Detail Distance (m)", Float) = 90
         _LodBlendDistance ("Detail Blend Distance (m)", Float) = 30
+        _NormalSampleDistance ("Smooth Normal Sample Distance (m)", Range(0.1, 2)) = 0.5
+        _SweFftBlendWidth ("SWE to FFT Blend Width (m)", Range(1, 16)) = 8
+        _HorizonFogColor ("Horizon Fog Color", Color) = (0.45, 0.62, 0.68, 1)
+        [HideInInspector] _WaveFadeStart ("Wave Fade Start", Float) = 0
+        [HideInInspector] _WaveFadeEnd ("Wave Fade End", Float) = 0
+        [HideInInspector] _StaticHorizon ("Static Horizon", Float) = 0
+        [HideInInspector] _HorizonFogStart ("Horizon Fog Start", Float) = 0
+        [HideInInspector] _HorizonFogEnd ("Horizon Fog End", Float) = 0
     }
 
     SubShader
@@ -57,6 +67,10 @@ Shader "REIMU/SWEFFT"
             SAMPLER(sampler_SkyReflectionTex);
             float _SkyReflectionRotation;
             float _FullQualityDistance, _LodBlendDistance;
+            float _NormalSampleDistance;
+            float _WaveFadeStart, _WaveFadeEnd, _StaticHorizon;
+            float _HorizonFogStart, _HorizonFogEnd;
+            float4 _HorizonFogColor;
 
             struct Attributes
             {
@@ -68,17 +82,49 @@ Shader "REIMU/SWEFFT"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float eyeDepth : TEXCOORD1;
+                float3 normalWS : TEXCOORD2;
             };
+
+            float3 GetSurfacePosition(float3 samplePos, float3 gridCenter)
+            {
+                float3 displacedPos;
+                GetUnifiedOcean_float(samplePos, _Size0, _Size1, _Size2,
+                    _SweWidth, _dxSwe, _WorldOffset.xy, displacedPos);
+                if (_WaveFadeEnd > _WaveFadeStart)
+                {
+                    float2 relativePos = samplePos.xz - gridCenter.xz;
+                    float radius = max(abs(relativePos.x), abs(relativePos.y));
+                    float fade = smoothstep(_WaveFadeStart, _WaveFadeEnd, radius);
+                    displacedPos = lerp(displacedPos, samplePos, fade);
+                }
+                return displacedPos;
+            }
 
             Varyings Vert(Attributes input)
             {
                 Varyings output;
                 float3 worldPos = TransformObjectToWorld(input.positionOS);
+                float3 gridCenter = TransformObjectToWorld(float3(0, 0, 0));
                 float3 morphedPos;
-                GetClipmapMorph_float(worldPos, TransformObjectToWorld(float3(0, 0, 0)),
+                GetClipmapMorph_float(worldPos, gridCenter,
                     _MeshSize, _CurrentGridSize, morphedPos);
-                GetUnifiedOcean_float(morphedPos, _Size0, _Size1, _Size2,
-                    _SweWidth, _dxSwe, _WorldOffset.xy, output.positionWS);
+                [branch]
+                if (_StaticHorizon > 0.5f)
+                {
+                    output.positionWS = morphedPos;
+                    output.normalWS = float3(0, 1, 0);
+                }
+                else
+                {
+                    output.positionWS = GetSurfacePosition(morphedPos, gridCenter);
+
+                    // 同じ連続した波面の傾きを各頂点で求め、面内ではGPUに補間させる。
+                    float sampleDistance = max(_NormalSampleDistance, 0.05);
+                    float3 positionX = GetSurfacePosition(morphedPos + float3(sampleDistance, 0, 0), gridCenter);
+                    float3 positionZ = GetSurfacePosition(morphedPos + float3(0, 0, sampleDistance), gridCenter);
+                    output.normalWS = normalize(cross(positionZ - output.positionWS,
+                        positionX - output.positionWS));
+                }
                 output.positionCS = TransformWorldToHClip(output.positionWS);
                 output.eyeDepth = -TransformWorldToView(output.positionWS).z;
                 return output;
@@ -111,13 +157,23 @@ Shader "REIMU/SWEFFT"
             {
                 // 遠景の水面は空の反射を残し、シーン深度・不透明色・泡・
                 // コースティクス・物理ベースのライティング処理を省く。
+                float fog = 0.0;
+                if (_HorizonFogEnd > _HorizonFogStart)
+                {
+                    float2 relativePos = worldPos.xz - TransformObjectToWorld(float3(0, 0, 0)).xz;
+                    float radius = max(abs(relativePos.x), abs(relativePos.y));
+                    fog = smoothstep(_HorizonFogStart, _HorizonFogEnd, radius);
+                    if (fog >= 1.0) return half4(_HorizonFogColor.rgb, 1.0);
+                }
                 half4 water = half4(_WaterColor.rgb, 1.0);
-                return ApplySkyReflection(water, worldPos, normalWS, 0.0);
+                water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
+                water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
+                return water;
             }
 
             float4 Frag(Varyings input) : SV_Target
             {
-                float3 normalWS = normalize(cross(ddy(input.positionWS), ddx(input.positionWS)));
+                float3 normalWS = normalize(input.normalWS);
                 float cameraDistance = distance(_WorldSpaceCameraPos, input.positionWS);
                 float blendWidth = max(_LodBlendDistance, 0.001);
                 float distantWeight = saturate((cameraDistance - _FullQualityDistance) / blendWidth);

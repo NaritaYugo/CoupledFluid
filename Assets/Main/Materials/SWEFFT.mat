@@ -91,18 +91,24 @@ Material:
     - FFT_Size2: 320
     - _CausticsIntensity: 2.29
     - _CausticsMulti: 2.1
-    - _CausticsTexSize: 3.47
+    - _CausticsTexSize: 5
     - _Causticspow: 6.2
     - _CurrentGridSize: 0.78125
     - _Density: 0.04
-    - _FullQualityDistance: 90
     - _DistortionStrength: 1.06
     - _Float: 1.47
-    - _LodBlendDistance: 30
-    - _FoamIntensity: 0.1
+    - _FoamBrightness: 1.1
+    - _FoamIntensity: 0.5
     - _FoamMulti: 1.4
-    - _FoamTexSize: 0.89
+    - _FoamTexSize: 5
+    - _FullQualityDistance: 120
+    - _HorizonFadeEnd: 0
+    - _HorizonFadeStart: 0
+    - _HorizonFogEnd: 0
+    - _HorizonFogStart: 0
+    - _LodBlendDistance: 30
     - _MeshSize: 150
+    - _NormalSampleDistance: 0.5
     - _QueueControl: 1
     - _QueueOffset: 0
     - _ReflectionStrength: 1
@@ -113,9 +119,13 @@ Material:
     - _Size1: 80
     - _Size2: 320
     - _SkyReflectionRotation: 95
+    - _StaticHorizon: 0
+    - _SweFftBlendWidth: 8
     - _SweWidth: 128
     - _Tranparency: 6.5
     - _VoronoiDensity: 188.5
+    - _WaveFadeEnd: 0
+    - _WaveFadeStart: 0
     - _dxSwe: 0.5
     - _dx_swe: 0.5
     - _foamEdge1: 0.06
@@ -132,10 +142,12 @@ Material:
     - _voronoiX: 28.27
     m_Colors:
     - _DeepWaterColor: {r: 0.27468133, g: 0.5590542, b: 0.6528301, a: 1}
+    - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
+    - _HorizonFogColor: {r: 0.5331648, g: 0.8256033, b: 0.86415094, a: 1}
     - _SWE_WorldOffset: {r: -34, g: 32, b: 0, a: 0}
     - _ShallowWaterColor: {r: 0.61548597, g: 0.9622642, b: 0.8948351, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
-    - _WaterColor: {r: 0.3136418, g: 0.81886786, b: 0.7898319, a: 1}
+    - _WaterColor: {r: 0.31372544, g: 0.7907322, b: 0.81960785, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []

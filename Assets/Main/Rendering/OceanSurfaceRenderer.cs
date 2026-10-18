@@ -24,6 +24,15 @@ namespace FluidSimulation
             destination.shader = source.shader;
             destination.CopyPropertiesFromMaterial(source);
         }
+
+        private void KeepSplashInFront()
+        {
+            if (splashMaterial == null) return;
+            // 透明な水面は深度を書かない。飛沫を後に描いて水面による上書きを防ぐ。
+            int meshQueue = fluidMeshMaterial != null ? fluidMeshMaterial.renderQueue : 3000;
+            int oceanQueue = fftOceanMaterial != null ? fftOceanMaterial.renderQueue : 3000;
+            splashMaterial.renderQueue = Mathf.Max(splashMaterial.renderQueue, Mathf.Max(meshQueue, oceanQueue) + 1);
+        }
         public OceanSurfaceRenderer(SimulationState state, Material fluid, Material splash, Material ocean, OceanGridGenerator grid)
         {
             this.state = state;
@@ -33,6 +42,7 @@ namespace FluidSimulation
                 if (fluid != null) fluidMeshMaterial = new Material(fluid);
                 if (splash != null) splashMaterial = new Material(splash);
                 if (ocean != null) fftOceanMaterial = new Material(ocean);
+                KeepSplashInFront();
                 if (grid != null) grid.AcquireSurface(this, fftOceanMaterial);
             }
             catch { Dispose(); throw; }
@@ -47,9 +57,9 @@ namespace FluidSimulation
             state.buffers.triTable.SetData(MarchingCubesTables.TriTable);
 
             Vector3Int voxelGridRes = state.apicGridRes * state.settings.Surface.CellsPerApicCell;
-            int totalVoxels = voxelGridRes.x * voxelGridRes.y * voxelGridRes.z;
-
-            state.buffers.triangle = new ComputeBuffer(totalVoxels * 5, 60, ComputeBufferType.Append);
+            // MarchingCubes は最終行・列・層を処理しないため、実際のセル数で確保する。
+            int marchingCells = (voxelGridRes.x - 1) * (voxelGridRes.y - 1) * (voxelGridRes.z - 1);
+            state.buffers.triangle = new ComputeBuffer(Math.Max(1, marchingCells * 5), 60, ComputeBufferType.Append);
             state.buffers.drawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
             state.buffers.drawArgs.SetData(new uint[] { 3, 0, 0, 0 });
             state.buffers.voxelDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
@@ -81,6 +91,7 @@ namespace FluidSimulation
                 CopyAppearance(pendingFluid, fluidMeshMaterial);
                 CopyAppearance(pendingSplash, splashMaterial);
                 CopyAppearance(pendingOcean, fftOceanMaterial);
+                KeepSplashInFront();
                 appearancePending = false;
             }
             Vector3Int voxelGridRes = state.apicGridRes * state.settings.Surface.CellsPerApicCell;

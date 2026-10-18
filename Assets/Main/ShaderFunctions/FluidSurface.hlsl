@@ -15,6 +15,8 @@ SAMPLER(sampler_CausticsTexture);
 float4 _WaterColor;
 float _FoamIntensity;
 float _FoamTexSize;
+float4 _FoamColor;
+float _FoamBrightness;
 float _CausticsIntensity;
 float _CausticsTexSize;
 float _Density;
@@ -123,8 +125,8 @@ half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 worldPos, float3 worldNor
             * (1.0 - saturate(fluid.foamCoverage));
     }
 
-    // 泡は水の色を付けた表面ではなく、白い光として表現する。
-    color.rgb = lerp(color.rgb, half3(1, 1, 1), saturate(fluid.foamCoverage));
+    // 泡の色と明るさをマテリアルから調整する。
+    color.rgb = lerp(color.rgb, _FoamColor.rgb * _FoamBrightness, saturate(fluid.foamCoverage));
     return color;
 }
 

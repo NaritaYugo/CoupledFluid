@@ -8,6 +8,8 @@ Shader "REIMU/APICMesh"
         _WaterColor ("Water Color", Color) = (0, 0, 0, 1)
         _FoamIntensity ("Foam Threshold", Float) = 0
         _FoamTexSize ("Foam Texture Scale", Float) = 0
+        [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
+        _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
         _CausticsIntensity ("Caustics Intensity", Float) = 1
         _CausticsTexSize ("Caustics Texture Scale", Float) = 1
         _Density ("Water Density / Alpha", Float) = 0
@@ -70,8 +72,8 @@ Shader "REIMU/APICMesh"
                 FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS,
                     -normalize(input.normalWS), input.positionCS, input.eyeDepth, foamMask, true);
                     
-                // 泡の白い発光を加え、泡の部分を完全に不透明にする。
-                surface.emission += foamMask;
+                // 泡の発光を加え、泡の部分を完全に不透明にする。
+                surface.emission += _FoamColor.rgb * _FoamBrightness * foamMask;
                 surface.alpha = lerp(surface.alpha, 1.0, foamMask);
                 return ShadeFluidSurface(surface, input.positionWS, -normalize(input.normalWS), input.positionCS, true);
             }

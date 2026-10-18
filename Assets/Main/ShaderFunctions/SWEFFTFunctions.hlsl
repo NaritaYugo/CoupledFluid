@@ -8,6 +8,7 @@ Texture2D<float4> FFT_DispLOD2; SamplerState samplerFFT_DispLOD2;
 Texture2D<float> TerrainHeightMap; SamplerState samplerTerrainHeightMap;
 
 Texture2D<float4> _SweStateRead;
+float _SweFftBlendWidth;
 
 // ==========================================================
 // 1. 深度計算 (DepthFunc)
@@ -155,6 +156,21 @@ void GetSWEAndTerrainBilinear(int swe_width, float fx, float fz, out float outSW
     outTerrain = lerp(b0, b1, tz);
 }
 
+float GetSweFftBlendWeight(float2 localPos, float domainSize, float cellSize)
+{
+    // 矩形の内側を正とした符号付き距離。混合帯を境界の両側へ広げる。
+    float2 edge = abs(localPos - domainSize * 0.5f) - domainSize * 0.5f;
+    float insideDistance = -(length(max(edge, 0.0f)) + min(max(edge.x, edge.y), 0.0f));
+    float width = max(_SweFftBlendWidth, cellSize);
+    return smoothstep(-width, width, insideDistance);
+}
+
+float2 ClampSweSamplePosition(float2 localPos, float domainSize, float cellSize)
+{
+    // 端のセル中心で止め、領域外へSWE値を外挿しない。
+    return clamp(localPos, cellSize * 0.5f, domainSize - cellSize * 0.5f);
+}
+
 // --- 統合海洋の頂点位置を決定 ---
 void GetUnifiedOcean_float(
     float3 WorldPos, float Size0, float Size1, float Size2,
@@ -165,47 +181,33 @@ void GetUnifiedOcean_float(
     float3 fftDisp = float3(0.0f, 0.0f, 0.0f);
     GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, fftDisp);
     
-    float localX = WorldPos.x - swe_world_offset_In.x;
-    float localZ = WorldPos.z - swe_world_offset_In.y;
+    float2 localPos = WorldPos.xz - swe_world_offset_In;
     float sweTotalSize = swe_width_In * dx_swe_In;
-    
-    float terrain_y = -30.0f; 
-    float sweDepth = 0.0f;
-
-    if (localX >= 0.0f && localX < sweTotalSize && localZ >= 0.0f && localZ < sweTotalSize) 
+    float3 fftPos = WorldPos + fftDisp;
+    float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
+    if (blendWeight <= 0.0f)
     {
-        float fx = localX / dx_swe_In;
-        float fz = localZ / dx_swe_In;
-        int swe_w_int = (int)swe_width_In;
-        GetSWEAndTerrainBilinear(swe_w_int, fx, fz, sweDepth, terrain_y);
-    }
-
-    float3 fftPos = WorldPos + fftDisp; 
-    float blendMargin = 2.0f; 
-    float blendX = smoothstep(0.0f, blendMargin, localX) * smoothstep(0.0f, blendMargin, sweTotalSize - localX);
-    float blendZ = smoothstep(0.0f, blendMargin, localZ) * smoothstep(0.0f, blendMargin, sweTotalSize - localZ);
-    float blendWeight = blendX * blendZ;
-
-    if (blendWeight > 0.0f) 
-    {
-        float absoluteSweHeight = terrain_y + sweDepth;
-        
-        // 陸地との境界で水が不自然に盛り上がるのを防ぐため、浅瀬では地形を少し沈み込ませてごまかす
-        float sink_offset = smoothstep(0.01f, 0.00f, sweDepth) * 0.05f;
-        absoluteSweHeight -= sink_offset;
-
-        float altitude_fade = 1.0f - smoothstep(0.0f, 1.0f, terrain_y);
-        float fft_blend = smoothstep(0.01f, 0.1f, sweDepth) * altitude_fade;
-        absoluteSweHeight += fftDisp.y * fft_blend;
-
-        float3 swePos = float3(WorldPos.x + fftDisp.x * fft_blend, absoluteSweHeight, WorldPos.z + fftDisp.z * fft_blend);
-        OutPosition = lerp(fftPos, swePos, blendWeight);
-    } 
-    else 
-    {
-        // SWE領域外は100%FFTの波
         OutPosition = fftPos;
+        return;
     }
+
+    float2 samplePos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
+    float sweDepth, terrain_y;
+    GetSWEAndTerrainBilinear((int)swe_width_In, samplePos.x, samplePos.y, sweDepth, terrain_y);
+
+    float absoluteSweHeight = terrain_y + sweDepth;
+
+    // 陸地との境界で水が不自然に盛り上がるのを防ぐため、浅瀬では地形を少し沈み込ませてごまかす。
+    float sink_offset = smoothstep(0.01f, 0.00f, sweDepth) * 0.05f;
+    absoluteSweHeight -= sink_offset;
+
+    float altitude_fade = 1.0f - smoothstep(0.0f, 1.0f, terrain_y);
+    float fft_blend = smoothstep(0.01f, 0.1f, sweDepth) * altitude_fade;
+    absoluteSweHeight += fftDisp.y * fft_blend;
+
+    float3 swePos = float3(WorldPos.x + fftDisp.x * fft_blend,
+        absoluteSweHeight, WorldPos.z + fftDisp.z * fft_blend);
+    OutPosition = lerp(fftPos, swePos, blendWeight);
 }
 
 // --- 統合海洋の泡の量を決定 ---
@@ -231,51 +233,38 @@ void GetUnifiedFoam_float(
     float fft_foam = smoothstep(-0.3f, -0.8f, jacobian); 
 
     // SWE領域の泡
-    float localX = WorldPos.x - swe_world_offset_In.x;
-    float localZ = WorldPos.z - swe_world_offset_In.y;
+    float2 localPos = WorldPos.xz - swe_world_offset_In;
     float sweTotalSize = swe_width_In * dx_swe_In;
     
     float terrain_y = -1000.0f; 
     float swe_foam = 0.0f;
-    float blendWeight = 0.0f;
+    float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
 
     float sweDepth = 0.0f; 
 
-    if (localX >= 0.0f && localX < sweTotalSize && localZ >= 0.0f && localZ < sweTotalSize) 
+    if (blendWeight > 0.0f)
     {
-        float fx = localX / dx_swe_In;
-        float fz = localZ / dx_swe_In;
+        float2 samplePos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
+        float fx = samplePos.x;
+        float fz = samplePos.y;
         
         int swe_w_int = (int)swe_width_In;
         GetSWEAndTerrainBilinear(swe_w_int, fx, fz, sweDepth, terrain_y);
-        
-        float blendMargin = 2.0f; 
-        float blendX = smoothstep(0.0f, blendMargin, localX) * smoothstep(0.0f, blendMargin, sweTotalSize - localX);
-        float blendZ = smoothstep(0.0f, blendMargin, localZ) * smoothstep(0.0f, blendMargin, sweTotalSize - localZ);
-        blendWeight = blendX * blendZ;
 
-        if (blendWeight > 0.0f) 
-        {
-            float shiftedX = fx - 0.5f;
-            float shiftedZ = fz - 0.5f;
+        float shiftedX = fx - 0.5f;
+        float shiftedZ = fz - 0.5f;
+        int x0 = clamp((int)floor(shiftedX), 0, swe_w_int - 1);
+        int z0 = clamp((int)floor(shiftedZ), 0, swe_w_int - 1);
+        int x1 = clamp(x0 + 1, 0, swe_w_int - 1);
+        int z1 = clamp(z0 + 1, 0, swe_w_int - 1);
+        float tx = frac(shiftedX);
+        float tz = frac(shiftedZ);
 
-            int x0 = clamp((int)floor(shiftedX), 0, swe_w_int - 1);
-            int z0 = clamp((int)floor(shiftedZ), 0, swe_w_int - 1);
-            int x1 = clamp(x0 + 1, 0, swe_w_int - 1);
-            int z1 = clamp(z0 + 1, 0, swe_w_int - 1);
-
-            float tx = frac(shiftedX);
-            float tz = frac(shiftedZ);
-
-            float f00 = _SweStateRead.Load(int3(x0, z0, 0)).w;
-            float f10 = _SweStateRead.Load(int3(x1, z0, 0)).w;
-            float f01 = _SweStateRead.Load(int3(x0, z1, 0)).w;
-            float f11 = _SweStateRead.Load(int3(x1, z1, 0)).w;
-
-            float f0 = lerp(f00, f10, tx);
-            float f1 = lerp(f01, f11, tx);
-            swe_foam = lerp(f0, f1, tz);
-        }
+        float f00 = _SweStateRead.Load(int3(x0, z0, 0)).w;
+        float f10 = _SweStateRead.Load(int3(x1, z0, 0)).w;
+        float f01 = _SweStateRead.Load(int3(x0, z1, 0)).w;
+        float f11 = _SweStateRead.Load(int3(x1, z1, 0)).w;
+        swe_foam = lerp(lerp(f00, f10, tx), lerp(f01, f11, tx), tz);
     }
 
     float base_foam = saturate(fft_foam + (swe_foam * blendWeight));
@@ -303,7 +292,7 @@ void GetUnifiedFoam_float(
     {
         float foam_in = smoothstep(0.0f, 0.05f, water_depth);
         float foam_out = 1.0f - smoothstep(0.05f, 1.0f, water_depth);
-        intersection_foam = foam_in * foam_out;
+        intersection_foam = foam_in * foam_out * blendWeight;
     }
 
     float final_foam = saturate(base_foam + intersection_foam);
@@ -311,7 +300,7 @@ void GetUnifiedFoam_float(
     if (blendWeight > 0.0f) 
     {
         float dry_cutoff = smoothstep(0.001f, 0.005f, sweDepth);
-        final_foam *= dry_cutoff;
+        final_foam *= lerp(1.0f, dry_cutoff, blendWeight);
     }
 
     OutFoam = final_foam;

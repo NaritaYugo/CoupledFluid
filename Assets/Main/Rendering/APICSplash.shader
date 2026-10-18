@@ -12,7 +12,7 @@ Shader "APICSplash"
     }
     SubShader
     {
-        Tags { "RenderType"="Transparent" "Queue"="Transparent" "RenderPipeline"="UniversalPipeline" }
+        Tags { "RenderType"="Transparent" "Queue"="Transparent+20" "RenderPipeline"="UniversalPipeline" }
 
         Blend One OneMinusSrcAlpha
         ZWrite Off  

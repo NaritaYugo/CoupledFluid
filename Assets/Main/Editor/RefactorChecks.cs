@@ -34,6 +34,19 @@ public static class RefactorChecks
             try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
             Require(rejected, "Invalid grid settings were accepted.");
 
+            // SWEだけを上げてもAPIC描画用バッファの制限に当たらないことを確認する。
+            var resolution = new OceanSimulationSettings();
+            resolution.Domain.SweCellsPerMeter = 4;
+            resolution.Validate();
+            resolution.Domain.ApicCellsPerMeter = 2;
+            resolution.Surface.CellsPerApicCell = 1;
+            resolution.Validate();
+            resolution.Surface.CellsPerApicCell = 2;
+            string sizeError = null;
+            try { resolution.Validate(); } catch (ArgumentException error) { sizeError = error.Message; }
+            Require(sizeError != null && sizeError.Contains("三角形バッファ"),
+                "Oversized APIC surface did not identify the resource causing the failure.");
+
             var fft = obj.AddComponent<FFTManager>();
             JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"resolution\":512,\"windSpeed\":17,\"domainSizes\":[12,48,192]}", fft);
             Invoke(fft, "EnsureSettings");

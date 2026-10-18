@@ -7,6 +7,8 @@ public class OceanGridGenerator : MonoBehaviour
     public Material oceanMaterial;
     public int resolution = 128;
     public float baseSize = 100.0f;
+    [Header("Horizon")]
+    [Min(1f)] public float horizonSize = 4000f;
 
     private readonly List<GameObject> generatedObjects = new();
     private readonly List<Mesh> generatedMeshes = new();
@@ -50,9 +52,10 @@ public class OceanGridGenerator : MonoBehaviour
 
     private void OnEnable()
     {
-        if (resolution < 2 || (resolution & 1) != 0 || resolution > 1024 || !(baseSize > 0))
+        if (resolution < 2 || (resolution & 1) != 0 || resolution > 1024 || !(baseSize > 0) ||
+            !float.IsFinite(baseSize) || !float.IsFinite(horizonSize) || horizonSize <= baseSize * 4f)
         {
-            Debug.LogError("Ocean grid resolution must be even, between 2 and 1024, with a positive size.", this);
+            Debug.LogError("Ocean grid resolution must be even and 2–1024; the horizon size must exceed the outer FFT mesh size.", this);
             enabled = false;
             return;
         }
@@ -63,10 +66,82 @@ public class OceanGridGenerator : MonoBehaviour
         CreateLODMesh("LOD1_Ring", baseSize * 2f, baseSize);
 
         // LOD2: 遠景 (ドーナツ状)
-        CreateLODMesh("LOD2_Ring", baseSize * 4f, baseSize * 2f);
+        CreateLODMesh("LOD2_Ring", baseSize * 4f, baseSize * 2f, true);
+
+        // FFTの外側は少数の頂点だけで水平線までつなぐ。
+        CreateHorizonMesh();
     }
 
-    void CreateLODMesh(string name, float size, float holeSize)
+    private void CreateHorizonMesh()
+    {
+        float innerRadius = baseSize * 2f;
+        float outerRadius = horizonSize * 0.5f;
+        int segmentsPerSide = Mathf.Max(1, (resolution + 3) / 4);
+
+        var obj = new GameObject("Horizon_Ring");
+        generatedObjects.Add(obj);
+        obj.transform.SetParent(transform, false);
+        var filter = obj.AddComponent<MeshFilter>();
+        var renderer = obj.AddComponent<MeshRenderer>();
+        generatedRenderers.Add(renderer);
+        ApplySurface();
+
+        int rowLength = segmentsPerSide + 1;
+        int sideLength = rowLength * 2;
+        var vertices = new Vector3[4 * sideLength];
+        var triangles = new int[4 * segmentsPerSide * 6];
+        int index = 0;
+        for (int side = 0; side < 4; side++)
+        {
+            int sideStart = side * sideLength;
+            for (int row = 0; row < 2; row++)
+            {
+                float radius = row == 0 ? innerRadius : outerRadius;
+                for (int i = 0; i <= segmentsPerSide; i++)
+                {
+                    float t = (float)i / segmentsPerSide;
+                    Vector2 point = side switch
+                    {
+                        0 => new Vector2(Mathf.Lerp(-radius, radius, t), -radius),
+                        1 => new Vector2(radius, Mathf.Lerp(-radius, radius, t)),
+                        2 => new Vector2(Mathf.Lerp(radius, -radius, t), radius),
+                        _ => new Vector2(-radius, Mathf.Lerp(radius, -radius, t))
+                    };
+                    vertices[sideStart + row * rowLength + i] = new Vector3(point.x, 0f, point.y);
+
+                    if (row == 1 || i == segmentsPerSide) continue;
+                    int a = sideStart + row * rowLength + i;
+                    int b = a + 1;
+                    int c = a + rowLength;
+                    int d = c + 1;
+                    triangles[index++] = a;
+                    triangles[index++] = b;
+                    triangles[index++] = c;
+                    triangles[index++] = b;
+                    triangles[index++] = d;
+                    triangles[index++] = c;
+                }
+            }
+        }
+
+        var mesh = new Mesh { name = "Horizon_Ring" };
+        generatedMeshes.Add(mesh);
+        if (vertices.Length > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.vertices = vertices;
+        mesh.triangles = triangles;
+        mesh.bounds = new Bounds(Vector3.zero, new Vector3(horizonSize, 1000f, horizonSize));
+        filter.sharedMesh = mesh;
+
+        var block = new MaterialPropertyBlock();
+        block.SetFloat("_MeshSize", baseSize * 4f);
+        block.SetFloat("_CurrentGridSize", baseSize * 4f / resolution);
+        block.SetFloat("_StaticHorizon", 1f);
+        block.SetFloat("_HorizonFogStart", innerRadius);
+        block.SetFloat("_HorizonFogEnd", Mathf.Lerp(innerRadius, outerRadius, 0.75f));
+        renderer.SetPropertyBlock(block);
+    }
+
+    void CreateLODMesh(string name, float size, float holeSize, bool fadeOuterWaves = false)
     {
         GameObject lodObj = new GameObject(name);
         generatedObjects.Add(lodObj);
@@ -133,6 +208,12 @@ public class OceanGridGenerator : MonoBehaviour
         MaterialPropertyBlock block = new MaterialPropertyBlock();
         block.SetFloat("_MeshSize", size);
         block.SetFloat("_CurrentGridSize", step);
+        if (fadeOuterWaves)
+        {
+            // 外周の波を消して、静止した水平線リングと同じ高さにつなぐ。
+            block.SetFloat("_WaveFadeStart", size * 0.3f);
+            block.SetFloat("_WaveFadeEnd", size * 0.5f);
+        }
         mr.SetPropertyBlock(block);
     }
 }

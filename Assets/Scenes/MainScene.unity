@@ -347,13 +347,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 410087039}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.40821788, y: -0.23456968, z: 0.10938163, w: 0.8754261}
+  m_LocalRotation: {x: 0.42261827, y: 0, z: 0, w: 0.9063079}
   m_LocalPosition: {x: 0, y: 3, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 50, y: -30, z: 0}
+  m_LocalEulerAnglesHint: {x: 50, y: 0, z: 0}
 --- !u!114 &410087042
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -509,7 +509,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FFTOcean
   settings:
-    resolution: 256
+    resolution: 16
     lodCount: 3
     domainSizes:
     - 20
@@ -517,7 +517,7 @@ MonoBehaviour:
     - 320
     windSpeed: 12
     windDirection: 0
-    fetch: 100000
+    fetch: 2000
     peakEnhancement: 2.9
     spreadStrength: 2
     lodAmplitudes:
@@ -554,8 +554,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::OceanGridGenerator
   oceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
-  resolution: 256
+  resolution: 192
   baseSize: 100
+  horizonSize: 4000
 --- !u!4 &607178135
 Transform:
   m_ObjectHideFlags: 0
@@ -604,7 +605,7 @@ MonoBehaviour:
       Length: {x: 64, y: 64, z: 64}
       SweCellsPerMeter: 2
       ApicCellsPerMeter: 1
-      ParticleCapacity: 1000000
+      ParticleCapacity: 10000
     Pressure:
       Method: 0
       RelativeTolerance: 0.00001
@@ -616,10 +617,10 @@ MonoBehaviour:
       FroudeThreshold: 1
       GradientThreshold: 1.5
       LaplacianThreshold: -2.5
-      SublimationRate: 30
+      SublimationRate: 50
       VerticalVelocityMultiplier: 1
       SplashVelocityMultiplier: 1
-      HorizontalMomentumTransfer: 0.3
+      HorizontalMomentumTransfer: 0.8
       VerticalMomentumTransfer: 0.1
     Interaction:
       Radius: 3
@@ -832,7 +833,7 @@ MonoBehaviour:
   moveSpeed: 20
   jumpForce: 20
   cameraTransform: {fileID: 330585546}
-  cameraOffset: {x: 0, y: 10, z: -30}
+  cameraOffset: {x: 0, y: 5, z: -15}
   cameraFollowSpeed: 10
   lookSpeedX: 5
   lookSpeedY: 3
@@ -928,7 +929,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: -65.7, y: 21.5, z: 67.4}
-  m_LocalScale: {x: 3, y: 3, z: 3}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
