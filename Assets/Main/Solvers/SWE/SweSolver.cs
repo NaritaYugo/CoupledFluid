@@ -17,18 +17,18 @@ namespace FluidSimulation
         {
             // Step 5: SWE 凝縮・マウスインタラクションの適用
             // 中間バッファに溜まった凝縮の衝撃やマウスの力をSWE本体のステートに反映する
-            state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_SweState_R", state.buffers.sweStateRead);
-            state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_SweState_W", state.buffers.sweStateWrite);
-            state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_DeltaHInt", state.buffers.deltaH);
-            state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_DeltaHuInt", state.buffers.deltaHu);
-            state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_DeltaHvInt", state.buffers.deltaHv);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweState_R", state.textures.sweStateRead);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweState_W", state.textures.sweStateWrite);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHInt", state.textures.deltaH);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHuInt", state.textures.deltaHu);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHvInt", state.textures.deltaHv);
             state.sweCS.Dispatch(state.sweKernels.ApplyCondensation, tgSwe.x, tgSwe.y, 1);
             state.SwapSweBuffers();
 
             if (mouseActive == 1)
             {
-                state.sweCS.SetBuffer(state.sweKernels.InteractSwe, "_SweState_R", state.buffers.sweStateRead);
-                state.sweCS.SetBuffer(state.sweKernels.InteractSwe, "_SweState_W", state.buffers.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.InteractSwe, "_SweState_R", state.textures.sweStateRead);
+                state.sweCS.SetTexture(state.sweKernels.InteractSwe, "_SweState_W", state.textures.sweStateWrite);
                 state.sweCS.Dispatch(state.sweKernels.InteractSwe, tgSwe.x, tgSwe.y, 1);
                 state.SwapSweBuffers();
             }
@@ -53,8 +53,8 @@ namespace FluidSimulation
             }
             for (int i = 0; i < subSteps; i++)
             {
-                state.sweCS.SetBuffer(state.sweKernels.UpdateSwe, "_SweState_R", state.buffers.sweStateRead);
-                state.sweCS.SetBuffer(state.sweKernels.UpdateSwe, "_SweState_W", state.buffers.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweState_R", state.textures.sweStateRead);
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweState_W", state.textures.sweStateWrite);
                 state.sweCS.Dispatch(state.sweKernels.UpdateSwe, tgSwe.x, tgSwe.y, 1);
                 state.SwapSweBuffers();
             }

@@ -13,8 +13,11 @@ namespace FluidSimulation
         public readonly RenderTexture xWeight, yWeight, zWeight;
         public readonly RenderTexture xVelocity, yVelocity, zVelocity;
         public readonly RenderTexture divergence, rawDivergence, pressure, pressureCellType;
+        public RenderTexture sweStateRead, sweStateWrite;
+        public readonly RenderTexture deltaH, deltaHu, deltaHv;
+        public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
 
-        public SimulationTextures(Vector3Int domain)
+        public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
         {
             // OceanSimulation already converts the Unity-space domain to shader axes.
             var cells = new Vector3Int(domain.x, domain.z, domain.y);
@@ -34,6 +37,13 @@ namespace FluidSimulation
                 rawDivergence = Create(cells, GraphicsFormat.R32_SFloat, "APIC raw divergence");
                 pressure = Create(cells, GraphicsFormat.R32_SFloat, "APIC pressure");
                 pressureCellType = Create(cells, GraphicsFormat.R32_UInt, "APIC pressure cell type");
+                sweStateRead = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE state read");
+                sweStateWrite = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE state write");
+                deltaH = Create(sweSize, GraphicsFormat.R32_SInt, "SWE height transfer");
+                deltaHu = Create(sweSize, GraphicsFormat.R32_SInt, "SWE X momentum transfer");
+                deltaHv = Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
+                sweDiagnosticEvents = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE diagnostic events");
+                sublimationDiagnosticEvents = Create(sweSize, GraphicsFormat.R32_SFloat, "SWE sublimation events");
             }
             catch
             {
@@ -70,6 +80,33 @@ namespace FluidSimulation
             return texture;
         }
 
+        internal static RenderTexture Create(Vector2Int size, GraphicsFormat format, string name)
+        {
+            if (!SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.LoadStore))
+                throw new NotSupportedException($"2D SWE texture format {format} is not supported on this GPU.");
+            var descriptor = new RenderTextureDescriptor(size.x, size.y)
+            {
+                dimension = TextureDimension.Tex2D,
+                graphicsFormat = format,
+                enableRandomWrite = true,
+                depthBufferBits = 0,
+                msaaSamples = 1,
+                useMipMap = false
+            };
+            var texture = new RenderTexture(descriptor)
+            {
+                name = name,
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            if (!texture.Create())
+            {
+                UnityEngine.Object.Destroy(texture);
+                throw new InvalidOperationException($"Could not create {name}.");
+            }
+            return texture;
+        }
+
         public void Dispose()
         {
             Release(cellMass);
@@ -77,6 +114,9 @@ namespace FluidSimulation
             Release(xWeight); Release(yWeight); Release(zWeight);
             Release(xVelocity); Release(yVelocity); Release(zVelocity);
             Release(divergence); Release(rawDivergence); Release(pressure); Release(pressureCellType);
+            Release(sweStateRead); Release(sweStateWrite);
+            Release(deltaH); Release(deltaHu); Release(deltaHv);
+            Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
         }
 
         private static void Release(RenderTexture texture)

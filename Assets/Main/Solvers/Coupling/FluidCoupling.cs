@@ -13,10 +13,10 @@ namespace FluidSimulation
             state.apicCS.SetTexture(state.apicKernels.Condense, "TerrainHeightMap", state.terrainHeightMap);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleList_R", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleCount", state.buffers.activeParticleCount);
-            state.apicCS.SetBuffer(state.apicKernels.Condense, "_SweState_R", state.buffers.sweStateRead);
-            state.apicCS.SetBuffer(state.apicKernels.Condense, "_DeltaHInt", state.buffers.deltaH);
-            state.apicCS.SetBuffer(state.apicKernels.Condense, "_DeltaHuInt", state.buffers.deltaHu);
-            state.apicCS.SetBuffer(state.apicKernels.Condense, "_DeltaHvInt", state.buffers.deltaHv);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_SweState_R", state.textures.sweStateRead);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHInt", state.textures.deltaH);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHuInt", state.textures.deltaHu);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHvInt", state.textures.deltaHv);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ApicParticle", state.buffers.apicParticle);
             state.apicCS.SetFloat("horizontal_momentum_transfer", state.settings.Coupling.HorizontalMomentumTransfer);
             state.apicCS.SetFloat("vertical_momentum_to_wave", state.settings.Coupling.VerticalMomentumTransfer);
@@ -35,8 +35,8 @@ namespace FluidSimulation
             state.sweCS.SetFloat("push_z_multiplier", state.settings.Coupling.VerticalVelocityMultiplier);
             state.sweCS.SetFloat("splash_velocity_multiplier", state.settings.Coupling.SplashVelocityMultiplier);
             state.sweCS.SetInt("max_particles", state.settings.Domain.ParticleCapacity);
-            state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_SweState_R", state.buffers.sweStateRead);
-            state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_SweState_W", state.buffers.sweStateWrite);
+            state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweState_R", state.textures.sweStateRead);
+            state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweState_W", state.textures.sweStateWrite);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ApicParticle", state.buffers.apicParticle);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ParticleCounter", state.buffers.particleCounter);
             state.sweCS.Dispatch(state.sweKernels.Sublimate, tgSwe.x, tgSwe.y, 1);

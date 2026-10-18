@@ -41,7 +41,7 @@ namespace FluidSimulation
             }
             catch { Dispose(); throw; }
         }
-        public void SwapSweBuffers() => (buffers.sweStateRead, buffers.sweStateWrite) = (buffers.sweStateWrite, buffers.sweStateRead);
+        public void SwapSweBuffers() => (textures.sweStateRead, textures.sweStateWrite) = (textures.sweStateWrite, textures.sweStateRead);
         public void Dispose()
         {
             textures?.Dispose();

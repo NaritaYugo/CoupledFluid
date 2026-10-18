@@ -22,7 +22,7 @@ float _IsoLevel;
 float _SplashSpeedThreshold;
 
 StructuredBuffer<APICParticle> _ParticleBuffer;
-StructuredBuffer<SWECell> _SweState_R;
+Texture2D<float4> _SweState_R;
 
 RWStructuredBuffer<int> _VoxelDensity;
 RWStructuredBuffer<int> _VoxelMomX;
@@ -186,9 +186,9 @@ void SplatSWE(uint3 id : SV_DispatchThreadID) {
 
     int sweX = clamp(int(sweLocalX / _dxSwe), 0, _SweGridRes.x - 1);
     int sweY = clamp(int(sweLocalY / _dxSwe), 0, _SweGridRes.y - 1); 
-    int sweIdx = sweY * _SweGridRes.x + sweX;
 
-    float h = _SweState_R[sweIdx].h;
+
+    float h = _SweState_R.Load(int3(sweX, sweY, 0)).x;
     
     if (h < 0.05) return; 
 

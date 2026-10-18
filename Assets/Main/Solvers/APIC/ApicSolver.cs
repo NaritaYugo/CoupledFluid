@@ -93,7 +93,7 @@ namespace FluidSimulation
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicCellMassRead", state.textures.cellMass);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
-            state.apicCS.SetBuffer(state.apicKernels.Divergence, "_SweState_R", state.buffers.sweStateRead);
+            state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweState_R", state.textures.sweStateRead);
             state.apicCS.Dispatch(state.apicKernels.Divergence, tgApic.x, tgApic.y, tgApic.z);
 
         }

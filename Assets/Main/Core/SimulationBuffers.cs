@@ -5,11 +5,6 @@ namespace FluidSimulation
     internal sealed class SimulationBuffers : IDisposable
     {
         public ComputeBuffer apicParticle;
-        public ComputeBuffer deltaH;
-        public ComputeBuffer deltaHu;
-        public ComputeBuffer deltaHv;
-        public ComputeBuffer sweStateRead;
-        public ComputeBuffer sweStateWrite;
         public ComputeBuffer particleCounter;
         public ComputeBuffer activeParticleList;
         public ComputeBuffer activeParticleCount;
@@ -32,11 +27,6 @@ namespace FluidSimulation
         public void Dispose()
         {
             apicParticle?.Release(); apicParticle = null;
-            deltaH?.Release(); deltaH = null;
-            deltaHu?.Release(); deltaHu = null;
-            deltaHv?.Release(); deltaHv = null;
-            sweStateRead?.Release(); sweStateRead = null;
-            sweStateWrite?.Release(); sweStateWrite = null;
             particleCounter?.Release(); particleCounter = null;
             activeParticleList?.Release(); activeParticleList = null;
             activeParticleCount?.Release(); activeParticleCount = null;

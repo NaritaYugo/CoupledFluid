@@ -142,7 +142,7 @@ namespace FluidSimulation
                 // =========================================================
                 state.voxelizerCS.SetTexture(state.voxKernels.SplatSWE, "TerrainHeightMap", state.terrainHeightMap);
                 state.voxelizerCS.SetBuffer(state.voxKernels.SplatSWE, "_VoxelDensity", state.buffers.voxelGrid);
-                state.voxelizerCS.SetBuffer(state.voxKernels.SplatSWE, "_SweState_R", state.buffers.sweStateRead);
+                state.voxelizerCS.SetTexture(state.voxKernels.SplatSWE, "_SweState_R", state.textures.sweStateRead);
                 state.voxelizerCS.SetInts("_SweGridRes", new int[] { state.sweGridRes.x, state.sweGridRes.y });
                 state.voxelizerCS.SetFloat("_dxSwe", state.dxSwe);
                 state.voxelizerCS.DispatchIndirect(state.voxKernels.SplatSWE, state.buffers.voxelDispatchArgs);
@@ -222,9 +222,9 @@ namespace FluidSimulation
                     fftOceanMaterial.SetFloat("FFT_Size1", state.fftOcean.GetDomainSize(1));
                     fftOceanMaterial.SetFloat("FFT_Size2", state.fftOcean.GetDomainSize(2));
                 }
-                if (state.buffers.sweStateRead != null)
+                if (state.textures.sweStateRead != null)
                 {
-                    fftOceanMaterial.SetBuffer("_SweState_R", state.buffers.sweStateRead);
+                    fftOceanMaterial.SetTexture("_SweState_R", state.textures.sweStateRead);
                     fftOceanMaterial.SetFloat("_IsoLevel", state.settings.Surface.IsoLevel);
                     fftOceanMaterial.SetFloat("_SweWidth", state.sweGridRes.x);
                     fftOceanMaterial.SetFloat("_dxSwe", state.dxSwe);

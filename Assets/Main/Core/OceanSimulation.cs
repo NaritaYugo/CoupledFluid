@@ -110,29 +110,14 @@ namespace FluidSimulation
 
         private void InitializeBuffers()
         {
-            state.textures = new SimulationTextures(state.apicGridRes);
-            int sweTotalCells = state.sweGridRes.x * state.sweGridRes.y;
-            state.buffers.sweStateRead = new ComputeBuffer(sweTotalCells, Marshal.SizeOf(typeof(SWECell)));
-            state.buffers.sweStateWrite = new ComputeBuffer(sweTotalCells, Marshal.SizeOf(typeof(SWECell)));
+            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes);
             state.buffers.apicParticle = new ComputeBuffer(state.settings.Domain.ParticleCapacity, Marshal.SizeOf(typeof(APICParticle)), ComputeBufferType.Default);
-            state.buffers.deltaH = new ComputeBuffer(sweTotalCells, sizeof(uint));
-            state.buffers.deltaHu = new ComputeBuffer(sweTotalCells, sizeof(uint));
-            state.buffers.deltaHv = new ComputeBuffer(sweTotalCells, sizeof(uint));
 
             state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
             state.buffers.particleCounter.SetData(new uint[] { 0 });
 
             APICParticle[] emptyParticles = new APICParticle[state.settings.Domain.ParticleCapacity];
             state.buffers.apicParticle.SetData(emptyParticles);
-
-            SWECell[] initialSWE = new SWECell[sweTotalCells];
-            for (int i = 0; i < sweTotalCells; i++)
-            {
-                initialSWE[i] = new SWECell { h = 0f, hu = 0f, hv = 0f, padding = 0f };
-            }
-            state.buffers.sweStateRead.SetData(initialSWE);
-            state.buffers.sweStateWrite.SetData(initialSWE);
-
 
             state.buffers.activeParticleList = new ComputeBuffer(state.settings.Domain.ParticleCapacity, sizeof(uint), ComputeBufferType.Append);
             state.buffers.activeParticleCount = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
@@ -149,9 +134,9 @@ namespace FluidSimulation
                 cs.SetFloat("_dxApic", state.dxApic);
             }
 
-            state.sweCS.SetBuffer(state.sweKernels.ClearIntermediates, "_DeltaHInt", state.buffers.deltaH);
-            state.sweCS.SetBuffer(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.buffers.deltaHu);
-            state.sweCS.SetBuffer(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.buffers.deltaHv);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHInt", state.textures.deltaH);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.textures.deltaHu);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.textures.deltaHv);
         }
         public void ApplyAppearance(Material fluid, Material splash, Material ocean)
         {

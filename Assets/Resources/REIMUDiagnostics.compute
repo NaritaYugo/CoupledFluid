@@ -6,12 +6,12 @@
 
 #include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
 
-StructuredBuffer<SWECell> _SweState;
+Texture2D<float4> _SweState;
 StructuredBuffer<APICParticle> _Particles;
 Texture3D<int> _GridMass;
 Texture3D<float> _RawDivergence, _PressureRhs, _LinearResidual;
-RWStructuredBuffer<float4> _SweEvents;
-RWStructuredBuffer<float> _SublimationEvents;
+RWTexture2D<float4> _SweEvents;
+RWTexture2D<float> _SublimationEvents;
 RWStructuredBuffer<float2> _ParticleEvents;
 Texture3D<float> _ProjectedFaceX, _ProjectedFaceY, _ProjectedFaceZ;
 RWStructuredBuffer<float4> _Partials;
@@ -25,6 +25,12 @@ float _SweCellSize;
 float _ApicCellSize;
 
 groupshared float4 _SharedSum[256];
+
+int2 SweCellCoord(uint index)
+{
+    int flat = (int)index;
+    return int2(flat % _SweSize.x, flat / _SweSize.x);
+}
 
 void WriteGroupSum(float4 value, uint lane, uint group)
 {
@@ -46,8 +52,9 @@ void ClearEvents(uint3 id : SV_DispatchThreadID)
 {
     if (id.x < (uint)(_SweSize.x * _SweSize.y))
     {
-        _SweEvents[id.x] = 0.0;
-        _SublimationEvents[id.x] = 0.0;
+        int2 cell = SweCellCoord(id.x);
+        _SweEvents[cell] = 0.0;
+        _SublimationEvents[cell] = 0.0;
     }
     if (id.x < (uint)_ParticleCapacity)
         _ParticleEvents[id.x] = 0.0;
@@ -60,12 +67,13 @@ void SumSwe(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
     float4 transfers = 0.0;
     if (id.x < (uint)(_SweSize.x * _SweSize.y))
     {
-        float4 events = _SweEvents[id.x];
-        volumeAndSolver = float4(_SweState[id.x].h * _SweCellSize * _SweCellSize,
+        int2 cell = SweCellCoord(id.x);
+        float4 events = _SweEvents[cell];
+        volumeAndSolver = float4(_SweState.Load(int3(cell, 0)).x * _SweCellSize * _SweCellSize,
             events.x, events.y, events.z);
-        transfers = float4(events.w, _SublimationEvents[id.x], 0.0, 0.0);
-        _SweEvents[id.x] = 0.0;
-        _SublimationEvents[id.x] = 0.0;
+        transfers = float4(events.w, _SublimationEvents[cell], 0.0, 0.0);
+        _SweEvents[cell] = 0.0;
+        _SublimationEvents[cell] = 0.0;
     }
     WriteGroupSum(volumeAndSolver, lane, group.x);
     WriteGroupSum(transfers, lane, group.x + (uint)_SweGroupCount);

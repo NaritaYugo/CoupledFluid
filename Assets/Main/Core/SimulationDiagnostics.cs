@@ -13,7 +13,6 @@ namespace FluidSimulation
         public SimulationDiagnostics(SimulationState state) { this.state = state; }
         private ComputeShader m_DiagnosticsShader;
         private ComputeBuffer m_DiagnosticPartials;
-        private ComputeBuffer m_DiagnosticSweEvents, m_DiagnosticSublimationEvents;
         private ComputeBuffer m_DiagnosticParticleEvents;
         private StreamWriter m_DiagnosticsWriter;
         private AsyncGPUReadbackRequest m_DiagnosticRequest;
@@ -52,16 +51,12 @@ namespace FluidSimulation
                     Debug.LogError("REIMU diagnostics compute shader was not found in Resources.");
 
                 bool recordingAvailable = m_DiagnosticsShader != null;
-                int sweCells = state.sweGridRes.x * state.sweGridRes.y;
-                int apicCells = state.apicGridRes.x * state.apicGridRes.y * state.apicGridRes.z;
                 // Each particle slot and SWE cell accumulates its own events, avoiding a shared atomic counter.
                 // Unity still requires these resources to be bound when recording is disabled.
-                m_DiagnosticSweEvents = new ComputeBuffer(recordingAvailable ? sweCells : 1, sizeof(float) * 4);
-                m_DiagnosticSublimationEvents = new ComputeBuffer(recordingAvailable ? sweCells : 1, sizeof(float));
                 m_DiagnosticParticleEvents = new ComputeBuffer(recordingAvailable ? state.settings.Domain.ParticleCapacity : 1, sizeof(float) * 2);
-                state.sweCS.SetBuffer(state.sweKernels.UpdateSwe, "_SweDiagnosticEvents", m_DiagnosticSweEvents);
-                state.sweCS.SetBuffer(state.sweKernels.ApplyCondensation, "_SweDiagnosticEvents", m_DiagnosticSweEvents);
-                state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_SublimationDiagnosticEvents", m_DiagnosticSublimationEvents);
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
+                state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
+                state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SublimationDiagnosticEvents", state.textures.sublimationDiagnosticEvents);
                 state.apicCS.SetBuffer(state.apicKernels.Advect, "_ParticleDiagnosticEvents", m_DiagnosticParticleEvents);
                 state.apicCS.SetBuffer(state.apicKernels.Condense, "_ParticleDiagnosticEvents", m_DiagnosticParticleEvents);
                 state.sweCS.SetInt("_DiagnosticsEnabled", 0);
@@ -117,8 +112,8 @@ namespace FluidSimulation
             {
                 try
                 {
-                    m_DiagnosticsShader.SetBuffer(m_ClearEventsKernel, "_SweEvents", m_DiagnosticSweEvents);
-                    m_DiagnosticsShader.SetBuffer(m_ClearEventsKernel, "_SublimationEvents", m_DiagnosticSublimationEvents);
+                    m_DiagnosticsShader.SetTexture(m_ClearEventsKernel, "_SweEvents", state.textures.sweDiagnosticEvents);
+                    m_DiagnosticsShader.SetTexture(m_ClearEventsKernel, "_SublimationEvents", state.textures.sublimationDiagnosticEvents);
                     m_DiagnosticsShader.SetBuffer(m_ClearEventsKernel, "_ParticleEvents", m_DiagnosticParticleEvents);
                     m_DiagnosticsShader.Dispatch(m_ClearEventsKernel, Mathf.Max(m_SweGroups, m_ParticleGroups), 1, 1);
                     state.sweCS.SetInt("_DiagnosticsEnabled", 1);
@@ -188,9 +183,9 @@ namespace FluidSimulation
                 };
 
                 m_DiagnosticsShader.SetInt("_OutputOffset", 0);
-                m_DiagnosticsShader.SetBuffer(m_SweKernel, "_SweState", state.buffers.sweStateRead);
-                m_DiagnosticsShader.SetBuffer(m_SweKernel, "_SweEvents", m_DiagnosticSweEvents);
-                m_DiagnosticsShader.SetBuffer(m_SweKernel, "_SublimationEvents", m_DiagnosticSublimationEvents);
+                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweState", state.textures.sweStateRead);
+                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweEvents", state.textures.sweDiagnosticEvents);
+                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SublimationEvents", state.textures.sublimationDiagnosticEvents);
                 m_DiagnosticsShader.SetBuffer(m_SweKernel, "_Partials", m_DiagnosticPartials);
                 m_DiagnosticsShader.Dispatch(m_SweKernel, m_SweGroups, 1, 1);
 
@@ -358,10 +353,6 @@ namespace FluidSimulation
                 m_DiagnosticsWriter = null;
                 m_DiagnosticPartials?.Release();
                 m_DiagnosticPartials = null;
-                m_DiagnosticSweEvents?.Release();
-                m_DiagnosticSweEvents = null;
-                m_DiagnosticSublimationEvents?.Release();
-                m_DiagnosticSublimationEvents = null;
                 m_DiagnosticParticleEvents?.Release();
                 m_DiagnosticParticleEvents = null;
                 UnityEngine.Object.Destroy(m_DiagnosticsShader);

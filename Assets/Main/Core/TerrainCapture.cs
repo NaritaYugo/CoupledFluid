@@ -29,8 +29,11 @@ namespace FluidSimulation
 
             Vector2 nextWorldOffset = state.worldOffset + new Vector2(shiftCellsX * state.dxSwe, shiftCellsY * state.dxSwe);
 
+            if (!isSWEInitialized)
+                state.worldOffset = nextWorldOffset;
+
             // グリッドが1セル以上移動した場合のみ、情報をシフト（スクロール）させる
-            if (shiftCellsX != 0 || shiftCellsY != 0)
+            if (isSWEInitialized && (shiftCellsX != 0 || shiftCellsY != 0))
             {
                 state.worldOffset = nextWorldOffset;
                 CaptureTerrainHeight();
@@ -49,8 +52,8 @@ namespace FluidSimulation
                 }
 
                 state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "TerrainHeightMap", state.terrainHeightMap);
-                state.sweCS.SetBuffer(state.sweKernels.ShiftSweGrid, "_SweState_R", state.buffers.sweStateRead);
-                state.sweCS.SetBuffer(state.sweKernels.ShiftSweGrid, "_SweState_W", state.buffers.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweState_R", state.textures.sweStateRead);
+                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweState_W", state.textures.sweStateWrite);
                 state.sweCS.Dispatch(state.sweKernels.ShiftSweGrid, (state.sweGridRes.x + 7) / 8, (state.sweGridRes.y + 7) / 8, 1);
                 state.SwapSweBuffers();
             }
@@ -61,7 +64,7 @@ namespace FluidSimulation
                 state.sweCS.SetVector("_WorldOffset", state.worldOffset);
 
                 state.sweCS.SetTexture(state.sweKernels.InitSwe, "TerrainHeightMap", state.terrainHeightMap);
-                state.sweCS.SetBuffer(state.sweKernels.InitSwe, "_SweState_W", state.buffers.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.InitSwe, "_SweState_W", state.textures.sweStateWrite);
                 if (state.fftOcean != null && state.fftOcean.IsReady)
                 {
                     state.sweCS.SetTexture(state.sweKernels.InitSwe, "FFT_DispLOD0", state.fftOcean.GetDisplacement(0));

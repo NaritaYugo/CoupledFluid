@@ -33,10 +33,10 @@ RWTexture3D<uint> _PressureCellType;
 Texture3D<uint> _PressureCellTypeRead;
 RWTexture3D<float> _ApicDivergence, _ApicRawDivergence, _ApicPressureWrite;
 Texture3D<float> _ApicPressureRead;
-StructuredBuffer<SWECell> _SweState_R;
-RWStructuredBuffer<int> _DeltaHInt;
-RWStructuredBuffer<int> _DeltaHuInt;
-RWStructuredBuffer<int> _DeltaHvInt;
+Texture2D<float4> _SweState_R;
+RWTexture2D<int> _DeltaHInt;
+RWTexture2D<int> _DeltaHuInt;
+RWTexture2D<int> _DeltaHvInt;
 AppendStructuredBuffer<uint> _ActiveParticleList_W;
 StructuredBuffer<uint> _ActiveParticleList_R;
 ByteAddressBuffer _ActiveParticleCount; 
@@ -88,16 +88,16 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     [unroll] for (int j = -1; j <= 1; j++) {
         int nx = clamp(swe_x + i, 0, (int)_SweGridRes.x - 1);
         int ny = clamp(swe_y + j, 0, (int)_SweGridRes.y - 1);
-        SWECell n_swe = _SweState_R[ny * _SweGridRes.x + nx];
+        float4 n_swe = _SweState_R.Load(int3(nx, ny, 0));
         float w = 1;
         if (i == 0 && j == 0) {
             w = 4;
         } else if (abs(i) + abs(j) == 1) {
             w = 2;
         }
-        smoothed_h += n_swe.h * w;
-        smoothed_hu += n_swe.hu * w;
-        smoothed_hv += n_swe.hv * w;
+        smoothed_h += n_swe.x * w;
+        smoothed_hu += n_swe.y * w;
+        smoothed_hv += n_swe.z * w;
         weight_sum += w;
     }
     smoothed_h /= weight_sum;
@@ -237,13 +237,11 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
     p.age += _dtApic;
 
-    uint flat_center = cy_center * grid_w + cx_center;
-
     int flipped_y = (int)_SweGridRes.y - 1 - cy_center;
     float b_c = TerrainHeightMap.Load(int3(cx_center, flipped_y, 0)).r;
     float2 cell_world_pos = _WorldOffset + float2(cx_center, cy_center) * _dxSwe;
     float fft_y = GetFFTSurfaceY(cell_world_pos);
-    float current_surface_z = b_c + _SweState_R[flat_center].h + fft_y;
+    float current_surface_z = b_c + _SweState_R.Load(int3(cx_center, cy_center, 0)).x + fft_y;
 
     // Z軸で判定; 着水時の勢い（velocity.z）が強い場合は吸収させず、波として残す
     if (p.position.z <= current_surface_z && p.age > 0.1f && p.velocity.z < 2)
@@ -276,12 +274,12 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
                 int safe_x = clamp(cell_idx.x, 0, grid_w - 1);
                 int safe_y = clamp(cell_idx.y, 0, grid_w - 1);
-                uint flat_idx = safe_y * grid_w + safe_x;
+                int2 safe_cell = int2(safe_x, safe_y);
 
                 float delta_hu_mass = p.mass * p.velocity.x * weight * horizontal_momentum_transfer;
                 float delta_hv_mass = p.mass * p.velocity.y * weight * horizontal_momentum_transfer;
                 float impact_energy = vertical_momentum_to_wave * p.mass * abs(p.velocity.z) * weight;
-                float current_h = max(_SweState_R[flat_idx].h, 0.01f);
+                float current_h = max(_SweState_R.Load(int3(safe_cell, 0)).x, 0.01f);
 
                 float depth_factor = saturate(current_h / 1); 
 
@@ -292,9 +290,9 @@ void Condense (uint3 id : SV_DispatchThreadID) {
                 float delta_hu = (delta_hu_mass + delta_hu_wave) / swe_cell_area;
                 float delta_hv = (delta_hv_mass + delta_hv_wave) / swe_cell_area;
 
-                InterlockedAdd(_DeltaHInt[flat_idx],  (int)(delta_h * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHuInt[flat_idx], (int)(delta_hu * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHvInt[flat_idx], (int)(delta_hv * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHInt[safe_cell],  (int)(delta_h * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHuInt[safe_cell], (int)(delta_hu * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHvInt[safe_cell], (int)(delta_hv * ATOMIC_SCALE));
             }
         }
         if (_DiagnosticsEnabled != 0) {
