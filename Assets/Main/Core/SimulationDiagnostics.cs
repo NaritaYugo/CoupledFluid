@@ -51,8 +51,8 @@ namespace FluidSimulation
                     Debug.LogError("REIMU diagnostics compute shader was not found in Resources.");
 
                 bool recordingAvailable = m_DiagnosticsShader != null;
-                // Each particle slot and SWE cell accumulates its own events, avoiding a shared atomic counter.
-                // Unity still requires these resources to be bound when recording is disabled.
+                // 粒子スロットとSWEセルがそれぞれイベントを記録し、共有のアトミックカウンタを避ける。
+                // Unityでは記録を無効にした場合も、これらのリソースをバインドする必要がある。
                 m_DiagnosticParticleEvents = new ComputeBuffer(recordingAvailable ? state.settings.Domain.ParticleCapacity : 1, sizeof(float) * 2);
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
                 state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
@@ -75,7 +75,7 @@ namespace FluidSimulation
                 m_ClearEventsKernel = RequiredKernel.Find(m_DiagnosticsShader, "ClearEvents");
                 m_ProjectSumKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumProjectedGrid");
                 m_DiagnosticsShader.SetInts("_SweSize", state.sweGridRes.x, state.sweGridRes.y);
-                // APIC's compute grid uses x, horizontal z, vertical y in that order.
+                // APICの計算グリッドは x、水平z、鉛直y の順に並ぶ。
                 m_DiagnosticsShader.SetInts("_ApicSize", state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y);
                 m_DiagnosticsShader.SetInt("_ParticleCapacity", state.settings.Domain.ParticleCapacity);
                 m_DiagnosticsShader.SetInt("_SweGroupCount", m_SweGroups);

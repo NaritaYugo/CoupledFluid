@@ -6,11 +6,11 @@ namespace FluidSimulation
 {
     public enum LinearSolverMethod { Pcg = 0, Jacobi = 1 }
 
-    /// <summary>Reusable 3D GPU workspace. Solve updates x in place; A/x/b are borrowed.</summary>
+    /// <summary>再利用できる3DのGPU作業領域。Solveはxを直接更新し、A・x・bは呼び出し側から借りる。</summary>
     public sealed class GpuLinearSolver : IDisposable
     {
-        public RenderTexture Residual => r; // borrowed, true b-Ax after either method
-        public ComputeBuffer PcgScalars => scalars; // optional asynchronous diagnostics; see PCG.compute
+        public RenderTexture Residual => r; // 借用。どちらの解法でも真の残差 b-Ax を保持する。
+        public ComputeBuffer PcgScalars => scalars; // 必要に応じた非同期診断用。PCG.computeを参照。
         private readonly int count, groups;
         private readonly Vector3Int size;
         private readonly ComputeShader vectors, dot;
@@ -70,24 +70,24 @@ namespace FluidSimulation
             {
                 a.Multiply(x, q);
                 Dispatch(initialResidual);      // r = b - Ax
-                Dispatch(precondition);         // z = r / diag(A)
+                Dispatch(precondition);         // 前処理: z = r / diag(A)
                 Dispatch(copy);                 // p = z
-                Scalar(begin, Dot(r, z));       // rho = dot(r,z)
+                Scalar(begin, Dot(r, z));       // 初期内積: rho = dot(r,z)
                 for (int k = 0; k < iterations; k++)
                 {
                     a.Multiply(p, q);           // q = Ap
-                    Scalar(alpha, Dot(p, q));   // alpha = rho / dot(p,q)
-                    Dispatch(updateXR);         // x += alpha*p; r -= alpha*q
-                    Dispatch(precondition);     // z = r / diag(A)
-                    Scalar(beta, Dot(r, z));    // beta = rhoNew/rho; rho = rhoNew
-                    Dispatch(updateP);          // p = z + beta*p
+                    Scalar(alpha, Dot(p, q));   // ステップ幅: alpha = rho / dot(p,q)
+                    Dispatch(updateXR);         // 解と残差の更新: x += alpha*p; r -= alpha*q
+                    Dispatch(precondition);     // 前処理: z = r / diag(A)
+                    Scalar(beta, Dot(r, z));    // 方向の係数: beta = rhoNew/rho; rho = rhoNew
+                    Dispatch(updateP);          // 探索方向の更新: p = z + beta*p
                 }
             }
             else
             {
-                for (int k = 0; k < iterations; k++) { a.Multiply(x, q); Dispatch(jacobi); } // x += omega*(b-Ax)/diag(A)
+                for (int k = 0; k < iterations; k++) { a.Multiply(x, q); Dispatch(jacobi); } // Jacobi更新: x += omega*(b-Ax)/diag(A)
             }
-            a.Multiply(x, q); Dispatch(initialResidual); // true residual for comparable diagnostics
+            a.Multiply(x, q); Dispatch(initialResidual); // 解法間で比較できる真の残差を計算する。
         }
         private bool Matches(RenderTexture texture) => texture != null && texture.dimension == TextureDimension.Tex3D &&
             texture.width == size.x && texture.height == size.y && texture.volumeDepth == size.z;

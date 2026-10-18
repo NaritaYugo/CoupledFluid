@@ -7,7 +7,7 @@ Texture2D<float4> FFT_DispLOD2; SamplerState samplerFFT_DispLOD2;
 
 Texture2D<float> TerrainHeightMap; SamplerState samplerTerrainHeightMap;
 
-Texture2D<float4> _SweState_R;
+Texture2D<float4> _SweStateRead;
 
 // ==========================================================
 // 1. 深度計算 (DepthFunc)
@@ -136,10 +136,10 @@ void GetSWEAndTerrainBilinear(int swe_width, float fx, float fz, out float outSW
     float tx = frac(shiftedX);
     float tz = frac(shiftedZ);
 
-    float h00 = _SweState_R.Load(int3(x0, z0, 0)).x;
-    float h10 = _SweState_R.Load(int3(x1, z0, 0)).x;
-    float h01 = _SweState_R.Load(int3(x0, z1, 0)).x;
-    float h11 = _SweState_R.Load(int3(x1, z1, 0)).x;
+    float h00 = _SweStateRead.Load(int3(x0, z0, 0)).x;
+    float h10 = _SweStateRead.Load(int3(x1, z0, 0)).x;
+    float h01 = _SweStateRead.Load(int3(x0, z1, 0)).x;
+    float h11 = _SweStateRead.Load(int3(x1, z1, 0)).x;
 
     float b00 = TerrainHeightMap.Load(int3(x0, z0, 0)).r;
     float b10 = TerrainHeightMap.Load(int3(x1, z0, 0)).r;
@@ -208,7 +208,7 @@ void GetUnifiedOcean_float(
     }
 }
 
-// --- 統合海洋の泡(Foam)量を決定 ---
+// --- 統合海洋の泡の量を決定 ---
 void GetUnifiedFoam_float(
     float3 WorldPos, 
     float Size0, float Size1, float Size2,
@@ -267,10 +267,10 @@ void GetUnifiedFoam_float(
             float tx = frac(shiftedX);
             float tz = frac(shiftedZ);
 
-            float f00 = _SweState_R.Load(int3(x0, z0, 0)).w;
-            float f10 = _SweState_R.Load(int3(x1, z0, 0)).w;
-            float f01 = _SweState_R.Load(int3(x0, z1, 0)).w;
-            float f11 = _SweState_R.Load(int3(x1, z1, 0)).w;
+            float f00 = _SweStateRead.Load(int3(x0, z0, 0)).w;
+            float f10 = _SweStateRead.Load(int3(x1, z0, 0)).w;
+            float f01 = _SweStateRead.Load(int3(x0, z1, 0)).w;
+            float f11 = _SweStateRead.Load(int3(x1, z1, 0)).w;
 
             float f0 = lerp(f00, f10, tx);
             float f1 = lerp(f01, f11, tx);

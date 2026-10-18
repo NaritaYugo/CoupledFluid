@@ -36,7 +36,7 @@ public class OceanGridGenerator : MonoBehaviour
         foreach (var renderer in generatedRenderers)
         {
             renderer.sharedMaterial = surfaceMaterial != null ? surfaceMaterial : oceanMaterial;
-            // The SWE shader requires live buffers; never draw with released resources.
+            // SWEシェーダーには有効なバッファが必要なので、解放後は描画しない。
             renderer.enabled = surfaceMaterial != null;
         }
     }

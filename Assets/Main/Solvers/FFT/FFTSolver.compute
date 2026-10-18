@@ -98,7 +98,7 @@ void InitJonswap(uint3 id : SV_DispatchThreadID) {
 }
 
 // ==========================================
-// 時間発展 (Time Evolution)
+// 時間発展
 // ==========================================
 Texture2D<float4> H0_Tex_Read;
 RWTexture2D<float2> OutH_Spectrum;
@@ -147,7 +147,7 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
 }
 
 // ==========================================
-// IFFT
+// 逆高速フーリエ変換
 // ==========================================
 Texture2D<float4> ButterflyTex;
 uint Stage; 

@@ -139,8 +139,8 @@ void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint
             {
                 float div = _RawDivergence.Load(int4(cell, 0));
                 float rhs = _PressureRhs.Load(int4(cell, 0));
-                // Occupied interior cells only. Raw divergence is before projection;
-                // the pressure RHS is recorded separately because it has different units.
+                // 内部の流体セルだけを対象にする。発散量は圧力投影前の値。
+                // 圧力方程式の右辺は単位が異なるため、別に記録する。
                 value = float4(abs(div), abs(rhs), 1.0, abs(rhs) > 1e-8 ? 1.0 : 0.0);
             }
     }

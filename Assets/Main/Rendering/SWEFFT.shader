@@ -86,8 +86,8 @@ Shader "REIMU/SWEFFT"
 
             half4 ApplySkyReflection(half4 color, float3 worldPos, float3 normalWS, float foamCoverage)
             {
-                // The scene uses a panoramic 2D skybox, which may not provide a
-                // usable reflection-probe cubemap. Sample that panorama directly.
+                // このシーンの2Dパノラマスカイボックスからは、有効な反射プローブの
+                // キューブマップが得られないことがあるため、パノラマを直接参照する。
                 float3 viewDir = GetWorldSpaceNormalizeViewDir(worldPos);
                 if (dot(normalWS, viewDir) < 0.0)
                     normalWS = -normalWS;
@@ -109,8 +109,8 @@ Shader "REIMU/SWEFFT"
 
             half4 ShadeDistantSurface(float3 worldPos, float3 normalWS)
             {
-                // Distant water keeps the sky reflection but skips scene depth,
-                // opaque color, foam, caustics and the PBR lighting path.
+                // 遠景の水面は空の反射を残し、シーン深度・不透明色・泡・
+                // コースティクス・物理ベースのライティング処理を省く。
                 half4 water = half4(_WaterColor.rgb, 1.0);
                 return ApplySkyReflection(water, worldPos, normalWS, 0.0);
             }

@@ -52,8 +52,8 @@ namespace FluidSimulation
                 }
 
                 state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "TerrainHeightMap", state.terrainHeightMap);
-                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweState_R", state.textures.sweStateRead);
-                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweState_W", state.textures.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweStateRead", state.textures.sweStateRead);
+                state.sweCS.SetTexture(state.sweKernels.ShiftSweGrid, "_SweStateWrite", state.textures.sweStateWrite);
                 state.sweCS.Dispatch(state.sweKernels.ShiftSweGrid, (state.sweGridRes.x + 7) / 8, (state.sweGridRes.y + 7) / 8, 1);
                 state.SwapSweBuffers();
             }
@@ -64,7 +64,7 @@ namespace FluidSimulation
                 state.sweCS.SetVector("_WorldOffset", state.worldOffset);
 
                 state.sweCS.SetTexture(state.sweKernels.InitSwe, "TerrainHeightMap", state.terrainHeightMap);
-                state.sweCS.SetTexture(state.sweKernels.InitSwe, "_SweState_W", state.textures.sweStateWrite);
+                state.sweCS.SetTexture(state.sweKernels.InitSwe, "_SweStateWrite", state.textures.sweStateWrite);
                 if (state.fftOcean != null && state.fftOcean.IsReady)
                 {
                     state.sweCS.SetTexture(state.sweKernels.InitSwe, "FFT_DispLOD0", state.fftOcean.GetDisplacement(0));
@@ -100,7 +100,7 @@ namespace FluidSimulation
 
                     if (Physics.Raycast(rayStart, Vector3.down, out RaycastHit hit, 2000f, state.terrainLayer))
                     {
-                        // シミュレーションの底を突き抜けないようにMaxを取る
+                        // シミュレーションの底を突き抜けないように最大値を取る
                         heights[y * state.sweGridRes.x + x] = Mathf.Max(hit.point.y, lowestSimulationBedY);
                     }
                     else

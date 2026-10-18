@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace FluidSimulation
 {
-    // APIC storage dimensions are (x, vertical z, horizontal y) in shader space.
+    // APICの保存領域はシェーダー座標系で (x, 鉛直z, 水平y) の順に配置する。
     internal sealed class SimulationTextures : IDisposable
     {
         public readonly RenderTexture cellMass;
@@ -16,10 +16,11 @@ namespace FluidSimulation
         public RenderTexture sweStateRead, sweStateWrite;
         public readonly RenderTexture deltaH, deltaHu, deltaHv;
         public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
+        public readonly RenderTexture sweColumnHeight;
 
-        public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
+        public SimulationTextures(Vector3Int domain, Vector2Int sweSize, Vector2Int voxelColumnSize)
         {
-            // OceanSimulation already converts the Unity-space domain to shader axes.
+            // OceanSimulationから渡される領域はUnity座標系なので、ここでシェーダーの軸順に変換する。
             var cells = new Vector3Int(domain.x, domain.z, domain.y);
             try
             {
@@ -44,6 +45,7 @@ namespace FluidSimulation
                 deltaHv = Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
                 sweDiagnosticEvents = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE diagnostic events");
                 sublimationDiagnosticEvents = Create(sweSize, GraphicsFormat.R32_SFloat, "SWE sublimation events");
+                sweColumnHeight = Create(voxelColumnSize, GraphicsFormat.R32_SFloat, "SWE voxel column height");
             }
             catch
             {
@@ -117,6 +119,7 @@ namespace FluidSimulation
             Release(sweStateRead); Release(sweStateWrite);
             Release(deltaH); Release(deltaHu); Release(deltaHv);
             Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
+            Release(sweColumnHeight);
         }
 
         private static void Release(RenderTexture texture)

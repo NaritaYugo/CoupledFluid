@@ -8,7 +8,7 @@
 #pragma kernel UpdateDirection
 #pragma kernel JacobiStep
 
-// Pure vector algebra: no terrain, particles, APIC or grid dependency.
+// ベクトル演算のみを扱い、地形・粒子・APIC・格子には依存しない。
 uint _Count;
 int3 _Size;
 float _RelativeTolerance, _AbsoluteTolerance, _Relaxation;
@@ -28,7 +28,7 @@ static const uint BETA = 2;
 static const uint THRESHOLD_SQUARED = 3;
 static const uint STATUS = 4;
 
-// STATUS: 0 = running, 1 = converged, 2 = breakdown or nonfinite.
+// STATUS: 0 = 計算中、1 = 収束、2 = 計算の破綻または有限でない値。
 [numthreads(256, 1, 1)]
 void InitialResidual(uint i : SV_DispatchThreadID) {
     if (i < _Count) {
@@ -81,7 +81,7 @@ void ComputeAlpha(uint i : SV_DispatchThreadID) {
     if (_Scalars[STATUS] != 0) return;
 
     float pAp = _Dot[0].x;
-    float alpha = _Scalars[RHO] / pAp; // alpha = rho / dot(p, Ap).
+    float alpha = _Scalars[RHO] / pAp; // ステップ幅 alpha = rho / dot(p, Ap)。
     if (!(pAp > 0) || !isfinite(alpha)) {
         _Scalars[STATUS] = 2;
         return;
@@ -114,7 +114,7 @@ void ComputeBeta(uint i : SV_DispatchThreadID) {
         return;
     }
 
-    float beta = rhoNew / _Scalars[RHO]; // beta = rho_new / rho.
+    float beta = rhoNew / _Scalars[RHO]; // 方向の係数 beta = rho_new / rho。
     if (!(rhoNew > 0) || !isfinite(beta)) {
         _Scalars[STATUS] = 2;
         return;
@@ -133,7 +133,7 @@ void UpdateDirection(uint i : SV_DispatchThreadID) {
 
 [numthreads(256, 1, 1)]
 void JacobiStep(uint i : SV_DispatchThreadID) {
-    // Ax was computed from the complete previous iterate in a separate dispatch.
+    // Axは別のディスパッチで、一つ前の反復結果全体から計算済み。
     if (i < _Count) {
         int3 cell = Coordinate(i);
         _X[cell] = _X[cell] + _Relaxation * (_B.Load(int4(cell, 0))

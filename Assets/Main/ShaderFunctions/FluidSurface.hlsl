@@ -1,7 +1,7 @@
 #ifndef FLUID_SURFACE_INCLUDED
 #define FLUID_SURFACE_INCLUDED
 
-// Shared fluid surface calculation. Positions and normals are world space.
+// 流体の水面に共通する計算。位置と法線はワールド座標系で扱う。
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
@@ -44,7 +44,7 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
     float2 worldUV = worldPos.xz;
     float t = _Time.y;
 
-    // Two moving foam samples, matching the two branches of the former Sub Graph.
+    // 以前のサブグラフの2系統に合わせ、移動する泡の模様を2回サンプリングする。
     float2 foamUV0 = worldUV * (_FoamTexSize * 0.5) + t * 0.1;
     float2 foamUV1 = worldUV * (_FoamTexSize * 0.707) - t * 0.1;
     float foamTexture = max(
@@ -70,7 +70,7 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         * _CausticsIntensity * causticsMask;
 
     float3 background = SampleSceneColor(screenUV + worldNormal.xz * 0.05);
-    // The old graph used Scene Depth in eye space for this exponential extinction.
+    // 以前のグラフと同様、視点空間のシーン深度を使って指数関数的に減衰させる。
     float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
     float transmittance = (1.0 - foamMask) * exp(-_Density * (sceneEyeDepth - surfaceEyeDepth));
 
@@ -86,11 +86,11 @@ half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 worldPos, float3 worldNor
 {
     float3 viewDir = GetWorldSpaceNormalizeViewDir(worldPos);
     float3 normalWS = normalize(worldNormal);
-    // Procedural and two-sided triangles may face either way. Light the visible side.
+    // 手続き的に生成した両面の三角形は向きが一定とは限らないため、見えている面を照らす。
     if (dot(normalWS, viewDir) < 0.0)
         normalWS = -normalWS;
 
-    // Both original graphs used URP Lit with Metallic 0.1 and the smoothness above.
+    // 元の2種類のグラフと同様、金属度0.1と上で求めた滑らかさでURP Litを使う。
     SurfaceData surface = (SurfaceData)0;
     surface.albedo = fluid.color;
     surface.specular = half3(0.5, 0.5, 0.5);
@@ -123,7 +123,7 @@ half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 worldPos, float3 worldNor
             * (1.0 - saturate(fluid.foamCoverage));
     }
 
-    // Foam is white light rather than a surface tinted by the water color.
+    // 泡は水の色を付けた表面ではなく、白い光として表現する。
     color.rgb = lerp(color.rgb, half3(1, 1, 1), saturate(fluid.foamCoverage));
     return color;
 }

@@ -9,7 +9,7 @@ RWStructuredBuffer<float2> _PartialOutput;
 
 groupshared float2 sums[256];
 
-// Returns dot(a, b) and dot(a, a); no global float atomic or CPU readback.
+// dot(a, b) と dot(a, a) を返す。大域的な浮動小数点アトミック加算やCPUへの読み戻しは行わない。
 void Reduce(uint lane, uint group) {
     GroupMemoryBarrierWithGroupSync();
     for (uint stride = 128; stride > 0; stride >>= 1) {

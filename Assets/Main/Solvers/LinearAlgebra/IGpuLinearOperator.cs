@@ -1,8 +1,8 @@
 using UnityEngine;
 namespace FluidSimulation
 {
-    /// <summary>GPU-only square operator. PCG requires SPD and a positive diagonal.
-    /// Multiply must use separate input/output 3D textures. No CPU readback.</summary>
+    /// <summary>GPU上で動く正方行列の演算子。PCGでは対称正定値で、対角成分が正であることを前提とする。
+    /// Multiplyは入出力に別々の3Dテクスチャを使い、CPUへの読み戻しは行わない。</summary>
     public interface IGpuLinearOperator
     {
         int Count { get; }

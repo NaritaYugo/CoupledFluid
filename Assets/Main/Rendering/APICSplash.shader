@@ -36,7 +36,7 @@ Shader "APICSplash"
             };
 
             StructuredBuffer<APICParticle> _ApicParticle;
-            StructuredBuffer<uint> _ActiveParticleList_R;
+            StructuredBuffer<uint> _ActiveParticleListRead;
             StructuredBuffer<float> _VoxelFinalDensity;
             
             float2 _WorldOffset;
@@ -59,7 +59,7 @@ Shader "APICSplash"
             Varyings vert (uint vertexID : SV_VertexID) {
                 Varyings OUT;
                 
-                uint particleIndex = _ActiveParticleList_R[vertexID / 6];
+                uint particleIndex = _ActiveParticleListRead[vertexID / 6];
                 uint cornerIndex = vertexID % 6;
 
                 APICParticle p = _ApicParticle[particleIndex];

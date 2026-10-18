@@ -20,7 +20,7 @@ public class PlayerController : MonoBehaviour
     private float verticalVelocity = 0f;
     private float cameraPitch = 0f;
 
-    // --- Input System 用のAction定義 ---
+    // --- 入力システムで使用する操作の定義 ---
     private InputAction moveAction;
     private InputAction lookAction;
     private InputAction jumpAction;

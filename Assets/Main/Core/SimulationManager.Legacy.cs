@@ -1,7 +1,7 @@
 using UnityEngine;
 using FluidSimulation;
 
-// Serialized migration only. Do not use these fields in simulation code.
+// 旧シーンのシリアライズデータを移行するためだけのフィールド。計算には使用しない。
 public partial class SimulationManager
 {
     [SerializeField, HideInInspector] private int settingsVersion;

@@ -8,8 +8,8 @@
 
 #include "../Shared/CSCommon.hlsl"
 
-Texture2D<float4> _SweState_R;
-RWTexture2D<float4> _SweState_W;
+Texture2D<float4> _SweStateRead;
+RWTexture2D<float4> _SweStateWrite;
 RWTexture2D<int> _DeltaHInt;
 RWTexture2D<int> _DeltaHuInt;
 RWTexture2D<int> _DeltaHvInt;
@@ -27,7 +27,7 @@ int _MouseActive;
 // ヘルパー関数
 // ==========================================
 SWECell LoadSwe(int2 cell) {
-    float4 value = _SweState_R.Load(int3(cell, 0));
+    float4 value = _SweStateRead.Load(int3(cell, 0));
     SWECell state;
     state.h = value.x;
     state.hu = value.y;
@@ -37,7 +37,7 @@ SWECell LoadSwe(int2 cell) {
 }
 
 void StoreSwe(uint2 cell, SWECell state) {
-    _SweState_W[cell] = float4(state.h, state.hu, state.hv, state.foam);
+    _SweStateWrite[cell] = float4(state.h, state.hu, state.hv, state.foam);
 }
 
 // MinModリミッター
@@ -56,11 +56,9 @@ float GetBedElevation(int2 id) {
 
 float3 GetSWEState(int cx, int cy) {
     if (cx < 0 || cx >= _SweGridRes.x || cy < 0 || cy >= _SweGridRes.y) {
-        // 境界のセルの状態をそのままコピーして波を逃がす
-        int clamp_x = clamp(cx, 0, _SweGridRes.x - 1);
-        int clamp_y = clamp(cy, 0, _SweGridRes.y - 1);
-        SWECell edge_cell = LoadSwe(int2(clamp_x, clamp_y));
-        return float3(edge_cell.h, edge_cell.hu, edge_cell.hv);
+        int2 clampId = clamp(int2(cx, cy), 0, _SweGridRes - 1);
+        SWECell edgeCell = LoadSwe(clampId);
+        return float3(edgeCell.h, edgeCell.hu, edgeCell.hv);
     }
     SWECell cell = LoadSwe(int2(cx, cy));
     return float3(cell.h, cell.hu, cell.hv);
@@ -82,12 +80,12 @@ inline float3 HLL_Flux(float3 UL, float3 UR) {
     float2 vL = GetVelocity(UL.x, UL.y, UL.z);
     float2 vR = GetVelocity(UR.x, UR.y, UR.z);
     
-    // 波の伝播速度 (Gravity Wave Speed) c = sqrt(g * h)
+    // 重力波の伝播速度 c = sqrt(g * h)
     float cL = sqrt(GRAVITY * max(0, UL.x));
     float cR = sqrt(GRAVITY * max(0, UR.x));
     float sL, sR;
 
-    // Wet/Dry(水/陸) 状態に応じた波の速度の予測
+    // 水域・乾燥域の状態に応じて波の速度を予測する
     if (UL.x <= H_MIN && UR.x <= H_MIN) {
         sL = 0;
         sR = 0;
@@ -251,7 +249,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     current.hv += -dtdx * (fluxX_right.z - fluxX_left.z) - dtdx * (fluxY_up.z - fluxY_down.z) + dtdx * source_Y;
     float solverDeltaH = current.h - U_C.x;
 
-    // Wet / Dry 境界処理 (摩擦と減衰)
+    // 水域・乾燥域の境界処理（摩擦と減衰）
     float new_h  = current.h;
     float new_hu = current.hu;
     float new_hv = current.hv;

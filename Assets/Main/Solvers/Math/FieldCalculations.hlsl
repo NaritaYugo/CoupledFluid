@@ -3,10 +3,9 @@
 
 #include "../Shared/Constants.hlsl"
 
-// APIC grid coordinates are measured from GetAPICOrigin() in units of _dxApic.
-// A cell center is at (i + 0.5, j + 0.5, k + 0.5). Face positions differ
-// only by their offsets; the storage dimensions include the extra face.
-// These types are independent of SWE. Convert world positions before calling.
+// APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする。
+// セル中心は(i + 0.5, j + 0.5, k + 0.5)。各面の位置はオフセットだけが異なり、
+// 保存領域には端の面も含める。これらの型はSWEに依存しないため、呼び出す前にワールド座標を変換する。
 
 float QuadraticWeight(float distanceFromSample)
 {
@@ -24,8 +23,8 @@ float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize)
     return (worldPosition - gridOrigin) / cellSize;
 }
 
-// An integer texture stores the sum of mass * interpolation weight. Use this
-// for cell occupancy; each face has its own separate normalization weight.
+// 整数テクスチャには質量と補間重みの積の総和を保存し、セルの占有判定に使う。
+// 各セル面の正規化重みは、それぞれ別に保持する。
 struct ScalarScatter3D
 {
     RWTexture3D<int> tex;
@@ -50,8 +49,8 @@ struct ScalarScatter3D
     }
 };
 
-// APIC P2G: sum m*w and m*w*(v + C*(x_face-x_particle)). C and the
-// displacement use grid units, matching the existing particle representation.
+// APICのP2Gではm*wとm*w*(v + C*(x_face-x_particle))をそれぞれ加算する。
+// Cと位置差は粒子の既存の表現に合わせ、格子単位で扱う。
 struct FaceScatter3D
 {
     RWTexture3D<int> momentum;
@@ -161,7 +160,7 @@ struct ScalarField3D
         }
         if (totalWeight > 0.0f) {
             value /= totalWeight;
-            // Quadratic B-spline's interior second moment is 1/4 cell^2.
+            // 2次Bスプラインの内部における2次モーメントは、セル幅の2乗の1/4。
             affineRow *= 4.0f / totalWeight;
         }
     }

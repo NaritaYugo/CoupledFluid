@@ -43,16 +43,15 @@ float3 GetFFTState(float2 worldPos, float bed_elevation) {
 void ShiftSweGrid(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
 
-    int src_x = id.x + shift_amount.x;
-    int src_y = id.y + shift_amount.y;
+    int2 srcId = id.xy + shift_amount;
     SWECell nextState;
 
-    if (src_x >= 0 && src_x < _SweGridRes.x && src_y >= 0 && src_y < _SweGridRes.y) {
-        nextState = LoadSwe(int2(src_x, src_y));
+    if (all(srcId >= 0) && all(srcId < _SweGridRes)) {
+        nextState = LoadSwe(srcId);
     } else {
-        float new_B = GetBedElevation(id.xy);
-        float2 cellWorldPos = _WorldOffset + float2(id.x, id.y) * _dxSwe;
-        float3 fft = GetFFTState(cellWorldPos, new_B);
+        float newB = GetBedElevation(id.xy);
+        float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
+        float3 fft = GetFFTState(cellWorldPos, newB);
         
         // 陸地に入った場合は H_MIN ではなく 0 にする
         nextState.h = max(fft.x, 0); 

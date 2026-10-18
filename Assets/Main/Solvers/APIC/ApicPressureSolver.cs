@@ -2,8 +2,8 @@ using System;
 using UnityEngine;
 namespace FluidSimulation
 {
-    // Fluid adapter: constructs the dimensionless Poisson stencil A ~= -dx^2 Laplacian.
-    // b = -dx^2 div(u*) / dt (existing SWE theta factor retained), x = pressure.
+    // 流体側の橋渡しとして、無次元化したポアソン方程式のステンシル A ≒ -dx^2 ∇² を組み立てる。
+    // b = -dx^2 div(u*) / dt （既存のSWEのtheta係数は維持）、xは圧力。
     internal sealed class ApicPressureSolver : IDisposable
     {
         private readonly SimulationState state;

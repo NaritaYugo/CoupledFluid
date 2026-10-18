@@ -32,7 +32,7 @@ public class FFTManager : MonoBehaviour, IOceanWaveField
         OnDisable(); OnEnable();
     }
 
-    // Hidden fields retain data from scenes created before settings were grouped.
+    // 非表示のフィールドは、設定を分類する前に作成したシーンのデータを引き継ぐために残す。
     [SerializeField, HideInInspector] private int settingsVersion;
     [SerializeField, HideInInspector] private int resolution = 256;
     [SerializeField, HideInInspector] private int lodCount = 3;

@@ -4,8 +4,8 @@
 int3 _Size;
 uint _Count;
 
-// Symmetric seven-point stencil: diagonal, +x, +y, +z.
-// Negative edges belong to neighbouring rows.
+// 対称な7点ステンシル。対角成分と正のx・y・z方向の結合を保持する。
+// 負の方向の結合は隣接セル側の行に保持する。
 Texture3D<float4> _Coefficients;
 Texture3D<float> _Input;
 RWTexture3D<float> _Output;

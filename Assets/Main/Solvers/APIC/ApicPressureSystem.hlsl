@@ -1,8 +1,8 @@
-// Fluid-specific assembly only. PCG/Jacobi know nothing about these cell types.
+// 流体固有の行列構築だけを扱う。PCGとJacobiはセルの種類を知らない。
 
 #include "../Shared/Constants.hlsl"
 
-RWTexture3D<float4> _PressureCoefficients; // diagonal, +x, +y, +z.
+RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方向の結合。
 float _PressureDiagonalShift;
 
 [numthreads(8, 8, 8)]
@@ -23,7 +23,7 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
 
     if (_PressureCellTypeRead.Load(int4(id, 0)) != FLUID) {
-        _PressureCoefficients[id] = float4(1, 0, 0, 0); // Inactive unknown: x = 0.
+        _PressureCoefficients[id] = float4(1, 0, 0, 0); // 無効な未知数は x = 0 に固定する。
         _ApicDivergence[id] = 0;
         return;
     }
@@ -36,13 +36,13 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
     for (int face = 0; face < 6; face++) {
         int3 neighbour = (int3)id + offsets[face];
 
-        // Outside and solid: homogeneous Neumann (no pressure difference across face).
+        // 領域外と固体には同次Neumann条件を適用し、面を挟んだ圧力差をなくす。
         if (any(neighbour < 0) || any(neighbour >= (int3)_ApicGridRes)) continue;
 
         uint kind = _PressureCellTypeRead.Load(int4(neighbour, 0));
         if (kind == SOLID) continue;
 
-        diagonal += 1; // Air: Dirichlet x = 0; fluid: symmetric -1 edge.
+        diagonal += 1; // 空気はDirichlet条件 x = 0、流体は対称な -1 の結合。
         if (kind == FLUID) {
             if (face == 0) positive.x = -1;
             if (face == 2) positive.y = -1;

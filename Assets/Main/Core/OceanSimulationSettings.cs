@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace FluidSimulation
 {
-    // Authoring data only. Each running simulation receives its own deep copy.
+    // 編集用の設定データ。実行するシミュレーションごとにディープコピーして渡す。
     [Serializable]
     public sealed class OceanSimulationSettings
     {
@@ -38,7 +38,7 @@ namespace FluidSimulation
                 !float.IsFinite(Pressure.AbsoluteTolerance) || Pressure.AbsoluteTolerance < 0 ||
                 !float.IsFinite(Pressure.JacobiRelaxation) || Pressure.JacobiRelaxation <= 0 || Pressure.JacobiRelaxation > 1)
                 throw new ArgumentException("Invalid pressure solver settings.");
-            // ComputeBuffer counts and byte sizes use signed integers in this backend.
+            // このバックエンドではComputeBufferの要素数とバイト数に符号付き整数を使う。
             checked
             {
                 long x = Domain.Length.x * (long)Domain.ApicCellsPerMeter;

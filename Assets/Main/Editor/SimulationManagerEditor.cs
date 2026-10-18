@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-// Authoring UI only; the simulation and materials remain independent runtime objects.
+// 設定用のUIのみを扱う。実行時のシミュレーションとマテリアルは独立したインスタンスにする。
 [CustomEditor(typeof(SimulationManager))]
 public sealed class SimulationManagerEditor : Editor
 {

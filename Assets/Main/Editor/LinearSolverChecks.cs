@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
-// GPU readback is confined to checks; the runtime solver remains GPU-only.
+// GPUからの読み戻しはチェック内だけで行い、実行時のソルバはGPU上で完結させる。
 public static class LinearSolverChecks
 {
     public static void Run()

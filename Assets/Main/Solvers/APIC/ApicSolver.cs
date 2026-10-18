@@ -46,11 +46,11 @@ namespace FluidSimulation
 
         public void Advect(int tgParticles)
         {
-            // Step 2: 生存粒子のリスト構築と間接ディスパッチ(DispatchIndirect)の準備
+            // 手順2: 生存粒子のリスト構築と間接ディスパッチの準備
             // 無駄な計算を省くため、生きているAPIC粒子だけを抽出する
             state.buffers.activeParticleList.SetCounterValue(0);
             state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ApicParticle", state.buffers.apicParticle);
-            state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ActiveParticleList_W", state.buffers.activeParticleList);
+            state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ActiveParticleListWrite", state.buffers.activeParticleList);
             state.apicCS.SetInt("max_particles", state.settings.Domain.ParticleCapacity);
             state.apicCS.Dispatch(state.apicKernels.BuildActiveList, tgParticles, 1, 1);
 
@@ -59,9 +59,9 @@ namespace FluidSimulation
             state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDispatchArgs", state.buffers.particleDispatchArgs);
             state.apicCS.Dispatch(state.apicKernels.SetupDispatchArgs, 1, 1, 1);
 
-            // Step 3: APIC粒子の移流 (Advect)
+            // 手順3: APIC粒子の移流
             // 粒子を速度に従って移動させ、地形等との衝突判定を行う
-            state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleList_R", state.buffers.activeParticleList);
+            state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleCount", state.buffers.activeParticleCount);
             state.apicCS.SetBuffer(state.apicKernels.Advect, "_ApicParticle", state.buffers.apicParticle);
             state.apicCS.SetTexture(state.apicKernels.Advect, "TerrainHeightMap", state.terrainHeightMap);
@@ -72,14 +72,14 @@ namespace FluidSimulation
         public void BuildVelocityAndDivergence(Vector3Int tgApic)
         {
             BindAccumulationTextures(state.apicKernels.P2G);
-            // Step 8: APIC P2G (Particle to Grid)
+            // 手順8: APICのP2G（粒子から格子へ）
             // 粒子の持つ質量と運動量を、圧力計算用の3Dグリッドに転写する
-            state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleList_R", state.buffers.activeParticleList);
+            state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleCount", state.buffers.activeParticleCount);
             state.apicCS.SetBuffer(state.apicKernels.P2G, "_ApicParticleRead", state.buffers.apicParticle);
             state.apicCS.DispatchIndirect(state.apicKernels.P2G, state.buffers.particleDispatchArgs);
 
-            // Step 9: APIC 速度の正規化と発散(Divergence)計算
+            // 手順9: APIC速度の正規化と発散の計算
             // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
             BindAccumulationReads(state.apicKernels.NormalizeVel, false);
             BindVelocityTextures(state.apicKernels.NormalizeVel);
@@ -93,7 +93,7 @@ namespace FluidSimulation
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicCellMassRead", state.textures.cellMass);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweState_R", state.textures.sweStateRead);
+            state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweStateRead", state.textures.sweStateRead);
             state.apicCS.Dispatch(state.apicKernels.Divergence, tgApic.x, tgApic.y, tgApic.z);
 
         }
@@ -101,9 +101,9 @@ namespace FluidSimulation
         public void TransferToParticles()
         {
             BindVelocityReads(state.apicKernels.G2P);
-            // Step 12: APIC G2P (Grid to Particle)
+            // 手順12: APICのG2P（格子から粒子へ）
             // 計算された圧力から速度場を修正し、粒子の速度とアフィン行列を更新する
-            state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleList_R", state.buffers.activeParticleList);
+            state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleCount", state.buffers.activeParticleCount);
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ApicParticle", state.buffers.apicParticle);
             state.apicCS.SetTexture(state.apicKernels.G2P, "TerrainHeightMap", state.terrainHeightMap);

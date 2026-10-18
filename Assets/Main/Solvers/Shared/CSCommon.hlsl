@@ -26,7 +26,7 @@ struct APICParticle {
 // ==========================================
 // 共通の定数
 // ==========================================
-static const float GRAVITY = 9.81f;
+static const float GRAVITY = 20.0f;
 static const float H_MIN = 0.001f;
 static const float ATOMIC_SCALE = 10000.0f;
 

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 namespace FluidSimulation
 {
-    /// <summary>Owns one simulation session. Caller supplies time, tracking position and interaction.</summary>
+    /// <summary>一つのシミュレーションを管理する。時刻、追従位置、操作入力は呼び出し側から渡す。</summary>
     public sealed class OceanSimulation : IDisposable
     {
         private readonly SimulationState state;
@@ -90,8 +90,8 @@ namespace FluidSimulation
             Vector3Int tgApic = (new Vector3Int(state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y) + new Vector3Int(7, 7, 7)) / 8;
             int tgParticles = (state.settings.Domain.ParticleCapacity + 63) / 64;
 
-            // Coupling order is intentional. New particles enter the active list next frame,
-            // matching the original compute contract; changing that is a separate algorithm change.
+            // 連成の実行順には意味がある。新しい粒子は次のフレームで活動リストに入る。
+            // 元のCompute Shaderの前提を保つため、このタイミングの変更は別のアルゴリズム変更として扱う。
             apic.BindWaves();
             swe.ClearTransfers(tgSwe);
             apic.ClearGrid(tgApic);
@@ -110,7 +110,10 @@ namespace FluidSimulation
 
         private void InitializeBuffers()
         {
-            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes);
+            int cellsPerApicCell = state.settings.Surface.CellsPerApicCell;
+            var voxelColumnSize = new Vector2Int(state.apicGridRes.x * cellsPerApicCell,
+                state.apicGridRes.y * cellsPerApicCell);
+            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes, voxelColumnSize);
             state.buffers.apicParticle = new ComputeBuffer(state.settings.Domain.ParticleCapacity, Marshal.SizeOf(typeof(APICParticle)), ComputeBufferType.Default);
 
             state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
@@ -148,7 +151,7 @@ namespace FluidSimulation
         {
             if (disposed) return;
             disposed = true;
-            // Complete pending readbacks before releasing the buffers they reference.
+            // 参照先のバッファを解放する前に、保留中の読み戻しを完了する。
             try { diagnostics?.Dispose(); }
             finally
             {

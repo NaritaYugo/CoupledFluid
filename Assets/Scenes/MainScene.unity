@@ -205,13 +205,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.33869156, y: -0.13077992, z: 0.047599986, w: 0.9305476}
-  m_LocalPosition: {x: 45, y: 65, z: -30}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
+  m_LocalPosition: {x: -65.7, y: 21.5, z: 67.4}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 40, y: -16, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!114 &330585547
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -508,6 +508,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f124e30115942cc4f96ce42a5e68aa3c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FFTOcean
+  settings:
+    resolution: 256
+    lodCount: 3
+    domainSizes:
+    - 20
+    - 80
+    - 320
+    windSpeed: 12
+    windDirection: 0
+    fetch: 100000
+    peakEnhancement: 2.9
+    spreadStrength: 2
+    lodAmplitudes:
+    - 0.5
+    - 1
+    - 1
+  fftShader: {fileID: 7200000, guid: 663aa024d266f394292e5bf8c089b0c1, type: 3}
+  settingsVersion: 1
   resolution: 256
   lodCount: 3
   domainSizes:
@@ -523,10 +541,6 @@ MonoBehaviour:
   - 0.5
   - 1
   - 1
-  fftShader: {fileID: 7200000, guid: 663aa024d266f394292e5bf8c089b0c1, type: 3}
-  fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
-  displacementMaps: []
-  mergedDisplacementMap: {fileID: 0}
 --- !u!114 &607178132
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -584,14 +598,60 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4aa1e12a97190cd4db84a70ef076db96, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::REIMUManager
+  profile: {fileID: 0}
+  settings:
+    Domain:
+      Length: {x: 64, y: 64, z: 64}
+      SweCellsPerMeter: 2
+      ApicCellsPerMeter: 1
+      ParticleCapacity: 1000000
+    Pressure:
+      Method: 0
+      RelativeTolerance: 0.00001
+      AbsoluteTolerance: 0.0000001
+      JacobiRelaxation: 1
+      DiagonalShift: 0.0001
+      Iterations: 8
+    Coupling:
+      FroudeThreshold: 1
+      GradientThreshold: 1.5
+      LaplacianThreshold: -2.5
+      SublimationRate: 30
+      VerticalVelocityMultiplier: 1
+      SplashVelocityMultiplier: 1
+      HorizontalMomentumTransfer: 0.3
+      VerticalMomentumTransfer: 0.1
+    Interaction:
+      Radius: 3
+      Force: 3
+    Surface:
+      SplashSpeedThreshold: 10
+      ParticleRadius: 1.5
+      IsoLevel: 0.2
+      CellsPerApicCell: 2
+    Diagnostics:
+      Record: 0
+      Interval: 1
+      Warmup: 3
+  sweCS: {fileID: 7200000, guid: 2e97c6e85b96ab04d951d2fb27ad2c1c, type: 3}
+  apicCS: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
+  voxelizerCS: {fileID: 7200000, guid: 0f70e237d75d2884a80078eba58a1d37, type: 3}
+  fftOcean: {fileID: 607178131}
+  trackTarget: {fileID: 1183562802}
+  terrainLayer:
+    serializedVersion: 2
+    m_Bits: 8
+  interactionCamera: {fileID: 0}
+  oceanGrid: {fileID: 607178132}
+  fluidMeshMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
+  splashMaterial: {fileID: 2100000, guid: e0d7229e29324794d9d8ea0913878b36, type: 2}
+  fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
+  settingsVersion: 1
   m_DomainLength: {x: 64, y: 64, z: 64}
   m_SweCellsPerMeter: 2
   m_ApicCellsPerMeter: 1
   m_MaxParticles: 1000000
   m_PcgIterations: 8
-  m_RecordDiagnostics: 1
-  m_DiagnosticsInterval: 1
-  m_DiagnosticsWarmup: 3
   m_ToApicFroudeTH: 1
   m_ToApicGradTH: 1.5
   m_ToApicLaplacianTH: -2.5
@@ -602,23 +662,13 @@ MonoBehaviour:
   m_ToSweVerticalMomTransfer: 0.1
   mouseRadius: 3
   mouseForce: 3
-  sweCS: {fileID: 7200000, guid: 2e97c6e85b96ab04d951d2fb27ad2c1c, type: 3}
-  apicCS: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
-  fftOcean: {fileID: 607178131}
-  trackTarget: {fileID: 1183562802}
-  oceanGrid: {fileID: 607178132}
-  worldOffset: {x: 0, y: 0}
-  terrainLayer:
-    serializedVersion: 2
-    m_Bits: 8
-  voxelizerCS: {fileID: 7200000, guid: 0f70e237d75d2884a80078eba58a1d37, type: 3}
-  fluidMeshMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
-  splashMaterial: {fileID: 2100000, guid: e0d7229e29324794d9d8ea0913878b36, type: 2}
-  fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
   m_SplashStretchTH: 10
   m_McParticleRadius: 1.5
   m_IsoLevelTH: 0.2
   m_McCellsPerApicCell: 2
+  m_RecordDiagnostics: 1
+  m_DiagnosticsInterval: 1
+  m_DiagnosticsWarmup: 3
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
@@ -876,13 +926,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1183562796}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
+  m_LocalRotation: {x: 0, y: 1, z: 0, w: 0}
   m_LocalPosition: {x: -65.7, y: 21.5, z: 67.4}
   m_LocalScale: {x: 3, y: 3, z: 3}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: -90, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

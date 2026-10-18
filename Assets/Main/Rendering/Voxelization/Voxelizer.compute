@@ -1,13 +1,16 @@
 #pragma kernel ClearVoxelGrid
 #pragma kernel SplatParticles
+#pragma kernel BuildSWEColumnHeights
 #pragma kernel SplatSWE
 #pragma kernel BlurX
 #pragma kernel BlurY
 #pragma kernel BlurZ
 #pragma kernel MarchingCubes
 #pragma kernel SetupSurfaceDispatchArgs
+#pragma kernel AccumulateSurfaceBounds
+#pragma kernel FinalizeSurfaceDispatchArgs
 
-#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
+#include "../../Solvers/Shared/CSCommon.hlsl"
 
 struct Triangle {
     float3 v0, v1, v2;
@@ -22,12 +25,11 @@ float _IsoLevel;
 float _SplashSpeedThreshold;
 
 StructuredBuffer<APICParticle> _ParticleBuffer;
-Texture2D<float4> _SweState_R;
+Texture2D<float4> _SweStateRead;
 
 RWStructuredBuffer<int> _VoxelDensity;
-RWStructuredBuffer<int> _VoxelMomX;
-RWStructuredBuffer<int> _VoxelMomY;
-RWStructuredBuffer<int> _VoxelMomZ;
+RWTexture2D<float> _SweColumnHeight;
+Texture2D<float> _SweColumnHeightRead;
 
 RWStructuredBuffer<float> _VoxelBlurA;
 RWStructuredBuffer<float> _VoxelBlurB;
@@ -37,29 +39,130 @@ AppendStructuredBuffer<Triangle> _TriangleBuffer;
 StructuredBuffer<int> _EdgeTable;
 StructuredBuffer<int> _TriTable;
 StructuredBuffer<int2> _EdgeToVertexTable;
-StructuredBuffer<uint> _ActiveParticleList_R;
+StructuredBuffer<uint> _ActiveParticleListRead;
 ByteAddressBuffer _ActiveParticleCount;
 RWStructuredBuffer<uint> _VoxelDispatchArgs;
+RWStructuredBuffer<uint> _SweColumnDispatchArgs;
 RWStructuredBuffer<uint> _MarchingDispatchArgs;
 RWStructuredBuffer<uint> _SplashDrawArgs;
+// 最初は粒子の[min, max)。範囲の確定後は[0..5]が密度計算範囲、[6..11]がメッシュ生成範囲。
+RWStructuredBuffer<int> _SurfaceBounds;
+
+// 粒子を8点へ散布する処理、3方向のぼかし、頂点から2セル先の泡判定を範囲内に収める。
+static const int SurfaceRenderMargin = 3;
+static const int SurfaceWorkMargin = 6;
+
+inline float3 GetVoxelOrigin() {
+    return float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f);
+}
+
+int3 WorkMin() {
+    return int3(_SurfaceBounds[0], _SurfaceBounds[1], _SurfaceBounds[2]);
+}
+
+int3 WorkMax() {
+    return int3(_SurfaceBounds[3], _SurfaceBounds[4], _SurfaceBounds[5]);
+}
+
+int3 RenderMin() {
+    return int3(_SurfaceBounds[6], _SurfaceBounds[7], _SurfaceBounds[8]);
+}
+
+int3 RenderMax() {
+    return int3(_SurfaceBounds[9], _SurfaceBounds[10], _SurfaceBounds[11]);
+}
 
 [numthreads(1, 1, 1)]
 void SetupSurfaceDispatchArgs(uint3 id : SV_DispatchThreadID) {
     uint activeCount = _ActiveParticleCount.Load(0);
-    uint enabled = activeCount > 0 ? 1u : 0u;
 
-    _VoxelDispatchArgs[0] = ((_GridSize.x + 7) / 8) * enabled;
-    _VoxelDispatchArgs[1] = ((_GridSize.y + 7) / 8) * enabled;
-    _VoxelDispatchArgs[2] = ((_GridSize.z + 7) / 8) * enabled;
-
-    _MarchingDispatchArgs[0] = ((_GridSize.x + 3) / 4) * enabled;
-    _MarchingDispatchArgs[1] = ((_GridSize.y + 3) / 4) * enabled;
-    _MarchingDispatchArgs[2] = ((_GridSize.z + 3) / 4) * enabled;
+    _SurfaceBounds[0] = _GridSize.x;
+    _SurfaceBounds[1] = _GridSize.y;
+    _SurfaceBounds[2] = _GridSize.z;
+    _SurfaceBounds[3] = 0;
+    _SurfaceBounds[4] = 0;
+    _SurfaceBounds[5] = 0;
 
     _SplashDrawArgs[0] = activeCount * 6;
     _SplashDrawArgs[1] = 1;
     _SplashDrawArgs[2] = 0;
     _SplashDrawArgs[3] = 0;
+}
+
+groupshared int3 groupMin;
+groupshared int3 groupMax;
+
+[numthreads(64, 1, 1)]
+void AccumulateSurfaceBounds(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex) {
+    if (groupIndex == 0) {
+        groupMin = _GridSize;
+        groupMax = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (id.x < _ActiveParticleCount.Load(0)) {
+        APICParticle p = _ParticleBuffer[_ActiveParticleListRead[id.x]];
+        if (p.mass > 0.0f) {
+            int3 baseIdx = floor((p.position - GetVoxelOrigin()) / _CellSize - 0.5f);
+            int3 lo = clamp(baseIdx, 0, _GridSize);
+            int3 hi = clamp(baseIdx + 2, 0, _GridSize);
+            if (all(lo < hi)) {
+                InterlockedMin(groupMin.x, lo.x);
+                InterlockedMin(groupMin.y, lo.y);
+                InterlockedMin(groupMin.z, lo.z);
+                InterlockedMax(groupMax.x, hi.x);
+                InterlockedMax(groupMax.y, hi.y);
+                InterlockedMax(groupMax.z, hi.z);
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex == 0 && all(groupMin < groupMax)) {
+        InterlockedMin(_SurfaceBounds[0], groupMin.x);
+        InterlockedMin(_SurfaceBounds[1], groupMin.y);
+        InterlockedMin(_SurfaceBounds[2], groupMin.z);
+        InterlockedMax(_SurfaceBounds[3], groupMax.x);
+        InterlockedMax(_SurfaceBounds[4], groupMax.y);
+        InterlockedMax(_SurfaceBounds[5], groupMax.z);
+    }
+}
+
+[numthreads(1, 1, 1)]
+void FinalizeSurfaceDispatchArgs(uint3 id : SV_DispatchThreadID) {
+    int3 particleMin = WorkMin();
+    int3 particleMax = int3(_SurfaceBounds[3], _SurfaceBounds[4], _SurfaceBounds[5]);
+    bool hasSurface = all(particleMin < particleMax);
+
+    int3 renderMin = hasSurface ? max(particleMin - SurfaceRenderMargin, 0) : int3(0, 0, 0);
+    int3 renderMax = hasSurface ? min(particleMax + SurfaceRenderMargin, _GridSize) : int3(0, 0, 0);
+    int3 workMin = hasSurface ? max(renderMin - SurfaceWorkMargin, 0) : int3(0, 0, 0);
+    int3 workMax = hasSurface ? min(renderMax + SurfaceWorkMargin, _GridSize) : int3(0, 0, 0);
+    int3 workSize = workMax - workMin;
+    int3 renderSize = renderMax - renderMin;
+
+    _SurfaceBounds[0] = workMin.x;
+    _SurfaceBounds[1] = workMin.y;
+    _SurfaceBounds[2] = workMin.z;
+    _SurfaceBounds[3] = workMax.x;
+    _SurfaceBounds[4] = workMax.y;
+    _SurfaceBounds[5] = workMax.z;
+    _SurfaceBounds[6] = renderMin.x;
+    _SurfaceBounds[7] = renderMin.y;
+    _SurfaceBounds[8] = renderMin.z;
+    _SurfaceBounds[9] = renderMax.x;
+    _SurfaceBounds[10] = renderMax.y;
+    _SurfaceBounds[11] = renderMax.z;
+
+    _VoxelDispatchArgs[0] = (workSize.x + 7) / 8;
+    _VoxelDispatchArgs[1] = (workSize.y + 7) / 8;
+    _VoxelDispatchArgs[2] = (workSize.z + 7) / 8;
+    _SweColumnDispatchArgs[0] = (workSize.x + 7) / 8;
+    _SweColumnDispatchArgs[1] = (workSize.y + 7) / 8;
+    _SweColumnDispatchArgs[2] = hasSurface ? 1u : 0u;
+    _MarchingDispatchArgs[0] = (renderSize.x + 3) / 4;
+    _MarchingDispatchArgs[1] = (renderSize.y + 3) / 4;
+    _MarchingDispatchArgs[2] = (renderSize.z + 3) / 4;
 }
 
 Texture2D<float4> FFT_DispLOD0;
@@ -86,18 +189,12 @@ inline float GetFFTSurfaceY(float2 worldPos)
     return y0 + y1 + y2;
 }
 
-inline float3 GetVoxelOrigin() {
-    return float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f);
-}
-
 [numthreads(8, 8, 8)]
-void ClearVoxelGrid(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_GridSize)) return;
+void ClearVoxelGrid(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + WorkMin();
+    if (any(id >= WorkMax())) return;
     int flatIdx = id.x + id.y * _GridSize.x + id.z * _GridSize.x * _GridSize.y;
     _VoxelDensity[flatIdx] = 0;
-    _VoxelMomX[flatIdx] = 0;
-    _VoxelMomY[flatIdx] = 0;
-    _VoxelMomZ[flatIdx] = 0;
 }
 
 // APIC粒子のスプラッティング
@@ -106,7 +203,7 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
     
-    uint index = _ActiveParticleList_R[id.x];
+    uint index = _ActiveParticleListRead[id.x];
     APICParticle p = _ParticleBuffer[index];
     if (p.mass <= 0.0) return;
 
@@ -116,18 +213,8 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
     int3 baseIdx = floor(gridPos - 0.5f);
     float3 f = frac(gridPos - 0.5f); 
 
-    int3 nearestIdx = round(gridPos);
-    
     int slice = _GridSize.x * _GridSize.y;
     int row = _GridSize.x;
-
-    if (all(nearestIdx >= 0) && all(nearestIdx < _GridSize)) {
-        int nearestFlatIdx = nearestIdx.x + nearestIdx.y * row + nearestIdx.z * slice;
-        float3 mom = p.velocity * p.mass * 8.0f;
-        InterlockedAdd(_VoxelMomX[nearestFlatIdx], (int)(mom.x * ATOMIC_SCALE));
-        InterlockedAdd(_VoxelMomY[nearestFlatIdx], (int)(mom.y * ATOMIC_SCALE));
-        InterlockedAdd(_VoxelMomZ[nearestFlatIdx], (int)(mom.z * ATOMIC_SCALE));
-    }
 
     float densityBoost = 8.0f; 
     
@@ -172,14 +259,16 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
     }
 }
 
-// SWE水面のスプラッティング
-[numthreads(8, 8, 8)]
-void SplatSWE(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_GridSize)) return;
+// 同じ列の各ボクセルで繰り返していたSWE・地形・FFTの取得を一度にまとめる
+[numthreads(8, 8, 1)]
+void BuildSWEColumnHeights(uint3 localId : SV_DispatchThreadID) {
+    int2 columnMin = WorkMin().xy;
+    int2 id = int2(localId.xy) + columnMin;
+    if (any(id >= WorkMax().xy)) return;
 
     float3 voxel_origin = GetVoxelOrigin();
     float localX = id.x * _CellSize;
-    float localY = id.y * _CellSize; 
+    float localY = id.y * _CellSize;
 
     float sweLocalX = (localX + voxel_origin.x) - _WorldOffset.x;
     float sweLocalY = (localY + voxel_origin.y) - _WorldOffset.y;
@@ -188,9 +277,11 @@ void SplatSWE(uint3 id : SV_DispatchThreadID) {
     int sweY = clamp(int(sweLocalY / _dxSwe), 0, _SweGridRes.y - 1); 
 
 
-    float h = _SweState_R.Load(int3(sweX, sweY, 0)).x;
-    
-    if (h < 0.05) return; 
+    float h = _SweStateRead.Load(int3(sweX, sweY, 0)).x;
+    if (h < 0.05) {
+        _SweColumnHeight[id.xy] = -1e30f;
+        return;
+    }
 
     float b_c = TerrainHeightMap.Load(int3(sweX, sweY, 0)).r;
 
@@ -199,22 +290,31 @@ void SplatSWE(uint3 id : SV_DispatchThreadID) {
 
     float fft_blend = smoothstep(0.1, 1.0, h); 
 
-    float absolute_swe_z = b_c + h + (fft_y * fft_blend); 
+    _SweColumnHeight[id.xy] = b_c + h + (fft_y * fft_blend);
+}
 
-    float voxelWorldZ = voxel_origin.z + (id.z * _CellSize);
+// SWE水面のスプラッティング
+[numthreads(8, 8, 8)]
+void SplatSWE(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + WorkMin();
+    if (any(id >= WorkMax())) return;
+
+    float absolute_swe_z = _SweColumnHeightRead.Load(int3(id.xy, 0));
+    float voxelWorldZ = GetVoxelOrigin().z + (id.z * _CellSize);
 
     float diff = absolute_swe_z - voxelWorldZ;
     if (diff > 0.0) {
         float density = saturate(diff / _CellSize); 
         int flatIdx = id.x + id.y * _GridSize.x + id.z * _GridSize.x * _GridSize.y;
-        InterlockedAdd(_VoxelDensity[flatIdx], (int)(density * ATOMIC_SCALE));
+        _VoxelDensity[flatIdx] += (int)(density * ATOMIC_SCALE);
     }
 }
 
 // 密度ブラー
 [numthreads(8, 8, 8)]
-void BlurX(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_GridSize)) return;
+void BlurX(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + WorkMin();
+    if (any(id >= WorkMax())) return;
     
     int x_left  = max(0, (int)id.x - 1);
     int x_right = min(_GridSize.x - 1, (int)id.x + 1);
@@ -231,8 +331,9 @@ void BlurX(uint3 id : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 8)]
-void BlurY(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_GridSize)) return;
+void BlurY(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + WorkMin();
+    if (any(id >= WorkMax())) return;
     
     int y_down = max(0, (int)id.y - 1);
     int y_up   = min(_GridSize.y - 1, (int)id.y + 1);
@@ -249,8 +350,9 @@ void BlurY(uint3 id : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 8)]
-void BlurZ(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)_GridSize)) return;
+void BlurZ(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + WorkMin();
+    if (any(id >= WorkMax())) return;
     
     int z_back  = max(0, (int)id.z - 1);
     int z_front = min(_GridSize.z - 1, (int)id.z + 1);
@@ -271,19 +373,6 @@ void BlurZ(uint3 id : SV_DispatchThreadID) {
 float GetFinalDensity(int3 idx) {
     if (any(idx < 0) || any(idx >= _GridSize)) return 0.0;
     return _VoxelFinalDensity[idx.x + idx.y * _GridSize.x + idx.z * _GridSize.x * _GridSize.y];
-}
-
-float3 GetVelocity(int3 idx) {
-    if (any(idx < 0) || any(idx >= _GridSize)) return float3(0,0,0);
-    int flatIdx = idx.x + idx.y * _GridSize.x + idx.z * _GridSize.x * _GridSize.y;
-    
-    // densityBoostを打ち消す
-    float totalDensity = (float)_VoxelDensity[flatIdx] / 8.0f; 
-    
-    if (totalDensity < 0.0001f) return float3(0,0,0); 
-    float3 totalMom = float3((float)_VoxelMomX[flatIdx], (float)_VoxelMomY[flatIdx], (float)_VoxelMomZ[flatIdx]);
-    
-    return totalMom / totalDensity;
 }
 
 float3 VertexInterp(float iso, float3 p1, float3 p2, float valp1, float valp2) {
@@ -339,7 +428,7 @@ float GetAeration(float3 pos_zup, float radius) {
     sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, 0, radius)));
     sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, 0, -radius)));
     
-    // [0.0(飛沫), 3.0(水)] to [0.0(水), 1.0(飛沫)]
+    // [0.0(飛沫), 3.0(水)]を[0.0(水), 1.0(飛沫)]へ変換する
     return saturate(1.0f - (sum / 3.0f));
 }
 
@@ -347,8 +436,9 @@ float GetAeration(float3 pos_zup, float radius) {
 // マーチングキューブ
 // ==========================================
 [numthreads(4, 4, 4)]
-void MarchingCubes(uint3 id : SV_DispatchThreadID) {
-    if (any(id >= (uint3)(_GridSize - 1))) return;
+void MarchingCubes(uint3 localId : SV_DispatchThreadID) {
+    int3 id = int3(localId) + RenderMin();
+    if (any(id >= RenderMax()) || any(id >= _GridSize - 1)) return;
 
     float3 p[8];
     p[0] = (id + float3(0, 0, 0)) * _CellSize;
@@ -393,7 +483,6 @@ void MarchingCubes(uint3 id : SV_DispatchThreadID) {
     p[6] += voxel_origin;
     p[7] += voxel_origin;
 
-    float3 velocity = GetVelocity(id);
     for (int i = 0; _TriTable[cubeIndex * 16 + i] != -1; i += 3) {
         // LUTで頂点を取得し、必要な部分のみ計算
         int edge0 = _TriTable[cubeIndex * 16 + i];

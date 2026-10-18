@@ -2,30 +2,32 @@
 #define SWE_FOAM_INCLUDED
 
 float ComputeSweFoam(uint2 id, float4 neighborEta, float etaCenter,
-    float new_h, float speed, float2 vel, float alpha) {
-    float safe_dx_foam = max(_dxSwe, 0.001f);
-    float laplacian_Eta_foam = (neighborEta.x + neighborEta.y + neighborEta.z + neighborEta.w - 4.0f * etaCenter)
-        / (safe_dx_foam * safe_dx_foam);
-    float foam_gen_mask = smoothstep(0.01f, 0.05f, new_h);
+    float newH, float speed, float2 vel, float alpha) 
+{
+    _dxSwe = max(_dxSwe, 0.001);
+    float laplacianEta = (neighborEta.x + neighborEta.y + neighborEta.z + neighborEta.w - 4 * etaCenter)
+        / (_dxSwe * _dxSwe);
 
-    float crest_foam = (laplacian_Eta_foam < -1.5f) ? (-laplacian_Eta_foam * _dtSwe * 0.5f) : 0;
-    float shore_foam = (new_h > 0.02f && new_h < 0.3f && speed > 0.8f) ? (speed * _dtSwe * 1.5f) : 0;
-    crest_foam *= pow(alpha, 4.0f) * foam_gen_mask;
-    shore_foam *= alpha * foam_gen_mask;
+    float foamMask = smoothstep(0.01, 0.05, newH);
 
-    float2 back_pos = float2(id.x, id.y) - vel * (_dtSwe / _dxSwe);
-    int bx = clamp(round(back_pos.x), 0, _SweGridRes.x - 1);
-    int by = clamp(round(back_pos.y), 0, _SweGridRes.y - 1);
-    float advected_foam = LoadSwe(int2(bx, by)).foam;
+    float crestForm = (laplacianEta < -1.5) ? (-laplacianEta * _dtSwe * 0.5) : 0;
+    float shoreForm = (newH > 0.02 && newH < 0.3 && speed > 0.8) ? (speed * _dtSwe * 1.5) : 0;
 
-    float new_foam = advected_foam + crest_foam + shore_foam;
-    float foam_decay = exp(-(0.5f + smoothstep(0.05f, 0, new_h) * 20) * _dtSwe);
-    new_foam *= foam_decay;
+    crestForm *= pow(alpha, 4.0f) * foamMask;
+    shoreForm *= alpha * foamMask;
 
-    if (new_h < 0.01f) {
-        new_foam = max(0, new_foam - _dtSwe * 5.0f);
+    float2 backPos = float2(id.xy) - vel * (_dtSwe / _dxSwe);
+    backPos = clamp(round(backPos), 0, _SweGridRes - 1);
+    float advectedFoam = LoadSwe(backPos).foam;
+
+    float foam = advectedFoam + crestForm + shoreForm;
+    float foamDecay = exp(-(0.5f + smoothstep(0.05, 0, newH) * 20) * _dtSwe);
+    foam *= foamDecay;
+
+    if (newH < 0.01f) {
+        foam = max(0, foam - _dtSwe * 5.0);
     }
-    return min(new_foam, 5.0f);
+    return min(foam, 5.0);
 }
 
 #endif
