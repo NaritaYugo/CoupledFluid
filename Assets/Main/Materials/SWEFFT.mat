@@ -101,7 +101,7 @@ Material:
     - _FoamIntensity: 0.5
     - _FoamMulti: 1.4
     - _FoamTexSize: 5
-    - _FullQualityDistance: 120
+    - _FullQualityDistance: 90
     - _HorizonFadeEnd: 0
     - _HorizonFadeStart: 0
     - _HorizonFogEnd: 0

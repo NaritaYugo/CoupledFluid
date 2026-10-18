@@ -57,6 +57,7 @@ namespace FluidSimulation
             ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.activeParticleCount, 0);
             ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.particleDispatchArgs, 0);
             state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDispatchArgs", state.buffers.particleDispatchArgs);
+            state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDrawArgs", state.buffers.particleDrawArgs);
             state.apicCS.Dispatch(state.apicKernels.SetupDispatchArgs, 1, 1, 1);
 
             // 手順3: APIC粒子の移流

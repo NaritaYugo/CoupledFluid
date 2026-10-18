@@ -45,6 +45,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
     private sealed class ScreenSpacePass : ScriptableRenderPass
     {
         private static readonly int DepthId = Shader.PropertyToID("_SSFRFilteredDepth");
+        private static readonly int ParticleDepthId = Shader.PropertyToID("_SSFRParticleDepth");
         private static readonly int ThicknessId = Shader.PropertyToID("_SSFRThickness");
         private readonly Material material;
 
@@ -62,12 +63,6 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             internal int shaderPass;
         }
 
-        private sealed class SplashData
-        {
-            internal Material material;
-            internal ComputeBuffer args;
-        }
-
         internal ScreenSpacePass(Material material) => this.material = material;
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
@@ -76,7 +71,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             if (surface == null) return;
             SimulationState state = surface.State;
             if (state.buffers.apicParticle == null || state.buffers.activeParticleList == null ||
-                state.buffers.splashDrawArgs == null || state.textures.sweStateRead == null ||
+                state.buffers.particleDrawArgs == null || state.textures.sweStateRead == null ||
                 state.terrainHeightMap == null)
                 return;
 
@@ -117,10 +112,12 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle depth", out var data))
             {
                 data.material = material;
-                data.args = state.buffers.splashDrawArgs;
+                data.args = state.buffers.particleDrawArgs;
                 data.shaderPass = 0;
                 builder.SetRenderAttachment(particleDepth, 0);
                 builder.SetRenderAttachmentDepth(nearest);
+                builder.AllowGlobalStateModification(true);
+                builder.SetGlobalTextureAfterPass(particleDepth, ParticleDepthId);
                 builder.SetRenderFunc((ParticleData d, RasterGraphContext context) =>
                     context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, d.shaderPass,
                         MeshTopology.Triangles, d.args));
@@ -129,7 +126,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle thickness", out var data))
             {
                 data.material = material;
-                data.args = state.buffers.splashDrawArgs;
+                data.args = state.buffers.particleDrawArgs;
                 data.shaderPass = 1;
                 builder.SetRenderAttachment(thickness, 0);
                 builder.AllowGlobalStateModification(true);
@@ -139,12 +136,17 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
                         MeshTopology.Triangles, d.args));
             }
 
-            depthDesc.clearBuffer = false;
-            depthDesc.name = "APIC SSFR horizontal blur";
-            TextureHandle horizontal = renderGraph.CreateTexture(depthDesc);
-            depthDesc.name = "APIC SSFR vertical blur";
-            TextureHandle smoothed = renderGraph.CreateTexture(depthDesc);
-            AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2);
+            var filteredDesc = new TextureDesc(width, height)
+            {
+                colorFormat = GraphicsFormat.R32G32B32A32_SFloat,
+                filterMode = FilterMode.Bilinear,
+                clearBuffer = false,
+                name = "APIC SSFR horizontal blur"
+            };
+            TextureHandle horizontal = renderGraph.CreateTexture(filteredDesc);
+            filteredDesc.name = "APIC SSFR vertical blur";
+            TextureHandle smoothed = renderGraph.CreateTexture(filteredDesc);
+            AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, 0, thickness);
             AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, DepthId);
 
             TextureHandle cameraColor = resources.activeColorTexture;
@@ -162,6 +164,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
                 data.shaderPass = 4;
                 builder.UseTexture(cameraColor);
                 builder.UseTexture(smoothed);
+                builder.UseTexture(particleDepth);
                 builder.UseTexture(thickness);
                 if (resources.cameraDepthTexture.IsValid())
                     builder.UseTexture(resources.cameraDepthTexture);
@@ -172,26 +175,18 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             }
             resources.cameraColor = composite;
 
-            if (surface.SplashMaterial != null)
-            {
-                using var builder = renderGraph.AddRasterRenderPass<SplashData>("APIC SSFR spray", out var data);
-                data.material = surface.SplashMaterial;
-                data.args = state.buffers.splashDrawArgs;
-                builder.SetRenderAttachment(composite, 0, AccessFlags.ReadWrite);
-                builder.SetRenderFunc((SplashData d, RasterGraphContext context) =>
-                    context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, 0,
-                        MeshTopology.Triangles, d.args));
-            }
         }
 
         private void AddBlit(RenderGraph graph, string name, TextureHandle source,
-            TextureHandle destination, int shaderPass, int globalId = 0)
+            TextureHandle destination, int shaderPass, int globalId = 0,
+            TextureHandle additionalSource = default)
         {
             using var builder = graph.AddRasterRenderPass<BlitData>(name, out var data);
             data.material = material;
             data.source = source;
             data.shaderPass = shaderPass;
             builder.UseTexture(source);
+            if (additionalSource.IsValid()) builder.UseTexture(additionalSource);
             builder.SetRenderAttachment(destination, 0);
             if (globalId != 0)
             {
@@ -209,11 +204,11 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             material.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
             material.SetFloat("_SSFRParticleRadius", state.settings.Surface.ParticleRadius);
             material.SetFloat("_SSFRBlurRadius", state.settings.Surface.ScreenSpaceBlurRadius);
-            material.SetFloat("_SSFRDepthEdgeScale", Mathf.Max(state.settings.Surface.ParticleRadius,
+            material.SetFloat("_SSFRDepthEdgeScale", Mathf.Max(state.settings.Surface.ParticleRadius * 2f,
                 state.dxApic * 0.75f));
-            material.SetFloat("_SSFROpacity", surface.FluidMaterial != null &&
-                surface.FluidMaterial.HasProperty("_SSFROpacity")
-                ? surface.FluidMaterial.GetFloat("_SSFROpacity") : 0.85f);
+            material.SetFloat("_SSFROpacity", surface.SurfaceMaterial != null &&
+                surface.SurfaceMaterial.HasProperty("_SSFROpacity")
+                ? surface.SurfaceMaterial.GetFloat("_SSFROpacity") : 0.85f);
             material.SetVector("_SSFRInvSize", new Vector4(1f / width, 1f / height, width, height));
             material.SetTexture("_SweStateRead", state.textures.sweStateRead);
             material.SetTexture("TerrainHeightMap", state.terrainHeightMap);
@@ -232,19 +227,19 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             }
 
             Material ocean = surface.OceanMaterial;
-            Material foam = surface.FluidMaterial;
+            Material foam = surface.SurfaceMaterial;
             if (ocean != null)
             {
                 material.SetColor("_WaterColor", ocean.GetColor("_WaterColor"));
-                material.SetFloat("_ReflectionStrength", ocean.GetFloat("_ReflectionStrength"));
-                material.SetFloat("_SkyReflectionRotation", ocean.GetFloat("_SkyReflectionRotation"));
-                material.SetTexture("_SkyReflectionTex", ocean.GetTexture("_SkyReflectionTex"));
             }
             if (foam != null)
             {
                 material.SetColor("_FoamColor", foam.GetColor("_FoamColor"));
                 material.SetFloat("_FoamBrightness", foam.GetFloat("_FoamBrightness"));
                 material.SetFloat("_APICFoamIntensity", foam.GetFloat("_APICFoamIntensity"));
+                material.SetFloat("_ReflectionStrength", foam.GetFloat("_ReflectionStrength"));
+                material.SetFloat("_SkyReflectionRotation", foam.GetFloat("_SkyReflectionRotation"));
+                material.SetTexture("_SkyReflectionTex", foam.GetTexture("_SkyReflectionTex"));
             }
         }
     }

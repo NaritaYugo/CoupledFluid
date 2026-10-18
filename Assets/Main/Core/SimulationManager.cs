@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 using FluidSimulation;
 
 [DefaultExecutionOrder(100)]
@@ -11,15 +12,13 @@ public partial class SimulationManager : MonoBehaviour
     [Header("Scene dependencies")]
     [SerializeField] private ComputeShader sweCS;
     [SerializeField] private ComputeShader apicCS;
-    [SerializeField] private ComputeShader voxelizerCS;
     public FFTManager fftOcean;
     public Transform trackTarget;
     public LayerMask terrainLayer;
     [SerializeField] private Camera interactionCamera;
     [SerializeField] private OceanGridGenerator oceanGrid;
     [Header("Appearance assets (runtime copies are created)")]
-    [SerializeField] private Material fluidMeshMaterial;
-    [SerializeField] private Material splashMaterial;
+    [SerializeField, FormerlySerializedAs("fluidMeshMaterial")] private Material apicSurfaceMaterial;
     [SerializeField] private Material fftOceanMaterial;
 
     private OceanSimulation simulation;
@@ -35,8 +34,8 @@ public partial class SimulationManager : MonoBehaviour
                 throw new InvalidOperationException("Assign Track Target, FFT Ocean and Ocean Grid.");
             if (interactionCamera == null) interactionCamera = Camera.main;
             simulation = new OceanSimulation(profile != null ? profile.CreateSnapshot() : settings,
-            sweCS, apicCS, voxelizerCS, fftOcean, terrainLayer, trackTarget.position,
-            fluidMeshMaterial, splashMaterial, fftOceanMaterial, oceanGrid);
+            sweCS, apicCS, fftOcean, terrainLayer, trackTarget.position,
+            apicSurfaceMaterial, fftOceanMaterial, oceanGrid);
         }
         catch (Exception error)
         {
@@ -72,7 +71,7 @@ public partial class SimulationManager : MonoBehaviour
 
     public void ApplyAppearance()
     {
-        simulation?.ApplyAppearance(fluidMeshMaterial, splashMaterial, fftOceanMaterial);
+        simulation?.ApplyAppearance(apicSurfaceMaterial, fftOceanMaterial);
     }
 
     [ContextMenu("Restart Simulation (apply settings)")]

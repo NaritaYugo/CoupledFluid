@@ -1,5 +1,16 @@
 Shader "Hidden/REIMU/APICScreenSpace"
 {
+    Properties
+    {
+        _APICFoamIntensity ("APIC Foam Threshold", Float) = 0.4
+        [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
+        _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
+        _SSFROpacity ("SSFR Water Opacity", Range(0, 1)) = 0.85
+        _ReflectionStrength ("Reflection Strength", Range(0, 10)) = 1
+        _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
+        _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
+    }
+
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" }
@@ -35,6 +46,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
         TEXTURE2D(_SkyReflectionTex);
         SAMPLER(sampler_SkyReflectionTex);
         TEXTURE2D_X_FLOAT(_SSFRFilteredDepth);
+        TEXTURE2D_X_FLOAT(_SSFRParticleDepth);
         TEXTURE2D_X_FLOAT(_SSFRThickness);
         Texture2D<float4> _SweStateRead;
         Texture2D<float> TerrainHeightMap;
@@ -66,6 +78,8 @@ Shader "Hidden/REIMU/APICScreenSpace"
             output.corner = corners[cornerIndex];
             float3 worldPos = float3(particle.position.x, particle.position.z, particle.position.y);
             output.centerVS = TransformWorldToView(worldPos);
+
+            _SSFRParticleRadius *= max(2 - worldPos.y, 1);
             float3 quadVS = output.centerVS + float3(output.corner * _SSFRParticleRadius, 0);
             output.positionCS = mul(UNITY_MATRIX_P, float4(quadVS, 1));
             if (particle.mass <= 0.0f)
@@ -99,40 +113,54 @@ Shader "Hidden/REIMU/APICScreenSpace"
             return 2.0f * _SSFRParticleRadius * sqrt(1.0f - r2);
         }
 
-        float2 FilterDepth(float2 uv, float2 direction)
+        float4 FilterDepth(float2 uv, float2 direction, bool readRawThickness)
         {
-            float2 center = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, uv).rg;
+            float4 center = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, uv);
+            // 粒子が画面上で大きいときは、粒子の投影半径に合わせて深度だけを広く平滑化する。
+            // 被覆率は従来の間隔で求め、外周のぼけ幅を粒子サイズに連動させない。
+            float projectedRadius = center.x > 0.0f
+                ? abs(UNITY_MATRIX_P._m11) * _SSFRInvSize.w * _SSFRParticleRadius / (2.0f * center.x)
+                : 0.0f;
+            float depthStep = min(max(_SSFRBlurRadius, projectedRadius / 3.0f), 16.0f);
             float depthSum = 0.0f;
             float depthWeight = 0.0f;
             float coverageSum = 0.0f;
+            float thicknessSum = 0.0f;
             float spatialSum = 0.0f;
 
             [unroll] for (int i = -3; i <= 3; i++)
             {
-                float2 sampleUV = uv + direction * i * _SSFRBlurRadius;
-                float2 sampleValue = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, sampleUV).rg;
+                float2 sampleUV = uv + direction * i * depthStep;
+                float4 sampleValue = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, sampleUV);
+                float2 coverageUV = uv + direction * i * _SSFRBlurRadius;
+                float coverageSample = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp,
+                    coverageUV).g;
+                float thicknessSample = readRawThickness
+                    ? SAMPLE_TEXTURE2D_X(_SSFRThickness, sampler_LinearClamp, sampleUV).r
+                    : sampleValue.b;
                 float spatial = exp(-0.5f * i * i);
-                float edge = center.x > 0.0f && sampleValue.x > 0.0f
-                    ? exp(-abs(center.x - sampleValue.x) * 2.0f / max(_SSFRDepthEdgeScale, 0.01f))
-                    : 1.0f;
+                float depthDifference = (center.x - sampleValue.x)
+                    / max(_SSFRDepthEdgeScale, 0.01f);
+                float edge = exp(-0.5f * depthDifference * depthDifference);
                 float weight = spatial * saturate(sampleValue.y) * edge;
                 depthSum += sampleValue.x * weight;
                 depthWeight += weight;
-                coverageSum += sampleValue.y * spatial;
+                coverageSum += coverageSample * spatial;
+                thicknessSum += thicknessSample * spatial;
                 spatialSum += spatial;
             }
-            return float2(depthWeight > 1e-5f ? depthSum / depthWeight : 0.0f,
-                coverageSum / spatialSum);
+            return float4(depthWeight > 1e-5f ? depthSum / depthWeight : 0.0f,
+                coverageSum / spatialSum, thicknessSum / spatialSum, 0.0f);
         }
 
-        float2 BlurHorizontal(Varyings input) : SV_Target
+        float4 BlurHorizontal(Varyings input) : SV_Target
         {
-            return FilterDepth(input.texcoord, float2(_SSFRInvSize.x, 0));
+            return FilterDepth(input.texcoord, float2(_SSFRInvSize.x, 0), true);
         }
 
-        float2 BlurVertical(Varyings input) : SV_Target
+        float4 BlurVertical(Varyings input) : SV_Target
         {
-            return FilterDepth(input.texcoord, float2(0, _SSFRInvSize.y));
+            return FilterDepth(input.texcoord, float2(0, _SSFRInvSize.y), false);
         }
 
         float GetSweSurfaceHeight(float3 worldPos)
@@ -167,10 +195,18 @@ Shader "Hidden/REIMU/APICScreenSpace"
         {
             float2 uv = input.texcoord;
             float4 background = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
-            float2 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv).rg;
+            float3 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv).rgb;
             if (surface.x <= 0.0f || surface.y < 0.005f) return background;
 
             float sceneEyeDepth = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
+            // 輪郭の平滑化で手前の粒子深度が地形や人物の上へにじんでも、
+            // 現在の画素にある平滑化前の粒子が遮蔽物より奥なら描画しない。
+            float rawParticleDepth = SAMPLE_TEXTURE2D_X(_SSFRParticleDepth,
+                sampler_PointClamp, uv).r;
+            bool hasOpaqueSurface = sceneEyeDepth < _ProjectionParams.z - 0.1f;
+            if ((rawParticleDepth <= 0.0f && hasOpaqueSurface) ||
+                (rawParticleDepth > 0.0f && rawParticleDepth >= sceneEyeDepth - 0.02f))
+                return background;
             if (surface.x >= sceneEyeDepth - 0.02f) return background;
 
             float thickness = SAMPLE_TEXTURE2D_X(_SSFRThickness, sampler_LinearClamp, uv).r;
@@ -188,20 +224,27 @@ Shader "Hidden/REIMU/APICScreenSpace"
                 s * reflectionDir.x + c * reflectionDir.z);
             float2 skyUV = float2(atan2(reflectionDir.x, reflectionDir.z) / (2.0f * PI) + 0.5f,
                 asin(clamp(reflectionDir.y, -1.0f, 1.0f)) / PI + 0.5f);
+            // APICの側面でもパノラマの地面色を拾わず、空の半球を反射する。
+            skyUV.y = max(skyUV.y, 0.5f);
             float3 sky = SAMPLE_TEXTURE2D(_SkyReflectionTex, sampler_SkyReflectionTex, skyUV).rgb;
 
             // 粒子半径で厚みを正規化し、粒子を小さくしても中心の濃さを保つ。
             float coverage = smoothstep(0.015f, 0.15f, surface.y);
-            float normalizedThickness = max(thickness / max(2.0f * _SSFRParticleRadius, 0.001f),
-                coverage * 0.8f);
+            // 内部は平滑化した厚みを使い、粒子の重なりによる濃さを球形の模様なしで残す。
+            float interior = smoothstep(0.6f, 0.95f, surface.y);
+            float smoothThickness = lerp(thickness, surface.z, interior);
+
+            _SSFRParticleRadius *= max(2 - worldPos.y, 1);
+            float normalizedThickness = max(smoothThickness
+                / max(2.0f * _SSFRParticleRadius, 0.001f), coverage * 0.8f);
             float opticalDepth = -log(max(1.0f - saturate(_SSFROpacity), 0.001f));
             float waterOpacity = 1.0f - exp(-opticalDepth * normalizedThickness);
             float foam = saturate(0.85f - normalizedThickness * 0.4f - _APICFoamIntensity);
-            float3 water = _WaterColor.rgb;
+            float3 color = lerp(_WaterColor.rgb, _FoamColor.rgb * _FoamBrightness, foam);
             float fresnel = pow(1.0f - saturate(dot(normal, viewDirection)), 3.0f);
-            water = lerp(water, sky * 2, saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel)
-                * (1.0f - foam)));
-            float3 color = lerp(water, _FoamColor.rgb * _FoamBrightness, foam);
+            float reflectionAmount = saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel)
+                * (1.0f - foam));
+            color = lerp(color, sky, reflectionAmount);
 
             float sweHeight = GetSweSurfaceHeight(worldPos);
             float aboveSwe = smoothstep(-0.05f, _SSFRParticleRadius * 0.5f,

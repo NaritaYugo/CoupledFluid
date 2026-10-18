@@ -16,10 +16,7 @@ namespace FluidSimulation
         public RenderTexture sweStateRead, sweStateWrite;
         public readonly RenderTexture deltaH, deltaHu, deltaHv;
         public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
-        public readonly RenderTexture sweColumnHeight;
-        public readonly RenderTexture voxelDensity, voxelFinalDensity;
-
-        public SimulationTextures(Vector3Int domain, Vector2Int sweSize, Vector3Int voxelSize, bool useVoxelSurface)
+        public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
         {
             // OceanSimulationから渡される領域はUnity座標系なので、ここでシェーダーの軸順に変換する。
             var cells = new Vector3Int(domain.x, domain.z, domain.y);
@@ -46,12 +43,6 @@ namespace FluidSimulation
                 deltaHv = Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
                 sweDiagnosticEvents = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE diagnostic events");
                 sublimationDiagnosticEvents = Create(sweSize, GraphicsFormat.R32_SFloat, "SWE sublimation events");
-                if (useVoxelSurface)
-                {
-                    sweColumnHeight = Create(new Vector2Int(voxelSize.x, voxelSize.y), GraphicsFormat.R32_SFloat, "SWE voxel column height");
-                    voxelDensity = Create(voxelSize, GraphicsFormat.R32_SInt, "Voxel density");
-                    voxelFinalDensity = Create(voxelSize, GraphicsFormat.R32_SFloat, "Voxel final density");
-                }
             }
             catch
             {
@@ -125,8 +116,6 @@ namespace FluidSimulation
             Release(sweStateRead); Release(sweStateWrite);
             Release(deltaH); Release(deltaHu); Release(deltaHv);
             Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
-            Release(sweColumnHeight);
-            Release(voxelDensity); Release(voxelFinalDensity);
         }
 
         private static void Release(RenderTexture texture)

@@ -605,7 +605,7 @@ MonoBehaviour:
       Length: {x: 64, y: 64, z: 64}
       SweCellsPerMeter: 2
       ApicCellsPerMeter: 1
-      ParticleCapacity: 10000
+      ParticleCapacity: 100000
     Pressure:
       Method: 0
       RelativeTolerance: 0.00001
@@ -626,19 +626,14 @@ MonoBehaviour:
       Radius: 3
       Force: 3
     Surface:
-      Mode: 1
-      SplashSpeedThreshold: 10
-      ParticleRadius: 0.9
-      IsoLevel: 0.2
-      CellsPerApicCell: 2
-      ScreenSpaceBlurRadius: 1.5
+      ParticleRadius: 0.1
+      ScreenSpaceBlurRadius: 3
     Diagnostics:
       Record: 0
       Interval: 1
       Warmup: 3
   sweCS: {fileID: 7200000, guid: 2e97c6e85b96ab04d951d2fb27ad2c1c, type: 3}
   apicCS: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
-  voxelizerCS: {fileID: 7200000, guid: 0f70e237d75d2884a80078eba58a1d37, type: 3}
   fftOcean: {fileID: 607178131}
   trackTarget: {fileID: 1183562802}
   terrainLayer:
@@ -646,8 +641,7 @@ MonoBehaviour:
     m_Bits: 8
   interactionCamera: {fileID: 0}
   oceanGrid: {fileID: 607178132}
-  fluidMeshMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
-  splashMaterial: {fileID: 2100000, guid: e0d7229e29324794d9d8ea0913878b36, type: 2}
+  apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
   settingsVersion: 1
   m_DomainLength: {x: 64, y: 64, z: 64}
@@ -665,10 +659,7 @@ MonoBehaviour:
   m_ToSweVerticalMomTransfer: 0.1
   mouseRadius: 3
   mouseForce: 3
-  m_SplashStretchTH: 10
   m_McParticleRadius: 1.5
-  m_IsoLevelTH: 0.2
-  m_McCellsPerApicCell: 2
   m_RecordDiagnostics: 1
   m_DiagnosticsInterval: 1
   m_DiagnosticsWarmup: 3

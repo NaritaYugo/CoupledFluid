@@ -13,7 +13,7 @@ namespace FluidSimulation
 
     internal sealed class ApicKernels
     {
-        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearPressureGrid, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs, SetupMeshDrawArgs;
+        public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearPressureGrid, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs;
         public ApicKernels(ComputeShader shader)
         {
             ClassifyPressureCells = RequiredKernel.Find(shader, "ClassifyPressureCells");
@@ -31,7 +31,6 @@ namespace FluidSimulation
 
             BuildActiveList = RequiredKernel.Find(shader, "BuildActiveList");
             SetupDispatchArgs = RequiredKernel.Find(shader, "SetupDispatchArgs");
-            SetupMeshDrawArgs = RequiredKernel.Find(shader, "SetupMeshDrawArgs");
         }
     }
     internal sealed class SweKernels
@@ -46,23 +45,6 @@ namespace FluidSimulation
             ApplyCondensation = RequiredKernel.Find(shader, "ApplyCondensation");
             InteractSwe = RequiredKernel.Find(shader, "InteractSwe");
             ShiftSweGrid = RequiredKernel.Find(shader, "ShiftSweGrid");
-        }
-    }
-    internal sealed class VoxelizerKernels
-    {
-        public readonly int ClearVoxelGrid, SplatParticles, BuildSWEColumnHeights, SplatSWE, BlurSevenPoint, MarchingCubes;
-        public readonly int SetupSurfaceDispatchArgs, AccumulateSurfaceBounds, FinalizeSurfaceDispatchArgs;
-        public VoxelizerKernels(ComputeShader shader)
-        {
-            ClearVoxelGrid = RequiredKernel.Find(shader, "ClearVoxelGrid");
-            SplatParticles = RequiredKernel.Find(shader, "SplatParticles");
-            BuildSWEColumnHeights = RequiredKernel.Find(shader, "BuildSWEColumnHeights");
-            SplatSWE = RequiredKernel.Find(shader, "SplatSWE");
-            BlurSevenPoint = RequiredKernel.Find(shader, "BlurSevenPoint");
-            MarchingCubes = RequiredKernel.Find(shader, "MarchingCubes");
-            SetupSurfaceDispatchArgs = RequiredKernel.Find(shader, "SetupSurfaceDispatchArgs");
-            AccumulateSurfaceBounds = RequiredKernel.Find(shader, "AccumulateSurfaceBounds");
-            FinalizeSurfaceDispatchArgs = RequiredKernel.Find(shader, "FinalizeSurfaceDispatchArgs");
         }
     }
 }

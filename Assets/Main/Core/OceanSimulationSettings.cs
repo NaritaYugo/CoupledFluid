@@ -22,16 +22,16 @@ namespace FluidSimulation
                 throw new ArgumentException("All simulation setting groups are required.");
             if (Domain.Length.x <= 0 || Domain.Length.y <= 0 || Domain.Length.z <= 0 ||
             Domain.SweCellsPerMeter <= 0 || Domain.ApicCellsPerMeter <= 0 || Domain.ParticleCapacity <= 0 ||
-            Surface.CellsPerApicCell <= 0 || Pressure.Iterations < 1)
+            Pressure.Iterations < 1)
                 throw new ArgumentException("Domain, resolution, capacity and iteration counts must be positive.");
-            if (Interaction.Radius <= 0 || Surface.ParticleRadius <= 0 || Surface.IsoLevel <= 0 ||
-            Surface.ScreenSpaceBlurRadius <= 0 || !Enum.IsDefined(typeof(SurfaceSettings.RenderMode), Surface.Mode) ||
+            if (Interaction.Radius <= 0 || Surface.ParticleRadius <= 0 ||
+            Surface.ScreenSpaceBlurRadius <= 0 ||
             Diagnostics.Interval < 0.25f || Diagnostics.Warmup < 0)
                 throw new ArgumentException("Invalid interaction, surface or recording settings.");
             RequireFinite(Coupling.FroudeThreshold, Coupling.GradientThreshold, Coupling.LaplacianThreshold,
                 Coupling.SublimationRate, Coupling.VerticalVelocityMultiplier, Coupling.SplashVelocityMultiplier,
                 Coupling.HorizontalMomentumTransfer, Coupling.VerticalMomentumTransfer, Interaction.Radius,
-                Interaction.Force, Surface.SplashSpeedThreshold, Surface.ParticleRadius, Surface.IsoLevel,
+                Interaction.Force, Surface.ParticleRadius,
                 Surface.ScreenSpaceBlurRadius,
                 Diagnostics.Interval, Diagnostics.Warmup);
             if (!Enum.IsDefined(typeof(LinearSolverMethod), Pressure.Method) ||
@@ -40,7 +40,7 @@ namespace FluidSimulation
                 !float.IsFinite(Pressure.AbsoluteTolerance) || Pressure.AbsoluteTolerance < 0 ||
                 !float.IsFinite(Pressure.JacobiRelaxation) || Pressure.JacobiRelaxation <= 0 || Pressure.JacobiRelaxation > 1)
                 throw new ArgumentException("Invalid pressure solver settings.");
-            // 最大5枚/ボクセルの三角形を確保する。SWEとAPICは別々に検証して原因を明示する。
+            // APIC粒子とSWE状態テクスチャの容量を検証する。
             try
             {
                 checked
@@ -48,19 +48,8 @@ namespace FluidSimulation
                     long apicX = Domain.Length.x * (long)Domain.ApicCellsPerMeter;
                     long apicY = Domain.Length.y * (long)Domain.ApicCellsPerMeter;
                     long apicZ = Domain.Length.z * (long)Domain.ApicCellsPerMeter;
-                    long voxelX = apicX * Surface.CellsPerApicCell;
-                    long voxelY = apicY * Surface.CellsPerApicCell;
-                    long voxelZ = apicZ * Surface.CellsPerApicCell;
-                    if (apicX > int.MaxValue || apicY > int.MaxValue || apicZ > int.MaxValue ||
-                        voxelX > int.MaxValue || voxelY > int.MaxValue || voxelZ > int.MaxValue)
-                        throw new ArgumentException("APIC/voxel grid dimensions exceed the supported integer range.");
-
-                    long marchingCells = Math.Max(0, voxelX - 1) * Math.Max(0, voxelY - 1) * Math.Max(0, voxelZ - 1);
-                    long triangleBytes = marchingCells * 5 * 60;
-                    if (Surface.Mode == SurfaceSettings.RenderMode.MarchingCubes && triangleBytes > int.MaxValue)
-                        throw new ArgumentException(
-                            $"APIC描画用の三角形バッファが {triangleBytes / 1073741824.0:F2} GiB 必要です（ボクセル {voxelX}×{voxelY}×{voxelZ}、単一バッファの上限約2 GiB）。" +
-                            " Surface.CellsPerApicCell、Domain.ApicCellsPerMeter、またはDomain.Lengthを下げてください。SWE解像度はこのバッファに影響しません。");
+                    if (apicX > int.MaxValue || apicY > int.MaxValue || apicZ > int.MaxValue)
+                        throw new ArgumentException("APIC grid dimensions exceed the supported integer range.");
 
                     long particleBytes = (long)Domain.ParticleCapacity * 80;
                     if (particleBytes > int.MaxValue)
@@ -91,7 +80,7 @@ namespace FluidSimulation
         public Vector3Int Length = new(64, 64, 64);
         [Tooltip("SWEの1mあたりのセル数。上げるとSWEテクスチャとサブステップ数が増える。")]
         public int SweCellsPerMeter = 2;
-        [Tooltip("APICの1mあたりのセル数。描画ボクセル解像度はこの値とCells Per Apic Cellの積になる。")]
+        [Tooltip("APICの1mあたりのセル数。シミュレーション用3Dテクスチャの解像度を決める。")]
         public int ApicCellsPerMeter = 1;
         public int ParticleCapacity = 1000000;
     }
@@ -134,17 +123,9 @@ namespace FluidSimulation
     [Serializable]
     public sealed class SurfaceSettings
     {
-        public enum RenderMode { MarchingCubes, ScreenSpace }
-
-        [Tooltip("APIC水面の描画方法。ScreenSpaceは粒子の深度から画面上で水面を復元する。")]
-        public RenderMode Mode = RenderMode.ScreenSpace;
-        public float SplashSpeedThreshold = 10f;
-        [Tooltip("描画上の粒子半径。SSFRの濃さはAPICMeshマテリアルで別に調整する。")]
+        [Tooltip("描画上の粒子半径。SSFRの濃さはAPICScreenSpaceマテリアルで別に調整する。")]
         public float ParticleRadius = 0.9f;
-        public float IsoLevel = 0.2f;
-        [Tooltip("APICセル1辺あたりの描画ボクセル数。APIC解像度を上げるときは、この値を下げると描画用バッファを抑えられる。")]
-        public int CellsPerApicCell = 2;
-        [Range(0.5f, 3f)] public float ScreenSpaceBlurRadius = 1.5f;
+        [Range(0.5f, 5f)] public float ScreenSpaceBlurRadius = 1.5f;
     }
 
     [Serializable]

@@ -5,10 +5,9 @@ namespace FluidSimulation
     internal sealed class SimulationState : IDisposable
     {
         public readonly OceanSimulationSettings settings;
-        public readonly ComputeShader sweCS, apicCS, voxelizerCS;
+        public readonly ComputeShader sweCS, apicCS;
         public readonly SweKernels sweKernels;
         public readonly ApicKernels apicKernels;
-        public readonly VoxelizerKernels voxKernels;
         public readonly SimulationBuffers buffers = new();
         public SimulationTextures textures;
         public readonly float dxSwe, dxApic;
@@ -21,7 +20,7 @@ namespace FluidSimulation
         public RenderTexture pressureResidual; // 線形ソルバから借りる。ここでは解放しない。
 
         public SimulationState(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic,
-        ComputeShader voxelizer, IOceanWaveField fft, LayerMask terrain)
+        IOceanWaveField fft, LayerMask terrain)
         {
             this.settings = settings;
             fftOcean = fft;
@@ -34,10 +33,8 @@ namespace FluidSimulation
             {
                 sweCS = UnityEngine.Object.Instantiate(swe);
                 apicCS = UnityEngine.Object.Instantiate(apic);
-                voxelizerCS = UnityEngine.Object.Instantiate(voxelizer);
                 sweKernels = new SweKernels(sweCS);
                 apicKernels = new ApicKernels(apicCS);
-                voxKernels = new VoxelizerKernels(voxelizerCS);
             }
             catch { Dispose(); throw; }
         }
@@ -49,7 +46,6 @@ namespace FluidSimulation
             buffers.Dispose();
             UnityEngine.Object.Destroy(sweCS);
             UnityEngine.Object.Destroy(apicCS);
-            UnityEngine.Object.Destroy(voxelizerCS);
         }
     }
 }

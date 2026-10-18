@@ -18,14 +18,14 @@ namespace FluidSimulation
         public Vector2 WorldOffset => state.worldOffset;
 
         public OceanSimulation(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic,
-        ComputeShader voxelizer, IOceanWaveField fft, LayerMask terrainMask, Vector3 initialPosition,
-        Material fluid, Material splash, Material ocean, OceanGridGenerator grid)
+        IOceanWaveField fft, LayerMask terrainMask, Vector3 initialPosition,
+        Material surface, Material ocean, OceanGridGenerator grid)
         {
             settings.Validate();
-            if (swe == null || apic == null || voxelizer == null)
-                throw new ArgumentException("SWE, APIC and voxelizer compute shaders are required.");
+            if (swe == null || apic == null)
+                throw new ArgumentException("SWE and APIC compute shaders are required.");
             if (!SystemInfo.supportsComputeShaders) throw new NotSupportedException("Compute shaders are required.");
-            state = new SimulationState(settings.Copy(), swe, apic, voxelizer, fft, terrainMask);
+            state = new SimulationState(settings.Copy(), swe, apic, fft, terrainMask);
             try
             {
                 state.worldOffset = new Vector2(initialPosition.x - state.sweGridRes.x * state.dxSwe * 0.5f,
@@ -36,10 +36,9 @@ namespace FluidSimulation
                 this.swe = new SweSolver(state);
                 this.apic = new ApicSolver(state);
                 coupling = new FluidCoupling(state);
-                renderer = new OceanSurfaceRenderer(state, fluid, splash, ocean, grid);
+                renderer = new OceanSurfaceRenderer(state, surface, ocean, grid);
                 InitializeBuffers();
                 terrain.Initialize();
-                renderer.Initialize();
                 BindBuffers();
                 diagnostics.Initialize();
             }
@@ -110,10 +109,7 @@ namespace FluidSimulation
 
         private void InitializeBuffers()
         {
-            int cellsPerApicCell = state.settings.Surface.CellsPerApicCell;
-            var voxelSize = state.apicGridRes * cellsPerApicCell;
-            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes, voxelSize,
-                state.settings.Surface.Mode == SurfaceSettings.RenderMode.MarchingCubes);
+            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes);
             state.buffers.apicParticle = new ComputeBuffer(state.settings.Domain.ParticleCapacity, Marshal.SizeOf(typeof(APICParticle)), ComputeBufferType.Default);
 
             state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
@@ -125,6 +121,8 @@ namespace FluidSimulation
             state.buffers.activeParticleList = new ComputeBuffer(state.settings.Domain.ParticleCapacity, sizeof(uint), ComputeBufferType.Append);
             state.buffers.activeParticleCount = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
             state.buffers.particleDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.particleDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.particleDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
         }
         private void BindBuffers()
         {
@@ -141,10 +139,10 @@ namespace FluidSimulation
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.textures.deltaHu);
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.textures.deltaHv);
         }
-        public void ApplyAppearance(Material fluid, Material splash, Material ocean)
+        public void ApplyAppearance(Material surface, Material ocean)
         {
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
-            renderer.ApplyAppearance(fluid, splash, ocean);
+            renderer.ApplyAppearance(surface, ocean);
         }
 
         public void Dispose()

@@ -1,6 +1,5 @@
 using System;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using FluidSimulation;
 using UnityEditor;
 using UnityEngine;
@@ -16,11 +15,11 @@ public static class RefactorChecks
         try
         {
             var manager = obj.AddComponent<SimulationManager>();
-            JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"m_MaxParticles\":1234,\"m_PcgIterations\":7,\"m_IsoLevelTH\":0.37,\"m_RecordDiagnostics\":true}", manager);
+            JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"m_MaxParticles\":1234,\"m_PcgIterations\":7,\"m_McParticleRadius\":0.37,\"m_RecordDiagnostics\":true}", manager);
             Invoke(manager, "EnsureSettings");
             var settings = Get<OceanSimulationSettings>(manager, "settings");
             Require(settings.Domain.ParticleCapacity == 1234 && settings.Pressure.Iterations == 7 &&
-                Mathf.Approximately(settings.Surface.IsoLevel, 0.37f) && settings.Diagnostics.Record,
+                Mathf.Approximately(settings.Surface.ParticleRadius, 0.37f) && settings.Diagnostics.Record,
                 "Legacy simulation settings did not migrate.");
             settings.Pressure.Iterations = 9;
             Invoke(manager, "EnsureSettings");
@@ -34,18 +33,17 @@ public static class RefactorChecks
             try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
             Require(rejected, "Invalid grid settings were accepted.");
 
-            // SWEだけを上げてもAPIC描画用バッファの制限に当たらないことを確認する。
+            // SWEだけの解像度変更がAPIC粒子容量の検証に影響しないことを確認する。
             var resolution = new OceanSimulationSettings();
             resolution.Domain.SweCellsPerMeter = 4;
             resolution.Validate();
             resolution.Domain.ApicCellsPerMeter = 2;
-            resolution.Surface.CellsPerApicCell = 1;
             resolution.Validate();
-            resolution.Surface.CellsPerApicCell = 2;
+            resolution.Domain.ParticleCapacity = int.MaxValue;
             string sizeError = null;
             try { resolution.Validate(); } catch (ArgumentException error) { sizeError = error.Message; }
-            Require(sizeError != null && sizeError.Contains("三角形バッファ"),
-                "Oversized APIC surface did not identify the resource causing the failure.");
+            Require(sizeError != null && sizeError.Contains("APIC粒子バッファ"),
+                "Oversized APIC particle buffer did not identify the resource causing the failure.");
 
             var fft = obj.AddComponent<FFTManager>();
             JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"resolution\":512,\"windSpeed\":17,\"domainSizes\":[12,48,192]}", fft);
@@ -89,25 +87,24 @@ public static class RefactorChecks
             settings.Domain.SweCellsPerMeter = 1;
             settings.Domain.ApicCellsPerMeter = 1;
             settings.Domain.ParticleCapacity = 64;
-            settings.Surface.CellsPerApicCell = 1;
             settings.Pressure.Iterations = 2;
-            var swe = Load("SWESolver"); var apic = Load("APICSolver"); var vox = Load("Voxelizer");
-            CheckSurfaceDispatchArgs(vox);
-            CheckComponentLifecycle(settings, swe, apic, vox);
+            var swe = Load("SWESolver"); var apic = Load("APICSolver");
+            CheckParticleDrawArgs(apic);
+            CheckComponentLifecycle(settings, swe, apic);
             using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, Load("FFTSolver")))
             {
                 // 二つのセッションはシェーダーアセットを共有するが、実行状態とバッファは別々に持つ。
-                using (var first = new OceanSimulation(settings, swe, apic, vox, fft, 0, Vector3.zero, null, null, null, null))
-                using (var second = new OceanSimulation(settings, swe, apic, vox, fft, 0, Vector3.right * 50, null, null, null, null))
+                using (var first = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
+                using (var second = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.right * 50, null, null, null))
                 {
                     first.Tick(0, 0, Vector3.zero, default);
                     first.Tick(0.01f, 0.01f, Vector3.zero, default);
-                    uint[] idleVoxelArgs = new uint[3];
+                    uint[] idleDrawArgs = new uint[4];
                     var stateObject = Get<object>(first, "state");
                     var buffersObject = Get<object>(stateObject, "buffers");
-                    Get<ComputeBuffer>(buffersObject, "voxelDispatchArgs").GetData(idleVoxelArgs);
-                    Require(idleVoxelArgs[0] == 0 && idleVoxelArgs[1] == 0 && idleVoxelArgs[2] == 0,
-                        "An empty APIC region still dispatched full-grid voxel work.");
+                    Get<ComputeBuffer>(buffersObject, "particleDrawArgs").GetData(idleDrawArgs);
+                    Require(idleDrawArgs[0] == 0 && idleDrawArgs[1] == 1,
+                        "An empty APIC region still submitted particles for SSFR.");
                     second.Tick(0.01f, 0.01f, Vector3.right * 50, default);
                     first.Tick(0.01f, 0.01f, Vector3.right, default);
                     Require(first.WorldOffset != second.WorldOffset, "Sessions share their tracking state.");
@@ -118,7 +115,7 @@ public static class RefactorChecks
                 settings.Diagnostics.Record = true;
                 settings.Diagnostics.Warmup = 0;
                 settings.Pressure.Method = LinearSolverMethod.Jacobi;
-                using (var recreated = new OceanSimulation(settings, swe, apic, vox, fft, 0, Vector3.zero, null, null, null, null))
+                using (var recreated = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
                     recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
             }
             Require(errors == 0, "GPU smoke check logged errors.");
@@ -129,78 +126,31 @@ public static class RefactorChecks
         finally { Application.logMessageReceived -= onLog; }
     }
 
-    private static void CheckSurfaceDispatchArgs(ComputeShader asset)
+    private static void CheckParticleDrawArgs(ComputeShader asset)
     {
         var shader = UnityEngine.Object.Instantiate(asset);
-        using var count = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
-        using var voxel = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-        using var sweColumn = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-        using var marching = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-        using var splash = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
-        using var bounds = new ComputeBuffer(12, sizeof(int));
-        using var activeList = new ComputeBuffer(5, sizeof(uint));
-        using var particleBuffer = new ComputeBuffer(5, Marshal.SizeOf(typeof(APICParticle)));
+        using var dispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+        using var drawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
         try
         {
-            int setup = shader.FindKernel("SetupSurfaceDispatchArgs");
-            int accumulate = shader.FindKernel("AccumulateSurfaceBounds");
-            int finalize = shader.FindKernel("FinalizeSurfaceDispatchArgs");
-            shader.SetInts("_GridSize", 16, 8, 24);
-            shader.SetFloat("_CellSize", 1);
-            shader.SetVector("_WorldOffset", Vector4.zero);
-            shader.SetBuffer(setup, "_ActiveParticleCount", count);
-            shader.SetBuffer(setup, "_SurfaceBounds", bounds);
-            shader.SetBuffer(setup, "_SplashDrawArgs", splash);
-            shader.SetBuffer(accumulate, "_ActiveParticleCount", count);
-            shader.SetBuffer(accumulate, "_ActiveParticleList_R", activeList);
-            shader.SetBuffer(accumulate, "_ParticleBuffer", particleBuffer);
-            shader.SetBuffer(accumulate, "_SurfaceBounds", bounds);
-            shader.SetBuffer(finalize, "_SurfaceBounds", bounds);
-            shader.SetBuffer(finalize, "_VoxelDispatchArgs", voxel);
-            shader.SetBuffer(finalize, "_SweColumnDispatchArgs", sweColumn);
-            shader.SetBuffer(finalize, "_MarchingDispatchArgs", marching);
-            activeList.SetData(new uint[] { 0, 1, 2, 3, 4 });
-            var sample = new APICParticle { position = new Vector3(3.5f, 2.5f, -4.5f), mass = 1 };
-            particleBuffer.SetData(new[] { sample, sample, sample, sample, sample });
-
-            foreach (uint particles in new uint[] { 0, 5, 0 })
+            int kernel = shader.FindKernel("SetupDispatchArgs");
+            shader.SetBuffer(kernel, "_ParticleDispatchArgs", dispatchArgs);
+            shader.SetBuffer(kernel, "_ParticleDrawArgs", drawArgs);
+            foreach (uint count in new uint[] { 0, 5 })
             {
-                count.SetData(new uint[] { particles });
-                shader.Dispatch(setup, 1, 1, 1);
-                if (particles > 0) shader.Dispatch(accumulate, 1, 1, 1);
-                shader.Dispatch(finalize, 1, 1, 1);
-                uint[] voxelArgs = new uint[3];
-                uint[] sweColumnArgs = new uint[3];
-                uint[] marchingArgs = new uint[3];
-                uint[] splashArgs = new uint[4];
-                int[] surfaceBounds = new int[12];
-                voxel.GetData(voxelArgs);
-                sweColumn.GetData(sweColumnArgs);
-                marching.GetData(marchingArgs);
-                splash.GetData(splashArgs);
-                bounds.GetData(surfaceBounds);
-                Require(voxelArgs[0] == (particles == 0 ? 0u : 2u) &&
-                    voxelArgs[1] == (particles == 0 ? 0u : 1u) &&
-                    voxelArgs[2] == (particles == 0 ? 0u : 3u), "Voxel dispatch did not follow particle activity.");
-                Require(sweColumnArgs[0] == (particles == 0 ? 0u : 2u) &&
-                    sweColumnArgs[1] == (particles == 0 ? 0u : 1u) &&
-                    sweColumnArgs[2] == (particles == 0 ? 0u : 1u), "SWE column dispatch did not follow particle activity.");
-                Require(marchingArgs[0] == (particles == 0 ? 0u : 2u) &&
-                    marchingArgs[1] == (particles == 0 ? 0u : 2u) &&
-                    marchingArgs[2] == (particles == 0 ? 0u : 2u), "Marching dispatch did not follow particle activity.");
-                Require(surfaceBounds[6] == 0 && surfaceBounds[7] == 0 &&
-                    surfaceBounds[8] == (particles == 0 ? 0 : 4) &&
-                    surfaceBounds[9] == (particles == 0 ? 0 : 8) &&
-                    surfaceBounds[10] == (particles == 0 ? 0 : 7) &&
-                    surfaceBounds[11] == (particles == 0 ? 0 : 12), "Surface bounds did not follow the particles.");
-                Require(splashArgs[0] == particles * 6 && splashArgs[1] == 1 &&
-                    splashArgs[2] == 0 && splashArgs[3] == 0, "Splash draw count did not follow particle activity.");
+                dispatchArgs.SetData(new uint[] { count, 1, 1 });
+                shader.Dispatch(kernel, 1, 1, 1);
+                var output = new uint[4];
+                drawArgs.GetData(output);
+                Require(output[0] == count * 6 && output[1] == 1 &&
+                    output[2] == 0 && output[3] == 0,
+                    "SSFR draw arguments did not follow the active particle count.");
             }
         }
         finally { UnityEngine.Object.Destroy(shader); }
     }
 
-    private static void CheckComponentLifecycle(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic, ComputeShader vox)
+    private static void CheckComponentLifecycle(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic)
     {
         var obj = new GameObject("Component lifecycle check");
         obj.SetActive(false);
@@ -216,7 +166,7 @@ public static class RefactorChecks
             var manager = obj.AddComponent<SimulationManager>();
             Set(manager, "settingsVersion", 1);
             Set(manager, "settings", settings);
-            Set(manager, "sweCS", swe); Set(manager, "apicCS", apic); Set(manager, "voxelizerCS", vox);
+            Set(manager, "sweCS", swe); Set(manager, "apicCS", apic);
             Set(manager, "oceanGrid", grid); Set(manager, "fftOceanMaterial", material);
             manager.fftOcean = fft; manager.trackTarget = obj.transform;
             obj.SetActive(true);
@@ -240,7 +190,6 @@ public static class RefactorChecks
             "APICSolver" => "Assets/Main/Solvers/APIC/APICSolver.compute",
             "SWESolver" => "Assets/Main/Solvers/SWE/SWESolver.compute",
             "FFTSolver" => "Assets/Main/Solvers/FFT/FFTSolver.compute",
-            "Voxelizer" => "Assets/Main/Rendering/Voxelization/Voxelizer.compute",
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown compute shader")
         };
         return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);

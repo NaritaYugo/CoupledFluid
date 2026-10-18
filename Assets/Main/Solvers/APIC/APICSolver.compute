@@ -1,6 +1,5 @@
 #pragma kernel BuildActiveList
 #pragma kernel SetupDispatchArgs
-#pragma kernel SetupMeshDrawArgs
 #pragma kernel ClassifyPressureCells
 #pragma kernel BuildPressureMatrix
 #pragma kernel Advect
@@ -41,7 +40,7 @@ AppendStructuredBuffer<uint> _ActiveParticleListWrite;
 StructuredBuffer<uint> _ActiveParticleListRead;
 ByteAddressBuffer _ActiveParticleCount; 
 RWStructuredBuffer<uint> _ParticleDispatchArgs;
-RWStructuredBuffer<uint> _DrawArgsBuffer;
+RWStructuredBuffer<uint> _ParticleDrawArgs;
 Texture2D<float4> FFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1;
 Texture2D<float4> FFT_DispLOD2;
@@ -144,14 +143,14 @@ void BuildActiveList(uint3 id : SV_DispatchThreadID) {
 
 [numthreads(1, 1, 1)]
 void SetupDispatchArgs(uint3 id : SV_DispatchThreadID) {
-    _ParticleDispatchArgs[0] = (_ParticleDispatchArgs[0] + 63) / 64; 
+    uint activeCount = _ParticleDispatchArgs[0];
+    _ParticleDrawArgs[0] = activeCount * 6;
+    _ParticleDrawArgs[1] = 1;
+    _ParticleDrawArgs[2] = 0;
+    _ParticleDrawArgs[3] = 0;
+    _ParticleDispatchArgs[0] = (activeCount + 63) / 64;
     _ParticleDispatchArgs[1] = 1;
     _ParticleDispatchArgs[2] = 1;
-}
-
-[numthreads(1, 1, 1)]
-void SetupMeshDrawArgs(uint3 id : SV_DispatchThreadID) {
-    _DrawArgsBuffer[1] = _ActiveParticleCount.Load(0) * 3; 
 }
 
 // ==========================================

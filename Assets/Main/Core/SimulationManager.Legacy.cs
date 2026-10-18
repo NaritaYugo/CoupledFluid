@@ -20,10 +20,7 @@ public partial class SimulationManager
     [SerializeField, HideInInspector] private float m_ToSweVerticalMomTransfer = 0.1f;
     [SerializeField, HideInInspector] private float mouseRadius = 3f;
     [SerializeField, HideInInspector] private float mouseForce = 3f;
-    [SerializeField, HideInInspector] private float m_SplashStretchTH = 10f;
     [SerializeField, HideInInspector] private float m_McParticleRadius = 1.5f;
-    [SerializeField, HideInInspector] private float m_IsoLevelTH = 0.2f;
-    [SerializeField, HideInInspector] private int m_McCellsPerApicCell = 2;
     [SerializeField, HideInInspector] private bool m_RecordDiagnostics = false;
     [SerializeField, HideInInspector] private float m_DiagnosticsInterval = 1f;
     [SerializeField, HideInInspector] private float m_DiagnosticsWarmup = 3f;
@@ -46,10 +43,7 @@ public partial class SimulationManager
         settings.Coupling.VerticalMomentumTransfer = m_ToSweVerticalMomTransfer;
         settings.Interaction.Radius = mouseRadius;
         settings.Interaction.Force = mouseForce;
-        settings.Surface.SplashSpeedThreshold = m_SplashStretchTH;
         settings.Surface.ParticleRadius = m_McParticleRadius;
-        settings.Surface.IsoLevel = m_IsoLevelTH;
-        settings.Surface.CellsPerApicCell = m_McCellsPerApicCell;
         settings.Diagnostics.Record = m_RecordDiagnostics;
         settings.Diagnostics.Interval = m_DiagnosticsInterval;
         settings.Diagnostics.Warmup = m_DiagnosticsWarmup;
