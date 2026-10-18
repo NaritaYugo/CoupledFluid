@@ -71,7 +71,7 @@ float GetFFTSurfaceY(float2 worldPos) {
 }
 
 
-inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
+inline float GetSWEAirFraction(uint3 apic_id) {
     float3 apic_origin = GetAPICOrigin();
     float2 cell_world_pos = apic_origin.xy + (float2(apic_id.x, apic_id.y) + 0.5f) * _dxApic;
     float2 swe_local_pos = cell_world_pos - _WorldOffset;
@@ -80,29 +80,21 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
     
     float smoothed_h = 0;
-    float smoothed_hu = 0;
-    float smoothed_hv = 0;
-    float weight_sum = 0;
 
     [unroll] for (int i = -1; i <= 1; i++)
     [unroll] for (int j = -1; j <= 1; j++) {
         int nx = clamp(swe_x + i, 0, (int)_SweGridRes.x - 1);
         int ny = clamp(swe_y + j, 0, (int)_SweGridRes.y - 1);
-        float4 n_swe = _SweState_R.Load(int3(nx, ny, 0));
+        float h = _SweState_R.Load(int3(nx, ny, 0)).x;
         float w = 1;
         if (i == 0 && j == 0) {
             w = 4;
         } else if (abs(i) + abs(j) == 1) {
             w = 2;
         }
-        smoothed_h += n_swe.x * w;
-        smoothed_hu += n_swe.y * w;
-        smoothed_hv += n_swe.z * w;
-        weight_sum += w;
+        smoothed_h += h * w;
     }
-    smoothed_h /= weight_sum;
-    smoothed_hu /= weight_sum;
-    smoothed_hv /= weight_sum;
+    smoothed_h /= 16.0f;
 
     float z_bottom = apic_origin.z + apic_id.z * _dxApic;
 
@@ -111,10 +103,7 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
     float swe_surface_y = b_c + smoothed_h + fft_y;
 
     float phi = clamp((swe_surface_y - z_bottom) / _dxApic, 0, 1);
-    float theta = 1 - phi;
-    float u_swe = (smoothed_h > 0.001f) ? smoothed_hu / smoothed_h : 0;
-    float v_swe = (smoothed_h > 0.001f) ? smoothed_hv / smoothed_h : 0;
-    return float4(u_swe, v_swe, 0, theta);
+    return 1 - phi;
 }
 
 
@@ -347,13 +336,16 @@ void NormalizeVel (uint3 id : SV_DispatchThreadID) {
 [numthreads(8, 8, 8)]
 void Divergence (uint3 id : SV_DispatchThreadID) {
     if (any(id >= (uint3)_ApicGridRes)) return;
-    if (IsObstacle(id)) return;
-
-    float4 center_info = GetSWEBoundaryInfo(id);
-    float theta_c = center_info.w;
 
     float mass = (float)_ApicCellMassRead.Load(int4(id, 0)) / ATOMIC_SCALE;
-    if (mass <= 0.0001f || theta_c < 0.001f) {
+    if (mass <= 0.0001f) {
+        _ApicDivergence[id] = 0;
+        return;
+    }
+    if (IsObstacle(id)) return;
+
+    float theta_c = GetSWEAirFraction(id);
+    if (theta_c < 0.001f) {
         _ApicDivergence[id] = 0;
         return;
     }

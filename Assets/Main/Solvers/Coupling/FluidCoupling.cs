@@ -34,7 +34,6 @@ namespace FluidSimulation
             state.sweCS.SetFloat("conversion_rate_multiplier", state.settings.Coupling.SublimationRate);
             state.sweCS.SetFloat("push_z_multiplier", state.settings.Coupling.VerticalVelocityMultiplier);
             state.sweCS.SetFloat("splash_velocity_multiplier", state.settings.Coupling.SplashVelocityMultiplier);
-            state.sweCS.SetInt("max_particles", state.settings.Domain.ParticleCapacity);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweState_R", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweState_W", state.textures.sweStateWrite);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ApicParticle", state.buffers.apicParticle);

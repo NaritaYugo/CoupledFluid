@@ -25,9 +25,6 @@ Texture2D<float4> FFT_DispLOD2;
 float FFT_Size0, FFT_Size1, FFT_Size2;
 
 
-uint sweTileSize; 
-uint2 tileCount;  
-uint max_particles;
 float fr_threshold;
 float grad_threshold;
 float laplacian_threshold;
@@ -65,20 +62,12 @@ void StoreSwe(uint2 cell, SWECell state) {
     _SweState_W[cell] = float4(state.h, state.hu, state.hv, state.foam);
 }
 
-inline float random(float2 uv) {
-    return frac(sin(dot(uv, float2(12.9898f, 78.233f))) * 43758.5453f);
-}
-
 // MinModリミッター
 inline float MinMod(float a, float b) {
     return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
 }
 
 inline float2 MinMod(float2 a, float2 b) {
-    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
-}
-
-inline float3 MinMod(float3 a, float3 b) {
     return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
 }
 
@@ -126,10 +115,7 @@ float3 GetSWEState(int cx, int cy) {
 
 inline float2 GetVelocity(float h, float hu, float hv) {
     if (h < H_MIN) return float2(0, 0);
-    
-    float h2 = h * h;
-    float den = h2 + max(h2, 1e-6f);
-    return float2((2.0f * h * hu) / den, (2.0f * h * hv) / den);
+    return float2(hu, hv) / h;
 }
 
 // フラックス
@@ -422,7 +408,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     float smooth_h = 0;
     float smooth_hu = 0;
     float smooth_hv = 0;
-    float weight_sum = 0;
+    // 中心・上下左右・斜めの重みの合計は1
     [unroll]
     for (int i = -1; i <= 1; i++) {
         [unroll]
@@ -439,10 +425,8 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             smooth_h += n_swe.h * w;
             smooth_hu += n_swe.hu * w;
             smooth_hv += n_swe.hv * w;
-            weight_sum += w;
         }
     }
-    smooth_h /= weight_sum; smooth_hu /= weight_sum; smooth_hv /= weight_sum;
 
     float safe_dx = max(_dxSwe, 0.001f);
     float safe_h = max(smooth_h, 0.001f);
@@ -502,7 +486,6 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
         uint p_len, p_stride;
         _ApicParticle.GetDimensions(p_len, p_stride);
-        if (p_len == 0) p_len = 1000000;
         
         uint start_idx;
         InterlockedAdd(_ParticleCounter[0], count, start_idx);
