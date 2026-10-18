@@ -106,8 +106,7 @@ inline float4 GetSWEBoundaryInfo(uint3 apic_id) {
 
     float z_bottom = apic_origin.z + apic_id.z * _dxApic;
 
-    int flipped_y = (int)_SweGridRes.y - 1 - swe_y;
-    float b_c = TerrainHeightMap.Load(int3(swe_x, flipped_y, 0)).r;
+    float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
     float fft_y = GetFFTSurfaceY(cell_world_pos);
     float swe_surface_y = b_c + smoothed_h + fft_y;
 
@@ -189,8 +188,8 @@ void Advect (uint3 id : SV_DispatchThreadID) {
     float2 swe_local_pos = p.position.xy - _WorldOffset;
     int swe_x = clamp((int)floor(swe_local_pos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
 
-    int flipped_y = (int)_SweGridRes.y - 1 - clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
-    float b_c = TerrainHeightMap.Load(int3(swe_x, flipped_y, 0)).r;
+    int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
+    float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
 
     // パーティクルが地面より下に潜ったら、地面の上に押し上げて減速させる
     if (p.position.z < b_c) {
@@ -237,8 +236,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
     p.age += _dtApic;
 
-    int flipped_y = (int)_SweGridRes.y - 1 - cy_center;
-    float b_c = TerrainHeightMap.Load(int3(cx_center, flipped_y, 0)).r;
+    float b_c = TerrainHeightMap.Load(int3(cx_center, cy_center, 0)).r;
     float2 cell_world_pos = _WorldOffset + float2(cx_center, cy_center) * _dxSwe;
     float fft_y = GetFFTSurfaceY(cell_world_pos);
     float current_surface_z = b_c + _SweState_R.Load(int3(cx_center, cy_center, 0)).x + fft_y;

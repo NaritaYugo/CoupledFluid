@@ -419,16 +419,6 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    float speed_sq = current.hu * current.hu + current.hv * current.hv;
-    float h_sq = current.h * current.h;
-    
-    // フルード数で簡易判定して早期リターン
-    float fr_sq_threshold = fr_threshold * fr_threshold;
-    if (speed_sq < fr_sq_threshold * GRAVITY * current.h) { 
-        StoreSwe(id.xy, current);
-        return; 
-    }
-
     float smooth_h = 0;
     float smooth_hu = 0;
     float smooth_hv = 0;

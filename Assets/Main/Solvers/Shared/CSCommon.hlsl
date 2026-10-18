@@ -61,8 +61,7 @@ inline bool IsObstacle(uint3 id) {
     int swe_x = clamp((int)floor(swe_local_pos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
     int swe_y = clamp((int)floor(swe_local_pos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
     
-    int flipped_y = (int)_SweGridRes.y - 1 - swe_y;
-    float b_c = TerrainHeightMap.Load(int3(swe_x, flipped_y, 0)).r;
+    float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
     float z_bottom = apic_origin.z + id.z * _dxApic;
     
     // SWEの水深(h_swe)は含めず、純粋な地形のみを障害物とする
