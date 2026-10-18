@@ -626,10 +626,12 @@ MonoBehaviour:
       Radius: 3
       Force: 3
     Surface:
+      Mode: 1
       SplashSpeedThreshold: 10
-      ParticleRadius: 1.5
+      ParticleRadius: 0.9
       IsoLevel: 0.2
       CellsPerApicCell: 2
+      ScreenSpaceBlurRadius: 1.5
     Diagnostics:
       Record: 0
       Interval: 1

@@ -88,6 +88,7 @@ Material:
     - _QueueControl: 1
     - _QueueOffset: 0
     - _ReflectionStrength: 0.5
+    - _SSFROpacity: 0.85
     - _RelectionIntensity: 1.5
     - _Tranparency: 0.7
     - _dx_swe: 0.5

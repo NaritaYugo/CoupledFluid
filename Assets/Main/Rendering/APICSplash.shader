@@ -26,6 +26,7 @@ Shader "APICSplash"
             #pragma fragment frag
             #pragma target 5.0
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             struct APICParticle {
                 float3 position;    float mass;
@@ -38,10 +39,15 @@ Shader "APICSplash"
             StructuredBuffer<APICParticle> _ApicParticle;
             StructuredBuffer<uint> _ActiveParticleListRead;
             Texture3D<float> _VoxelFinalDensity;
+            Texture2D<float4> _SweStateRead;
+            Texture2D<float> TerrainHeightMap;
             
             float2 _WorldOffset;
             float3 _GridSize;
             float _CellSize;
+            float2 _SweGridRes;
+            float _dxSwe;
+            float _UseVoxelDensity;
             float _MinSize;
             float _MaxSize;
             float4 _SplashColor;
@@ -54,6 +60,7 @@ Shader "APICSplash"
                 float4 pos : SV_POSITION; 
                 float2 uv : TEXCOORD0; 
                 float sparkle : TEXCOORD1; 
+                float eyeDepth : TEXCOORD2;
             };
 
             Varyings vert (uint vertexID : SV_VertexID) {
@@ -70,21 +77,31 @@ Shader "APICSplash"
                 int3 idx_zup = (int3)round(localPos_zup / _CellSize);
                 int3 gridSize = (int3)_GridSize;
 
-                float density = 0.0;
-                if (all(idx_zup >= 0) && all(idx_zup < gridSize)) {
-                    density = _VoxelFinalDensity.Load(int4(idx_zup, 0));
+                float density = 0.0f;
+                float seaHeight = -1e30f;
+                if (_UseVoxelDensity > 0.5f) {
+                    if (all(idx_zup >= 0) && all(idx_zup < gridSize))
+                        density = _VoxelFinalDensity.Load(int4(idx_zup, 0));
+                } else {
+                    int2 sweId = clamp(int2((p.position.xy - _WorldOffset) / _dxSwe),
+                        0, int2(_SweGridRes) - 1);
+                    seaHeight = _SweStateRead.Load(int3(sweId, 0)).x +
+                        TerrainHeightMap.Load(int3(sweId, 0));
                 }
 
                 float3 unityPos = float3(p.position.x, p.position.z, p.position.y);
                 float3 unityVel = float3(p.velocity.x, p.velocity.z, p.velocity.y);
                 float speed_particle = length(unityVel);
                 
-                bool isSplash = (density < _IsoLevel * 0.8f) && (speed_particle > _SpeedThreshold);
+                bool isSplash = speed_particle > _SpeedThreshold &&
+                    ((_UseVoxelDensity > 0.5f && density < _IsoLevel * 0.8f) ||
+                    (_UseVoxelDensity <= 0.5f && p.position.z > seaHeight + _CellSize));
 
                 if (p.mass <= 0.0f || !isSplash) {
                     OUT.pos = float4(0.0, -99999.0, 0.0, 1.0);
                     OUT.uv = float2(0.0, 0.0);
                     OUT.sparkle = 0.0;
+                    OUT.eyeDepth = 0.0;
                     return OUT;
                 }
 
@@ -125,10 +142,16 @@ Shader "APICSplash"
                 viewPos.xy += offset;
 
                 OUT.pos = mul(UNITY_MATRIX_P, float4(viewPos, 1.0));
+                OUT.eyeDepth = -viewPos.z;
                 return OUT;
             }
 
             float4 frag (Varyings i) : SV_Target {
+                if (_UseVoxelDensity < 0.5f) {
+                    float2 screenUV = GetNormalizedScreenSpaceUV(i.pos.xy);
+                    float sceneDepth = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
+                    if (i.eyeDepth >= sceneDepth - 0.02f) discard;
+                }
                 float shape = abs(i.uv.x) + abs(i.uv.y);
                 if (shape > 1.0f) discard;
 

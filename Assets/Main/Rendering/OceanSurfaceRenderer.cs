@@ -1,14 +1,25 @@
 using System;
 using UnityEngine;
+using UnityEngine.Rendering;
 namespace FluidSimulation
 {
     internal sealed class OceanSurfaceRenderer : IDisposable
     {
+        internal static OceanSurfaceRenderer ActiveScreenSpace { get; private set; }
+        internal SimulationState State => state;
+        internal Material FluidMaterial => fluidMeshMaterial;
+        internal Material SplashMaterial => splashMaterial;
+        internal Material OceanMaterial => fftOceanMaterial;
+        internal bool HasScreenSpaceParticles => hasScreenSpaceParticles;
+
         private readonly SimulationState state;
         private readonly OceanGridGenerator grid;
         private readonly Material fluidMeshMaterial, splashMaterial, fftOceanMaterial;
         private Material pendingFluid, pendingSplash, pendingOcean;
         private bool appearancePending;
+        private AsyncGPUReadbackRequest activeCountRequest;
+        private bool activeCountRequestPending;
+        private bool hasScreenSpaceParticles = true;
 
         public void ApplyAppearance(Material fluid, Material splash, Material ocean)
         {
@@ -49,7 +60,11 @@ namespace FluidSimulation
         }
         public void Initialize()
         {
-
+            bool marchingCubes = state.settings.Surface.Mode == SurfaceSettings.RenderMode.MarchingCubes;
+            state.buffers.splashDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
+            state.buffers.splashDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
+            state.buffers.surfaceBounds = new ComputeBuffer(12, sizeof(int));
+            if (!marchingCubes) return;
 
             state.buffers.edgeTable = new ComputeBuffer(256, sizeof(int));
             state.buffers.edgeTable.SetData(MarchingCubesTables.EdgeTable);
@@ -65,12 +80,9 @@ namespace FluidSimulation
             state.buffers.voxelDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
             state.buffers.sweColumnDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
             state.buffers.marchingDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-            state.buffers.splashDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
-            state.buffers.surfaceBounds = new ComputeBuffer(12, sizeof(int));
             state.buffers.voxelDispatchArgs.SetData(new uint[] { 0, 0, 0 });
             state.buffers.sweColumnDispatchArgs.SetData(new uint[] { 0, 0, 0 });
             state.buffers.marchingDispatchArgs.SetData(new uint[] { 0, 0, 0 });
-            state.buffers.splashDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
 
             state.buffers.edgeToVertexTable = new ComputeBuffer(12, sizeof(int) * 2);
             // エッジ番号から頂点番号を引くLUT
@@ -111,6 +123,17 @@ namespace FluidSimulation
                 state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_SplashDrawArgs", state.buffers.splashDrawArgs);
                 state.voxelizerCS.SetBuffer(state.voxKernels.SetupSurfaceDispatchArgs, "_SurfaceBounds", state.buffers.surfaceBounds);
                 state.voxelizerCS.Dispatch(state.voxKernels.SetupSurfaceDispatchArgs, 1, 1, 1);
+
+                if (state.settings.Surface.Mode == SurfaceSettings.RenderMode.ScreenSpace)
+                {
+                    UpdateScreenSpaceActivity();
+                    BindOceanMaterial();
+                    BindSplashMaterial(false, voxelGridRes, currentCellSize);
+                    ActiveScreenSpace = this;
+                    return;
+                }
+
+                if (ReferenceEquals(ActiveScreenSpace, this)) ActiveScreenSpace = null;
 
                 state.voxelizerCS.SetBuffer(state.voxKernels.AccumulateSurfaceBounds, "_ActiveParticleCount", state.buffers.activeParticleCount);
                 state.voxelizerCS.SetBuffer(state.voxKernels.AccumulateSurfaceBounds, "_ActiveParticleListRead", state.buffers.activeParticleList);
@@ -204,22 +227,51 @@ namespace FluidSimulation
             // 飛沫（スプラッシュ）のビルボード描画
             if (splashMaterial != null && state.buffers.apicParticle != null)
             {
-                splashMaterial.SetVector("_GridSize", new Vector4(voxelGridRes.x, voxelGridRes.y, voxelGridRes.z, 0));
-                splashMaterial.SetFloat("_CellSize", currentCellSize);
-                splashMaterial.SetFloat("_SpeedThreshold", state.settings.Surface.SplashSpeedThreshold);
-                splashMaterial.SetBuffer("_ApicParticle", state.buffers.apicParticle);
-                splashMaterial.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
-                splashMaterial.SetVector("_WorldOffset", state.worldOffset);
-
-                if (state.textures.voxelFinalDensity != null)
-                {
-                    splashMaterial.SetTexture("_VoxelFinalDensity", state.textures.voxelFinalDensity);
-                    splashMaterial.SetFloat("_IsoLevel", state.settings.Surface.IsoLevel);
-                }
+                BindSplashMaterial(true, voxelGridRes, currentCellSize);
                 Graphics.DrawProceduralIndirect(splashMaterial, new Bounds(new Vector3(state.worldOffset.x, 0, state.worldOffset.y), Vector3.one * 1000), MeshTopology.Triangles, state.buffers.splashDrawArgs, 0);
             }
 
             // SWEとFFTの描画
+            BindOceanMaterial();
+        }
+
+        private void BindSplashMaterial(bool useVoxelDensity, Vector3Int voxelGridRes, float currentCellSize)
+        {
+            if (splashMaterial == null) return;
+            splashMaterial.SetVector("_GridSize", new Vector4(voxelGridRes.x, voxelGridRes.y, voxelGridRes.z, 0));
+            splashMaterial.SetFloat("_CellSize", currentCellSize);
+            splashMaterial.SetFloat("_SpeedThreshold", state.settings.Surface.SplashSpeedThreshold);
+            splashMaterial.SetFloat("_UseVoxelDensity", useVoxelDensity ? 1f : 0f);
+            splashMaterial.SetFloat("_dxSwe", state.dxSwe);
+            splashMaterial.SetVector("_SweGridRes", new Vector4(state.sweGridRes.x, state.sweGridRes.y, 0, 0));
+            splashMaterial.SetBuffer("_ApicParticle", state.buffers.apicParticle);
+            splashMaterial.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
+            splashMaterial.SetVector("_WorldOffset", state.worldOffset);
+            if (state.textures.voxelFinalDensity != null)
+                splashMaterial.SetTexture("_VoxelFinalDensity", state.textures.voxelFinalDensity);
+            if (state.textures.sweStateRead != null)
+                splashMaterial.SetTexture("_SweStateRead", state.textures.sweStateRead);
+            if (state.terrainHeightMap != null)
+                splashMaterial.SetTexture("TerrainHeightMap", state.terrainHeightMap);
+            splashMaterial.SetFloat("_IsoLevel", state.settings.Surface.IsoLevel);
+        }
+
+        private void UpdateScreenSpaceActivity()
+        {
+            // GPUカウンタを非同期で読み、粒子ゼロのときは全画面パスを発行しない。
+            if (activeCountRequestPending)
+            {
+                if (!activeCountRequest.done) return;
+                if (!activeCountRequest.hasError)
+                    hasScreenSpaceParticles = activeCountRequest.GetData<uint>()[0] > 0;
+                activeCountRequestPending = false;
+            }
+            activeCountRequest = AsyncGPUReadback.Request(state.buffers.activeParticleCount);
+            activeCountRequestPending = true;
+        }
+
+        private void BindOceanMaterial()
+        {
             if (fftOceanMaterial != null)
             {
                 if (state.fftOcean != null && state.fftOcean.IsReady)
@@ -247,6 +299,8 @@ namespace FluidSimulation
         }
         public void Dispose()
         {
+            if (ReferenceEquals(ActiveScreenSpace, this)) ActiveScreenSpace = null;
+            if (activeCountRequestPending) activeCountRequest.WaitForCompletion();
             if (grid != null) grid.ReleaseSurface(this);
             UnityEngine.Object.Destroy(fluidMeshMaterial);
             UnityEngine.Object.Destroy(splashMaterial);

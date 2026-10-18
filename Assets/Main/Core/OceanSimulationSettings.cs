@@ -25,12 +25,14 @@ namespace FluidSimulation
             Surface.CellsPerApicCell <= 0 || Pressure.Iterations < 1)
                 throw new ArgumentException("Domain, resolution, capacity and iteration counts must be positive.");
             if (Interaction.Radius <= 0 || Surface.ParticleRadius <= 0 || Surface.IsoLevel <= 0 ||
+            Surface.ScreenSpaceBlurRadius <= 0 || !Enum.IsDefined(typeof(SurfaceSettings.RenderMode), Surface.Mode) ||
             Diagnostics.Interval < 0.25f || Diagnostics.Warmup < 0)
                 throw new ArgumentException("Invalid interaction, surface or recording settings.");
             RequireFinite(Coupling.FroudeThreshold, Coupling.GradientThreshold, Coupling.LaplacianThreshold,
                 Coupling.SublimationRate, Coupling.VerticalVelocityMultiplier, Coupling.SplashVelocityMultiplier,
                 Coupling.HorizontalMomentumTransfer, Coupling.VerticalMomentumTransfer, Interaction.Radius,
                 Interaction.Force, Surface.SplashSpeedThreshold, Surface.ParticleRadius, Surface.IsoLevel,
+                Surface.ScreenSpaceBlurRadius,
                 Diagnostics.Interval, Diagnostics.Warmup);
             if (!Enum.IsDefined(typeof(LinearSolverMethod), Pressure.Method) ||
                 !float.IsFinite(Pressure.DiagonalShift) || Pressure.DiagonalShift < 1e-5f ||
@@ -55,7 +57,7 @@ namespace FluidSimulation
 
                     long marchingCells = Math.Max(0, voxelX - 1) * Math.Max(0, voxelY - 1) * Math.Max(0, voxelZ - 1);
                     long triangleBytes = marchingCells * 5 * 60;
-                    if (triangleBytes > int.MaxValue)
+                    if (Surface.Mode == SurfaceSettings.RenderMode.MarchingCubes && triangleBytes > int.MaxValue)
                         throw new ArgumentException(
                             $"APIC描画用の三角形バッファが {triangleBytes / 1073741824.0:F2} GiB 必要です（ボクセル {voxelX}×{voxelY}×{voxelZ}、単一バッファの上限約2 GiB）。" +
                             " Surface.CellsPerApicCell、Domain.ApicCellsPerMeter、またはDomain.Lengthを下げてください。SWE解像度はこのバッファに影響しません。");
@@ -132,11 +134,17 @@ namespace FluidSimulation
     [Serializable]
     public sealed class SurfaceSettings
     {
+        public enum RenderMode { MarchingCubes, ScreenSpace }
+
+        [Tooltip("APIC水面の描画方法。ScreenSpaceは粒子の深度から画面上で水面を復元する。")]
+        public RenderMode Mode = RenderMode.ScreenSpace;
         public float SplashSpeedThreshold = 10f;
-        public float ParticleRadius = 1.5f;
+        [Tooltip("描画上の粒子半径。SSFRの濃さはAPICMeshマテリアルで別に調整する。")]
+        public float ParticleRadius = 0.9f;
         public float IsoLevel = 0.2f;
         [Tooltip("APICセル1辺あたりの描画ボクセル数。APIC解像度を上げるときは、この値を下げると描画用バッファを抑えられる。")]
         public int CellsPerApicCell = 2;
+        [Range(0.5f, 3f)] public float ScreenSpaceBlurRadius = 1.5f;
     }
 
     [Serializable]

@@ -13,6 +13,7 @@ Shader "REIMU/APICMesh"
         _CausticsIntensity ("Caustics Intensity", Float) = 1
         _CausticsTexSize ("Caustics Texture Scale", Float) = 1
         _Density ("Water Density / Alpha", Float) = 0
+        _SSFROpacity ("SSFR Water Opacity", Range(0, 1)) = 0.85
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 0.5
     }
 
