@@ -10,6 +10,7 @@
 
 #include "../../Solvers/Shared/CSCommon.hlsl"
 #include "../../Solvers/Shared/Constants.hlsl"
+#include "../../Solvers/Math/TrilinearWeights.hlsl"
 
 struct Triangle {
     float3 v0, v1, v2;
@@ -49,25 +50,13 @@ RWStructuredBuffer<int> _SurfaceBounds;
 static const int SurfaceRenderMargin = 3;
 static const int SurfaceWorkMargin = 6;
 
-inline float3 GetVoxelOrigin() {
-    return float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f);
-}
+float3 GetVoxelOrigin() { return float3(_WorldOffset, -_GridSize.z * _CellSize * 0.5f); }
 
-int3 WorkMin() {
-    return int3(_SurfaceBounds[0], _SurfaceBounds[1], _SurfaceBounds[2]);
-}
+int3 WorkMin() { return int3(_SurfaceBounds[0], _SurfaceBounds[1], _SurfaceBounds[2]); }
+int3 WorkMax() { return int3(_SurfaceBounds[3], _SurfaceBounds[4], _SurfaceBounds[5]); }
 
-int3 WorkMax() {
-    return int3(_SurfaceBounds[3], _SurfaceBounds[4], _SurfaceBounds[5]);
-}
-
-int3 RenderMin() {
-    return int3(_SurfaceBounds[6], _SurfaceBounds[7], _SurfaceBounds[8]);
-}
-
-int3 RenderMax() {
-    return int3(_SurfaceBounds[9], _SurfaceBounds[10], _SurfaceBounds[11]);
-}
+int3 RenderMin() { return int3(_SurfaceBounds[6], _SurfaceBounds[7], _SurfaceBounds[8]); }
+int3 RenderMax() { return int3(_SurfaceBounds[9], _SurfaceBounds[10], _SurfaceBounds[11]); }
 
 [numthreads(1, 1, 1)]
 void SetupSurfaceDispatchArgs(uint3 id : SV_DispatchThreadID) {
@@ -215,10 +204,7 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
         [unroll] for (int z = 0; z <= 1; z++)
         [unroll] for (int y = 0; y <= 1; y++)
         [unroll] for (int x = 0; x <= 1; x++) {
-            float wx = x == 0 ? 1.0f - f.x : f.x;
-            float wy = y == 0 ? 1.0f - f.y : f.y;
-            float wz = z == 0 ? 1.0f - f.z : f.z;
-            float weight = wx * wy * wz;
+            float weight = TrilinearWeight(f, int3(x, y, z));
             InterlockedAdd(_VoxelDensity[baseIdx + int3(x, y, z)], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
         }
     } else {
@@ -229,10 +215,7 @@ void SplatParticles(uint3 id : SV_DispatchThreadID) {
             int3 voxelIdx = baseIdx + int3(x, y, z);
             if (any(voxelIdx < 0) || any(voxelIdx >= _GridSize)) continue;
 
-            float wx = x == 0 ? 1.0f - f.x : f.x;
-            float wy = y == 0 ? 1.0f - f.y : f.y;
-            float wz = z == 0 ? 1.0f - f.z : f.z;
-            float weight = wx * wy * wz;
+            float weight = TrilinearWeight(f, int3(x, y, z));
             InterlockedAdd(_VoxelDensity[voxelIdx], (int)(weight * p.mass * densityBoost * ATOMIC_SCALE));
         }
     }
@@ -295,10 +278,8 @@ void BlurSevenPoint(uint3 localId : SV_DispatchThreadID) {
     float neighbors = 0;
     int3 offsets[6] = {I3x, -I3x, I3y, -I3y, I3z, -I3z};
 
-    [unroll] for (int i = 0; i < 6; ++i) {
-        int3 nextId = clamp(id + offsets[i], 0, _GridSize - 1);
-        neighbors += (float)_VoxelDensity[nextId];
-    }
+    [unroll] for (int i = 0; i < 6; ++i)
+        neighbors += (float)_VoxelDensity[clamp(id + offsets[i], 0, _GridSize - 1)];
 
     _VoxelFinalDensity[id] = (center * 0.5f + neighbors / 12.0f) / ATOMIC_SCALE;
 }
@@ -354,15 +335,13 @@ float SampleDensityTrilinear(float3 world_pos_zup) {
 }
 
 // 飛沫と水を分けるために少し離れた球面上をサンプルする
-// すぐ隣をサンプルするとすべて同じ値になってしまう。
+// すぐ隣をサンプルするとすべて同じ値になってしまう
 float GetAeration(float3 pos_zup, float radius) {
-    float sum = 0.0f;
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(radius, 0, 0)));
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(-radius, 0, 0)));
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, radius, 0)));
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, -radius, 0)));
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, 0, radius)));
-    sum += smoothstep(0.0f, _IsoLevel * 2.0f, SampleDensityTrilinear(pos_zup + float3(0, 0, -radius)));
+    float sum = 0;
+    int3 offsets[6] = {I3x, -I3x, I3y, -I3y, I3z, -I3z};
+
+    [unroll] for (int i = 0; i < 6; ++i)
+        sum += smoothstep(0, _IsoLevel * 2, SampleDensityTrilinear(pos_zup + offsets[i] * radius));
     
     // [0.0(飛沫), 3.0(水)]を[0.0(水), 1.0(飛沫)]へ変換する
     return saturate(1.0f - (sum / 3.0f));

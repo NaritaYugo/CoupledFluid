@@ -2,21 +2,11 @@
 #define REIMU_APIC_GRID_FIELDS_INCLUDED
 
 #include "../Shared/Constants.hlsl"
+#include "TrilinearWeights.hlsl"
 
 // APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする
 // セル中心は(i + 0.5, j + 0.5, k + 0.5)。各面の位置はオフセットだけが異なり、
 // 保存領域には端の面も含める。これらの型はSWEに依存しないため、呼び出す前にワールド座標を変換する
-
-float QuadraticWeight(float distanceFromSample)
-{
-    float distance = abs(distanceFromSample);
-    if (distance < 0.5) return 0.75 - distance * distance;
-    if (distance < 1.5) {
-        float shoulder = 1.5 - distance;
-        return 0.5 * shoulder * shoulder;
-    }
-    return 0;
-}
 
 float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize)
 {
@@ -34,14 +24,15 @@ struct ScalarScatter3D
     void Add(float3 gridPosition, float value, float atomicScale)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        int3 baseIndex = (int3)floor(coordinate);
+        float3 fraction = frac(coordinate);
 
-        [unroll] for (int z = -1; z <= 1; z++)
-        [unroll] for (int y = -1; y <= 1; y++)
-        [unroll] for (int x = -1; x <= 1; x++) {
-            int3 index = baseIndex + int3(x, y, z);
-            float3 d = coordinate - index;
-            float weight = QuadraticWeight(d.x) * QuadraticWeight(d.y) * QuadraticWeight(d.z);
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            int3 corner = int3(x, y, z);
+            int3 index = baseIndex + corner;
+            float weight = TrilinearWeight(fraction, corner);
             int fixedValue = (int)round(value * weight * atomicScale);
             if (fixedValue != 0)
                 InterlockedAdd(tex[clamp(index, 0, dimensions - 1)], fixedValue);
@@ -63,14 +54,15 @@ struct FaceScatter3D
         float3 affineRow, float atomicScale)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        int3 baseIndex = (int3)floor(coordinate);
+        float3 fraction = frac(coordinate);
 
-        [unroll] for (int z = -1; z <= 1; z++)
-        [unroll] for (int y = -1; y <= 1; y++)
-        [unroll] for (int x = -1; x <= 1; x++) {
-            int3 index = baseIndex + int3(x, y, z);
-            float3 d = coordinate - index;
-            float interpolationWeight = QuadraticWeight(d.x) * QuadraticWeight(d.y) * QuadraticWeight(d.z);
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            int3 corner = int3(x, y, z);
+            int3 index = baseIndex + corner;
+            float interpolationWeight = TrilinearWeight(fraction, corner);
             float weightedMass = mass * interpolationWeight;
             int fixedWeight = (int)round(weightedMass * atomicScale);
             if (fixedWeight == 0) continue;
@@ -124,43 +116,37 @@ struct ScalarField3D
     float Sample(float3 gridPosition)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        int3 baseIndex = (int3)floor(coordinate);
+        float3 fraction = frac(coordinate);
         float value = 0;
-        float totalWeight = 0;
-        [unroll] for (int z = -1; z <= 1; z++)
-        [unroll] for (int y = -1; y <= 1; y++)
-        [unroll] for (int x = -1; x <= 1; x++) {
-            int3 index = baseIndex + int3(x, y, z);
-            float3 d = coordinate - index;
-            float weight = QuadraticWeight(d.x) * QuadraticWeight(d.y) * QuadraticWeight(d.z);
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            int3 corner = int3(x, y, z);
+            int3 index = baseIndex + corner;
+            float weight = TrilinearWeight(fraction, corner);
             value += Get(index) * weight;
-            totalWeight += weight;
         }
-        return totalWeight > 0 ? value / totalWeight : 0;
+        return value;
     }
 
     void SampleAffine(float3 gridPosition, out float value, out float3 affineRow)
     {
         float3 coordinate = gridPosition - offset;
-        int3 baseIndex = (int3)floor(coordinate + 0.5);
+        int3 baseIndex = (int3)floor(coordinate);
+        float3 fraction = frac(coordinate);
         value = 0;
         affineRow = 0;
-        float totalWeight = 0;
-        [unroll] for (int z = -1; z <= 1; z++)
-        [unroll] for (int y = -1; y <= 1; y++)
-        [unroll] for (int x = -1; x <= 1; x++) {
-            int3 index = baseIndex + int3(x, y, z);
-            float3 d = index - coordinate;
-            float weight = QuadraticWeight(d.x) * QuadraticWeight(d.y) * QuadraticWeight(d.z);
+        [unroll] for (int z = 0; z <= 1; z++)
+        [unroll] for (int y = 0; y <= 1; y++)
+        [unroll] for (int x = 0; x <= 1; x++) {
+            int3 corner = int3(x, y, z);
+            int3 index = baseIndex + corner;
+            float weight = TrilinearWeight(fraction, corner);
             float sampleValue = Get(index);
             value += weight * sampleValue;
-            affineRow += weight * sampleValue * d;
-            totalWeight += weight;
-        }
-        if (totalWeight > 0) {
-            value /= totalWeight;
-            // 2次Bスプラインの内部における2次モーメントは、セル幅の2乗の1/4。
-            affineRow *= 4.0 / totalWeight;
+            // 線形重みでは二次モーメントが位置で変わるので、補間値の勾配を直接求める。
+            affineRow += sampleValue * TrilinearGradientWeight(fraction, corner);
         }
     }
 };

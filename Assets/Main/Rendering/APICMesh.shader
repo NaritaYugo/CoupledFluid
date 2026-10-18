@@ -66,8 +66,10 @@ Shader "REIMU/APICMesh"
             {
                 float foamMask = smoothstep(_APICFoamIntensity,
                     _APICFoamIntensity + 0.05, input.foamValue);
+
                 FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS,
                     -normalize(input.normalWS), input.positionCS, input.eyeDepth, foamMask, true);
+                    
                 // 泡の白い発光を加え、泡の部分を完全に不透明にする。
                 surface.emission += foamMask;
                 surface.alpha = lerp(surface.alpha, 1.0, foamMask);
