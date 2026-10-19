@@ -3,7 +3,7 @@ using UnityEngine;
 using FluidSimulation;
 
 [DefaultExecutionOrder(-100)]
-public class FFTManager : MonoBehaviour, IOceanWaveField
+public class FftManager : MonoBehaviour, IOceanWaveField
 {
     [SerializeField] private FftOceanSettings settings;
     [SerializeField] private ComputeShader fftShader;

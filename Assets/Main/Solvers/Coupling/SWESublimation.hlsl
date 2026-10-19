@@ -1,7 +1,7 @@
 #ifndef SWE_SUBLIMATION_INCLUDED
 #define SWE_SUBLIMATION_INCLUDED
 
-RWStructuredBuffer<APICParticle> _ApicParticle;
+RWStructuredBuffer<ApicParticle> _ApicParticle;
 RWStructuredBuffer<uint> _ParticleCounter;
 RWTexture2D<float> _SublimationDiagnosticEvents;
 float fr_threshold;
@@ -15,7 +15,7 @@ float splash_velocity_multiplier;
 void Sublimate (uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
 
-    SWECell current = LoadSwe(id.xy);
+    SweCell current = LoadSwe(id.xy);
 
     uint margin = 14; 
     if (any(id.xy < margin) || any(id.xy >= (uint2)_SweGridRes - margin)) {
@@ -38,7 +38,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         for (int j = -1; j <= 1; j++) {
             int nx = clamp(id.x + i, 0, _SweGridRes.x - 1);
             int ny = clamp(id.y + j, 0, _SweGridRes.y - 1);
-            SWECell n_swe = LoadSwe(int2(nx, ny));
+            SweCell n_swe = LoadSwe(int2(nx, ny));
             float w = 0.0625f;
             if (i == 0 && j == 0) {
                 w = 0.25f;
@@ -53,10 +53,10 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     float safe_dx = max(_dxSwe, 0.001f);
     float safe_h = max(smooth_h, 0.001f);
 
-    SWECell cL = LoadSwe(int2(max((int)id.x - 1, 0), id.y));
-    SWECell cR = LoadSwe(int2(min((int)id.x + 1, _SweGridRes.x - 1), id.y));
-    SWECell cD = LoadSwe(int2(id.x, max((int)id.y - 1, 0)));
-    SWECell cU = LoadSwe(int2(id.x, min((int)id.y + 1, _SweGridRes.y - 1)));
+    SweCell cL = LoadSwe(int2(max((int)id.x - 1, 0), id.y));
+    SweCell cR = LoadSwe(int2(min((int)id.x + 1, _SweGridRes.x - 1), id.y));
+    SweCell cD = LoadSwe(int2(id.x, max((int)id.y - 1, 0)));
+    SweCell cU = LoadSwe(int2(id.x, min((int)id.y + 1, _SweGridRes.y - 1)));
 
     float2 smooth_velocity = smooth_mom / safe_h;
     float u_c = smooth_velocity.x;
@@ -120,7 +120,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             uint p_idx = (start_idx + i) % p_len;
             if (_ApicParticle[p_idx].mass > 0.001f) continue; 
 
-            APICParticle p = (APICParticle)0;
+            ApicParticle p = (ApicParticle)0;
             p.mass = mass_per_particle;
             p.age = 0;
 

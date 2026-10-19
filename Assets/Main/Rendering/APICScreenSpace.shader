@@ -26,7 +26,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
         #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
         #include "Assets/Main/ShaderFunctions/SunGlint.hlsl"
 
-        struct APICParticle
+        struct ApicParticle
         {
             float3 position; float mass;
             float3 velocity; float age;
@@ -35,7 +35,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
             float3 c3; float padC3;
         };
 
-        StructuredBuffer<APICParticle> _ApicParticle;
+        StructuredBuffer<ApicParticle> _ApicParticle;
         StructuredBuffer<uint> _ActiveParticleListRead;
         float _SSFRParticleRadius;
         float _SSFRBlurRadius;
@@ -69,7 +69,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
         {
             ParticleVaryings output;
             uint particleIndex = _ActiveParticleListRead[vertexID / 6];
-            APICParticle particle = _ApicParticle[particleIndex];
+            ApicParticle particle = _ApicParticle[particleIndex];
             uint cornerIndex = vertexID % 6;
             float2 corners[6] = {
                 float2(-1, -1), float2(1, -1), float2(-1, 1),

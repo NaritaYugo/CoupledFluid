@@ -1,54 +1,38 @@
 # REIMU の C# 設計
 
-> 圧力解法の最新構成は [LINEAR_SOLVER.md](LINEAR_SOLVER.md) を参照。旧 `PcgPressureSolver` は `ApicPressureSolver`（流体側）と `GpuLinearSolver`（PCG/Jacobi共通API）に分離した。Pressure → Methodで切り替える。
-
 ## ファイル配置
 
-| フォルダ | 置くもの |
+| フォルダ | 責務 |
 | --- | --- |
-| `Assets/Main/Core` | Unityコンポーネント、設定、セッション管理、計測 |
-| `Assets/Main/Solvers/APIC` | APICの処理と圧力問題の組み立て |
-| `Assets/Main/Solvers/SWE` | SWEの処理 |
+| `Assets/Main/Core` | Unityの入口、連成の実行順、セッション内の共有状態 |
+| `Assets/Main/Core/Settings` | シミュレーション設定、共通プリセット |
+| `Assets/Main/Core/Gpu` | GPUリソースの生成・解放、共通のカーネル取得 |
+| `Assets/Main/Input` | 操作データと、マウスから操作データへの変換 |
+| `Assets/Main/Debugging` | ゲームビューのデバッグパネルと一時停止 |
+| `Assets/Main/Diagnostics` | 全体のCSV計測と非同期GPU読み戻し |
+| `Assets/Main/Environment` | 地形取得、FFTの実行管理、海面メッシュ |
+| `Assets/Main/Solvers/APIC` | APIC、圧力問題の組み立て、粒子型、カーネル一覧 |
+| `Assets/Main/Solvers/SWE` | SWE、カーネル一覧 |
 | `Assets/Main/Solvers/FFT` | FFTのCompute Shaderと定数 |
 | `Assets/Main/Solvers/Coupling` | APICとSWEの相互作用 |
-| `Assets/Main/Solvers/LinearAlgebra` | 流体に依存しないPCG、Jacobi、行列演算 |
-| `Assets/Main/Solvers/Shared` | 複数のCompute Shaderで使う型・関数 |
-| `Assets/Main/Rendering/Voxelization` | APIC水面のボクセル化とMarching Cubes表 |
-| `Assets/Main/Rendering` / `ShaderFunctions` / `Materials` | 描画処理、シェーダー関数、素材 |
-| `Assets/Main/Environment` | FFTの実行管理と海面メッシュ |
-| `Assets/Resources/LinearSolvers` | `Resources.Load`で読み込む線形ソルバの入口 |
+| `Assets/Main/Solvers/LinearAlgebra` | PCG、Jacobi、行列演算 |
+| `Assets/Main/Solvers/Shared` | Compute Shader間で共有する型・関数 |
+| `Assets/Main/Rendering` | SSFR、水面描画、実行用マテリアルへのバインド |
+| `Assets/Main/ShaderFunctions` / `Materials` | 水面のシェーダー関数と外観設定 |
+| `Assets/Main/Editor/Checks` | 明示的に実行する設定・GPU接続の回帰チェック |
+| `Assets/Resources` | `Resources.Load`で読み込む計測・線形ソルバのCompute Shader |
 
-Unityのアセット参照はGUIDを維持するため、移動時はファイルと`.meta`を必ず一緒に移す。
+Core直下で読む順番は、`SimulationManager` → `OceanSimulation` → `SimulationState`。
+Unityのアセット参照はGUIDで結ばれるため、ファイルの移動時は`.meta`も一緒に移す。
 
-## Ocean の統合 Inspector
-
-MainScene の SWESea と FFTSea は **Ocean** という1つの GameObject に統合した。
-SimulationManager / FFTManager / OceanGridGenerator / FFTTracker は同じオブジェクト上で、それぞれの責務を維持する。再生時のLODメッシュ用の子オブジェクトは引き続き自動生成する。
-
-Ocean の **SimulationManager Inspector** に以下をまとめた。ゲーム内CanvasなどのUIは不要。
-
-- シミュレーション設定とProfile
-- FFT設定（同じオブジェクトのFFTManagerを編集）
-- 外観：SWE・FFT水面、APIC本体、飛沫のMaterialアセットをその場で編集
-- 外観を実行中へ反映するボタンと、シミュレーション／FFTのRestartボタン
-
-**計測の切り替え：シミュレーション設定 → Diagnostics → Record。** Profileを指定している場合はProfileの Settings → Diagnostics → Record が優先。再生開始、またはRestartで反映する。
-
-外観の編集は元のMaterialアセットへ保存するので、再生終了後も残り、同じMaterialを使う他のオブジェクトにも影響する。**外観を実行中へ反映**は次の描画更新時に実行用コピーへ適用し、GPUバッファを再バインドする。水の状態は維持する。未設定のMaterialを新規に割り当てた場合はRestartする。
-
-## 今回の範囲
-
-C# の責務・設定・Unity オブジェクトの所有関係を整理した。Compute Shader の数式、PCG の反復方法、昇華・凝縮の順序は変更していない。高速化や物理精度の改善は次の段階で行う。
-
-従来は `SimulationManager` の partial ファイルが一つのオブジェクトを構成し、入力・計算・描画・計測・メモリ管理を共有していた。今回は別インスタンスを持つクラスに分けた。ファイル数よりも「誰が呼び、誰が生成し、誰が解放するか」を分離の基準にした。
-
-## クラスの関係
+## 実行の流れ
 
 ```mermaid
 flowchart TD
-    Manager[SimulationManager / Unityの入口] --> Session[OceanSimulation / 1セッションの所有者]
+    Manager[SimulationManager] --> Session[OceanSimulation]
     Manager --> Input[MouseWaterInteraction]
-    Profile[ローカル設定 または Profile] -->|コピー| Session
+    Manager --> Debug[SimulationDebugControls]
+    Settings[Settings または Profile] -->|コピー| Session
     Session --> SWE[SweSolver]
     Session --> APIC[ApicSolver]
     Session --> Coupling[FluidCoupling]
@@ -57,141 +41,115 @@ flowchart TD
     Session --> Terrain[TerrainCapture]
     Session --> Renderer[OceanSurfaceRenderer]
     Session --> Diagnostics[SimulationDiagnostics]
-    Session --> State[SimulationState / SimulationBuffers]
-    FFTManager[FFTManager / Unityの入口] --> FFT[FftOceanSimulation]
+    Session --> State[SimulationState]
+    State --> Buffers[SimulationBuffers]
+    State --> Textures[SimulationTextures]
+    Textures --> Factory[GpuTextureFactory]
+    FFTManager --> FFT[FftOceanSimulation]
     FFT -->|IOceanWaveField| Session
     Renderer --> Grid[OceanGridGenerator]
 ```
 
 | クラス | 責務 |
 | --- | --- |
-| `SimulationManager` | Inspector の参照を組み立てる。Unity の有効化・更新・無効化をセッションへ伝える |
-| `OceanSimulation` | 初期化と解放、SWE/APIC/連成/圧力計算の実行順を管理する |
-| `SweSolver` | SWE の転送適用、入力適用、サブステップ更新 |
-| `ApicSolver` | 生存粒子リスト、移流、P2G、発散、G2P |
-| `FluidCoupling` | APIC→SWE の凝縮、SWE→APIC の昇華 |
-| `ApicPressureSolver` | APICから圧力問題を組み立て、解法に渡す |
-| `GpuLinearSolver` | GPU上でPCGまたはJacobiを実行する |
-| `TerrainCapture` | Raycast による地形取得、水平方向の領域移動、SWE の初期化 |
-| `OceanSurfaceRenderer` | ボクセル化・Marching Cubes・飛沫描画・水面マテリアルへのバインド |
-| `SimulationDiagnostics` | 計測バッファ、非同期読み戻し、CSV。計測項目の意味は従来通り |
-| `MouseWaterInteraction` | カメラとマウスを `WaterInteraction` に変換する |
-| `FftOceanSimulation` | FFT テクスチャの生成と時間更新。シーンや描画マテリアルを操作しない |
-| `OceanGridGenerator` | LOD の Mesh と子オブジェクトを所有する |
+| `SimulationManager` | Inspectorの参照を組み立て、Unityの有効化・更新・無効化をセッションへ伝える |
+| `OceanSimulation` | SWE・APIC・連成・圧力・描画・計測の実行順と寿命を管理する |
+| `SimulationState` | セッション内で共有する設定・状態・GPUリソースを所有する |
+| `SimulationBuffers` / `SimulationTextures` | バッファ・テクスチャを確保し、初期化失敗も含めて解放する |
+| `GpuTextureFactory` | 物理モデルに依存しない、GPU読み書き用テクスチャの生成 |
+| `SweSolver` / `ApicSolver` | 各ソルバのDispatchと固有のバインド |
+| `FluidCoupling` | APIC→SWEの凝縮、SWE→APICの昇華 |
+| `ApicPressureSolver` | 流体側の圧力問題を組み立て、線形ソルバへ渡す |
+| `TerrainCapture` | Raycastによる地形取得、追従領域の移動、SWEの初期化 |
+| `OceanSurfaceRenderer` | 実行用マテリアル、SSFRの登録、水面の表示切り替え |
+| `SimulationDebugControls` | 入力とパネル描画。一時停止、表示の希望、マウス操作の占有を管理する |
+| `SimulationDiagnostics` | フレーム時間・質量収支・発散・圧力残差のCSV記録 |
 
-`SimulationState` は、この GPU バックエンド内だけで共有する状態。グローバル変数やサービス検索の代わりに、コンストラクターで各処理へ渡す。ソルバがバッファを借りて使い、所有者以外から勝手に解放しない。
+`SimulationState`はこのGPU実装の内部共有状態であり、汎用サービスとして公開しない。
+ソルバは必要なリソースを借り、所有者以外から解放しない。
 
-これは現在の APIC–SWE 連成に特化した内部構造であり、各ソルバ単体が任意のバックエンドに差し替え可能になったという意味ではない。公開 API では `OceanSimulation` と入力データ、FFT の出力契約を境界にしている。
+## 設定と状態
 
-## 設定値の置き場所
+`Core/Settings/OceanSimulationSettings.cs`には、関連する設定グループをまとめて置く。
+小さな設定クラスを一つずつ別フォルダへ散らさず、Inspectorと対応を追えるようにしている。
 
-| 種類 | 編集場所 | 実行中の扱い |
+| 編集場所 | 内容 | 反映タイミング |
 | --- | --- | --- |
-| 領域、格子密度、粒子上限 | Settings → Domain | セッション開始時にコピー |
-| PCG 反復回数 | Settings → Pressure | 同上 |
-| 昇華・凝縮の係数 | Settings → Coupling | 同上 |
-| マウスの半径・強さ | Settings → Interaction | 同上 |
-| 粒子の表面半径、等値面閾値、ボクセル密度、飛沫判定 | Settings → Surface | 同上 |
-| CSV の有効化・間隔・ウォームアップ | Settings → Diagnostics | 同上 |
-| FFT の解像度・スペクトル・カスケード | FFTManager → Settings | FFT 開始時に配列を含めてコピー |
-| 水の色、泡の色、反射などの見た目 | 既存の Material アセット | 描画用にコピーを作成 |
-| Compute Shader、追従対象、Camera、地形 LayerMask、Ocean Grid | SimulationManager の参照 | シーン依存の配線 |
-| 粒子バッファ、SWE 状態、FFT テクスチャなど | 実行用クラス内部 | Inspector には保存しない |
+| Settings → Domain | 領域、格子密度、粒子上限 | 再生開始／Restart |
+| Settings → Pressure | PCG/Jacobi、反復回数、許容誤差 | 同上 |
+| Settings → Coupling | 昇華・凝縮の係数 | 同上 |
+| Settings → Interaction | マウスの半径・強さ | 同上 |
+| Settings → Surface | SSFRの粒子半径・ブラー半径 | 同上 |
+| Settings → Diagnostics | CSV記録の有効化・間隔・ウォームアップ | 同上 |
+| FFTManager → Settings | FFTの解像度・スペクトル・カスケード | FFTの再生開始／Restart |
+| マテリアル | 水・泡の色、反射、コースティクスなど | 再生開始／外観の反映ボタン |
+| SimulationManagerの参照 | Compute Shader、追従対象、Camera、LayerMask、Ocean Grid | セッション生成時 |
+| ゲームビューのデバッグ操作 | 一時停止、APICとSWE・FFTの表示 | 即時 |
 
-### 共通プリセット
+Profileが指定されていればその設定を、未指定ならコンポーネントのSettingsを使う。
+セッションは設定をディープコピーする。Profileにシーン内の参照やGPUリソースは保存しない。
+サイズを変える設定を実行中の状態へ直接反映せず、Restartで再生成する。
+Restartは水の状態を初期化する。外観の反映と表示切り替えでは状態を維持する。
 
-Project の Create → REIMU → Simulation Profile から作成し、SimulationManager の Profile に割り当てる。同じ設定を複数シーンで使いたいときに利用する。
+## Unityの寿命とアセット参照
 
-- Profile が空なら、そのコンポーネントの Settings を使う。
-- Profile があれば、その Profile を優先する。ローカル Settings は使わない。
-- Profile は数値設定だけを保存する。シーン内の Transform や GPU バッファを入れない。
-- 現在のシーンは Profile 未設定のまま。既存の値をローカル Settings に移行する。
+- `OnEnable`でセッションを生成し、`OnDisable`で解放する。
+- `SimulationState`はSWE/APICのCompute Shaderの複製、バッファ、テクスチャを所有する。
+- `TerrainCapture`は地形Texture2Dを所有し、`ApicPressureSolver`は線形ソルバと圧力行列を所有する。
+- `SimulationDiagnostics`とSSFRの粒子数確認は、保留中のGPU読み戻しを完了してからリソースを解放する。
+- `OceanSurfaceRenderer`がMaterialの実行用コピーを所有し、`OceanGridGenerator`はそれを借りる。
+- 海面メッシュごとの差はMaterialPropertyBlockに置く。元のMaterialアセットを実行状態の置き場にしない。
+- 初期化の途中で失敗した場合も、確保済みのリソースを解放する。
+- 一時停止中も描画とデバッグ入力は処理し、計算と新規の粒子数読み戻しは進めない。
+- デバッグ操作を無効化／コンポーネントを無効化したときは、その操作による一時停止を解除する。
 
-### 再生中の変更
+FFTManagerは実行順-100、SimulationManagerは100。FFTを先に更新する。
+計算クラスは`IOceanWaveField`を受け取り、FFTManagerそのものには依存しない。
 
-今回の設計では、数値設定と元の Material を変更しても、実行中のコピーには即反映しない。サイズ変更でバッファと設定が不一致になることを防ぐため、反映のタイミングを明示した。
+### 旧設定の整理
 
-- SimulationManager のコンポーネントメニュー → **Restart Simulation (apply settings)** で再生成する。
-- FFTManager は **Restart FFT (apply settings)** を使う。
-- Restart はシミュレーション状態を初期化する。再生の停止・再開でも反映される。
-- OceanGridGenerator の resolution / baseSize は、再生前に変更する。
+MainSceneのSimulationManagerは新しいSettingsに移行済み。
+`SimulationManager.Legacy.cs`と、シーンに残っていた旧フィールドを削除した。
+現在のSettingsの値、コンポーネントのGUID、マテリアルやCompute Shaderへの参照は維持している。
+新規コンポーネントは既定のSettingsを使う。旧形式しか持たない外部シーンの自動移行には対応しない。
+FFTManager内の旧設定移行は、今回のCore整理とは別の機構として残している。
 
-将来、連成係数や色だけをリアルタイム調整したければ、サイズを決める設定と調整可能な設定を分けて、検証済みの値を適用する専用 API を追加する。公開フィールドを直接読んで毎フレーム構成が変わる方式には戻さない。
+## 計測と確認
 
-## Unity の寿命管理
+全体のCSV計測は`Diagnostics/SimulationDiagnostics.cs`と`Assets/Resources/REIMUDiagnostics.compute`に置く。
+有効化はSettings → Diagnostics → Record。フレーム時間、質量の移動・損失、発散、圧力残差の各列を維持している。
+SSFRの粒子数読み戻しは、粒子ゼロのとき描画を省くための実行処理なので残す。
+線形ソルバの内部スカラーを外へ公開する未使用の診断用プロパティは削除した。PCG計算に必要なバッファ自体は残す。
 
-### セッション単位の所有
+回帰チェックは`Assets/Main/Editor/Checks`にまとめる。性能ベンチマークではない。
+設定の確認はUnityメニューの **REIMU → Check C# Settings** から実行できる。
 
-`OnEnable` で生成し、`OnDisable` で解放する。従来の「Start で一度だけ生成、OnDisable で解放」では、再有効化すると解放済みバッファを使ってしまう。今回はセッションごと作り直す。
+`SimulationChecks.RunBatch`は、設定コピー、小規模GPU計算、二つのセッション、追従、再有効化、繰り返し解放、
+SWE・FFTの一括表示、CSV読み戻しを確認する。
+**処理後にEditorを終了するため、隔離した検証用プロジェクトでのみ実行する。**
+線形ソルバの既知解テストとAPIは[LINEAR_SOLVER.md](LINEAR_SOLVER.md)を参照。
 
-- `SimulationState` が SWE/APIC/ボクセル用 ComputeShader の複製と `SimulationBuffers` を所有する。
-- `SimulationBuffers` は各バッファを明示的に解放して null に戻す。Reflection による探索や Release と Dispose の二重呼び出しをしない。
-- `TerrainCapture` が地形 Texture2D を所有する。
-- `SimulationDiagnostics` は GPU 読み戻しの完了を待ってから、自分のバッファを解放する。
-- `OceanSurfaceRenderer` が描画用 Material のコピーを所有する。
-- `OceanGridGenerator` はその Material を借りる。`.material` による暗黙の複製を避け、`sharedMaterial` に実行用コピーを渡す。MeshSize 等は従来通り MaterialPropertyBlock を使う。
-- `FftOceanSimulation` は RenderTexture を Release した後、Unity オブジェクトも Destroy する。
-- 初期化の途中で例外が発生した場合も、そこまでに確保したリソースを解放する。
+### 今回の確認結果
 
-### 共有アセットへの書き込みを避ける理由
+- C#の実行用・Editor用コンパイル：エラー・警告ともに0件。
+- 移動した12ファイルのGUID、MainSceneのSettings、シーン・アセット参照：維持。
+- `SimulationChecks.RunBatch`：設定コピー、GPU生成・更新・解放、再有効化、SWE・FFT表示、CSV読み戻しが通過。
+- 線形ソルバの既知解チェックは通過したが、続く圧力行列チェックで不一致がある。
+  2×2×2の閉領域の対角成分は期待値3.01に対し6.01だった。計算側HLSLは今回変更しておらず、
+  このアルゴリズムの確認はCoreの接続・寿命チェックから分離して残している。
+- 本番シーンの見た目や性能は、この小規模チェックでは保証しない。
 
-同じ ComputeShader アセットのバッファやパラメータを複数インスタンスが上書きすると、後から書いた値が別のシミュレーションへ混入する。Material も同様。実行用コピーを所有者ごとに用意し、シーンのアセットを状態置き場にしない。
+## 変更箇所を探すとき
 
-FFTManager と SimulationManager が同じ水面 Material をそれぞれ更新していた処理も整理した。FFT は波データを出力し、描画クラスがそのデータを受け取って Material に設定する。
+- 計算の順番：`Core/OceanSimulation.cs`
+- 初期化、所有リソース、共有状態：`Core/SimulationState.cs`、`Core/Gpu`
+- 圧力問題：`Solvers/APIC/ApicPressureSolver.cs`
+- PCG/Jacobi：`Solvers/LinearAlgebra`
+- 砕波・昇華・凝縮：`Solvers/Coupling`、SWE/APICの対応カーネル
+- 入力：`Input`、デバッグ入力：`Debugging`
+- 地形と追従：`Environment/TerrainCapture.cs`
+- 描画：`Rendering`、`ShaderFunctions`
+- 計測の項目やCSV：`Diagnostics`
 
-FFTManager は実行順 -100、SimulationManager は 100。FFT を先に更新する。計算クラスは `IOceanWaveField` を受け取るので、MonoBehaviour そのものに依存しない。
-
-## 保存データとの互換性
-
-- 既存の MonoBehaviour の script GUID は維持している。
-- 旧設定フィールドを非表示で保持し、バージョン番号が 0 のときだけ新しい Settings に移す。
-- 新しい Settings の編集後、古い値で毎回上書きしない。
-- この移行コードは `SimulationManager.Legacy.cs` と FFTManager 内に限定している。
-- MainScene の Ocean Grid 参照は設定済み。手動の再アタッチは不要。
-- 他のシーンや Prefab を持っている場合は、その SimulationManager に対応する Ocean Grid を割り当てる。
-
-## C# 側で修正した接続上の問題
-
-1. 地形を Shader のグローバル状態へ設定する方式を廃止した。その過程で、APIC の Advect / Condense に渡す名前が `_TerrainHeightMap` となっていた誤りと、MarchingCubes への渡し忘れを修正した。実際の名前は `TerrainHeightMap`。
-2. APIC のグリッドは Compute 上で x,z,y 順なので、Dispatch 数もその順にした。立方体領域の既定設定では値は従来通り。
-3. カメラ未設定、入力デバイスなし、dt = 0、初期化失敗に対応した。
-4. カーネル名が存在しないときは初期化を失敗させる。無関係な kernel 0 を呼び続けない。
-5. 描画用 Bounds の中心を追従領域に合わせた。範囲の大きさ自体は従来の保守的な値を維持している。
-
-## 検証
-
-Unity 6000.3.6f1 の隔離プロジェクトで、小さな格子を使って以下を実行した。性能ベンチマークではなく、設計変更で壊れやすい接続と寿命の確認。
-
-- 旧設定からの移行、再移行による上書き防止、設定コピーの独立性
-- 不正な格子設定の拒否
-- 同じシェーダーアセットから 2 セッションを生成し、交互に更新
-- 8×8×16 の領域での Dispatch、追従移動
-- 多重 Dispose、解放後の再生成
-- CSV の GPU 読み戻しを残した状態での終了
-- SimulationManager の無効化・再有効化
-- 水面 Material が元アセットと別のインスタンスであること、解放時に描画が停止すること
-
-再現用コードは `Assets/Main/Editor/RefactorChecks.cs`。設定移行だけなら Unity メニューの REIMU → Check C# Settings Migration から実行できる。RunBatch は検証後に Editor を終了するため、普段作業している Editor では呼ばない。
-
-MainScene の水面・泡・反射・飛沫の目視確認は未実施。小規模 GPU テストが通っても、フルサイズの描画品質やフレーム時間を保証するものではない。
-
-## 次に Compute を改善するとき
-
-- 圧力解法を変更する：`PcgPressureSolver` と対応する Compute の境界から着手する。
-- 砕波・質量変換を変更する：`FluidCoupling` と SWE/APIC の Sublimate / Condense を見る。
-- 活動領域を限定する：`ApicSolver` のリスト構築と `SimulationBuffers` の構成を見直す。
-- 描画負荷を減らす：`OceanSurfaceRenderer` のボクセル化と描画を変更する。
-- APIC/FLIP 比較：P2G/G2P の契約を先に整理する。今回は APIC のまま。
-
-現段階では、3 段 FFT、基準海面 y=0、地形の深度制限、CFL 推定値、各カーネルの thread group サイズなど、従来の Compute に由来する前提が残る。「任意の流体に使える汎用ライブラリが完成した」とは説明しない。
-
-## 就活で説明するときの要点
-
-「クラスを増やした」ではなく、次の判断を説明できることが重要。
-
-1. **責務**：数式の変更、入力方法の変更、描画方法の変更が、それぞれ別のクラスに収まるようにした。
-2. **所有**：GPU リソースは一つのセッションが所有し、初期化失敗と無効化を含めて解放経路を決めた。
-3. **設定と状態の区別**：再利用する数値は Profile、シーン依存の参照は MonoBehaviour、実行中の状態は通常の C# オブジェクトに置いた。
-4. **Unity の理解**：OnEnable/OnDisable、アセット共有、Material の複製、RenderTexture の Release/Destroy、シリアライズ移行を明示的に扱った。
-5. **抽象化の範囲**：FFT の出力には小さなインターフェースを置き、まだ実装のない解法のために巨大な汎用インターフェースは作らなかった。
-6. **検証の境界**：接続・寿命のテストと、物理精度・性能・見た目の検証を区別した。
+現在は3段FFT、基準海面y=0、地形の深度制限、CFL推定値などの前提がある。
+各ソルバが任意の物理モデルやバックエンドへ自由に差し替えられる設計ではなく、APIC–SWE連成の内部構造として扱う。

@@ -10,7 +10,6 @@ namespace FluidSimulation
     public sealed class GpuLinearSolver : IDisposable
     {
         public RenderTexture Residual => r; // 借用。どちらの解法でも真の残差 b-Ax を保持する。
-        public ComputeBuffer PcgScalars => scalars; // 必要に応じた非同期診断用。PCG.computeを参照。
         private readonly int count, groups;
         private readonly Vector3Int size;
         private readonly ComputeShader vectors, dot;
@@ -50,7 +49,7 @@ namespace FluidSimulation
             }
             catch { Dispose(); throw; }
         }
-        private RenderTexture Vector(string name) => SimulationTextures.Create(size, GraphicsFormat.R32_SFloat, name);
+        private RenderTexture Vector(string name) => GpuTextureFactory.Create(size, GraphicsFormat.R32_SFloat, name);
         private void Bind(int kernel, string name, RenderTexture texture) => vectors.SetTexture(kernel, name, texture);
         private void BindScalar(int kernel, string name, ComputeBuffer buffer) => vectors.SetBuffer(kernel, name, buffer);
         public void Solve(IGpuLinearOperator a, RenderTexture x, RenderTexture b, int iterations,

@@ -4,10 +4,10 @@
 #pragma kernel ClearEvents
 #pragma kernel SumProjectedGrid
 
-#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
+#include "Assets/Main/Solvers/Shared/CsCommon.hlsl"
 
 Texture2D<float4> _SweState;
-StructuredBuffer<APICParticle> _Particles;
+StructuredBuffer<ApicParticle> _Particles;
 Texture3D<int> _GridMass;
 Texture3D<float> _RawDivergence, _PressureRhs, _LinearResidual;
 RWTexture2D<float4> _SweEvents;

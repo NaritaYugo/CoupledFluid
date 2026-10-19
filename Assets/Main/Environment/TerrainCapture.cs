@@ -7,7 +7,7 @@ namespace FluidSimulation
         private readonly SimulationState state;
         private float[] heights;
         public TerrainCapture(SimulationState state) { this.state = state; }
-        private bool isSWEInitialized = false;
+        private bool isSweInitialized = false;
 
         public void Initialize()
         {
@@ -29,11 +29,11 @@ namespace FluidSimulation
 
             Vector2 nextWorldOffset = state.worldOffset + new Vector2(shiftCellsX * state.dxSwe, shiftCellsY * state.dxSwe);
 
-            if (!isSWEInitialized)
+            if (!isSweInitialized)
                 state.worldOffset = nextWorldOffset;
 
             // グリッドが1セル以上移動した場合のみ、情報をシフト（スクロール）させる
-            if (isSWEInitialized && (shiftCellsX != 0 || shiftCellsY != 0))
+            if (isSweInitialized && (shiftCellsX != 0 || shiftCellsY != 0))
             {
                 state.worldOffset = nextWorldOffset;
                 CaptureTerrainHeight();
@@ -58,7 +58,7 @@ namespace FluidSimulation
                 state.SwapSweBuffers();
             }
 
-            if (!isSWEInitialized)
+            if (!isSweInitialized)
             {
                 CaptureTerrainHeight();
                 state.sweCS.SetVector("_WorldOffset", state.worldOffset);
@@ -74,7 +74,7 @@ namespace FluidSimulation
                 state.sweCS.Dispatch(state.sweKernels.InitSwe, (state.sweGridRes.x + 7) / 8, (state.sweGridRes.y + 7) / 8, 1);
 
                 state.SwapSweBuffers();
-                isSWEInitialized = true;
+                isSweInitialized = true;
             }
         }
 

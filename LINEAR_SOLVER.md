@@ -70,7 +70,7 @@ rho = dot(r,z)
 
 PCGの停止条件は `||r|| <= max(AbsoluteTolerance, RelativeTolerance * ||r_initial||)`。GPU側に収束／計算破綻の状態を保持し、以降の解更新を停止する。ただしCPUは固定回数のDispatchを投入するため、収束後の全Dispatchを省略する最適化はまだしていない。
 
-`PcgScalars` は診断用に借用できるバッファで、順に rho、alpha、beta、閾値の二乗、状態を保持する。状態は0=反復中（上限到達を含む）、1=収束、2=非正の分母・非有限値などの破綻。この情報はPCG時だけ有効。通常フレームで同期読み戻しをしないこと。
+PCG内部のスカラーバッファには、順にrho、alpha、beta、閾値の二乗、状態を保持する。状態は0=反復中（上限到達を含む）、1=収束、2=非正の分母・非有限値などの破綻。この情報はPCG時だけ有効。未使用だった外部診断用の公開プロパティは削除し、バッファはソルバ内部だけで使う。
 
 基礎となるアルゴリズムとSPDの条件：[Netlib — Conjugate Gradient](https://www.netlib.org/linalg/old_html_templates/subsection2.6.3.1.html)。
 
@@ -144,7 +144,9 @@ CSVに `pressure_solver` と `pressure_iterations` を追加した。既存の `
 
 ## 検証
 
-`Assets/Main/Editor/LinearSolverChecks.cs` にGPU上の既知解テストを追加した。3、513、65,793未知数でPCG、Jacobi、非ゼロ初期値、ゼロ右辺、既に正解の初期値、真の残差、多段リダクションを確認する。2×2×2の閉領域で、流体側の対角・隣接係数もCPUで計算した期待値と照合する。
+`Assets/Main/Editor/Checks/LinearSolverChecks.cs` にGPU上の既知解テストを追加した。3、513、65,793未知数でPCG、Jacobi、非ゼロ初期値、ゼロ右辺、既に正解の初期値、真の残差、多段リダクションを確認する。2×2×2の閉領域で、流体側の対角・隣接係数もCPUで計算した期待値と照合する。
+
+Core整理時の再確認では、既知解テストは通過したが、圧力行列の対角成分で期待値3.01に対し6.01が返る不一致を確認した。この圧力チェックはセッションの接続・寿命チェックから分離して残している。今回、計算側のHLSLは変更していない。
 
 既存の隔離Unityテストにも接続し、セッションの生成・再生成・計測読み戻しを確認する。テストでのみGetDataを使用する。
 

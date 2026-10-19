@@ -44,20 +44,21 @@ public static class LinearSolverChecks
         finally { UnityEngine.Object.DestroyImmediate(source); }
     }
 
-    private static float[] ReadFloat(RenderTexture source)
+    private static T[] ReadVolume<T>(RenderTexture source) where T : struct
     {
         var request = AsyncGPUReadback.Request(source);
         request.WaitForCompletion();
-        if (request.hasError) throw new Exception("GPU scalar volume readback failed.");
-        return request.GetData<float>().ToArray();
-    }
-
-    private static Vector4[] ReadVector(RenderTexture source)
-    {
-        var request = AsyncGPUReadback.Request(source);
-        request.WaitForCompletion();
-        if (request.hasError) throw new Exception("GPU coefficient volume readback failed.");
-        return request.GetData<Vector4>().ToArray();
+        if (request.hasError) throw new Exception("GPU volume readback failed.");
+        var values = new T[source.width * source.height * source.volumeDepth];
+        int offset = 0;
+        // 3Dテクスチャは層ごとに返されるため、先頭層だけでなく全体を読み取る。
+        for (int layer = 0; layer < request.layerCount; layer++)
+        {
+            var data = request.GetData<T>(layer);
+            for (int i = 0; i < data.Length; i++) values[offset++] = data[i];
+        }
+        if (offset != values.Length) throw new Exception("GPU volume readback size mismatch.");
+        return values;
     }
 
     private static void Release(RenderTexture target)
@@ -77,13 +78,18 @@ public static class LinearSolverChecks
         try
         {
             using var matrix = new GpuStencilMatrix(size);
-            var source = new Texture3D(2, 2, 2, GraphicsFormat.R32_SInt, TextureCreationFlags.None);
+            // 整数テクスチャはSample非対応でもLoadStoreで使えるため、GPUから初期化する。
+            var fill = UnityEngine.Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>(
+                "Assets/Main/Editor/Checks/CheckData.compute"));
             try
             {
-                source.SetPixelData(new[] { 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000 }, 0);
-                source.Apply(); Graphics.CopyTexture(source, mass);
+                int kernel = fill.FindKernel("FillIntVolume");
+                fill.SetInts("_Size", size.x, size.y, size.z);
+                fill.SetInt("_Value", 10000);
+                fill.SetTexture(kernel, "_Target", mass);
+                fill.Dispatch(kernel, 1, 1, 1);
             }
-            finally { UnityEngine.Object.DestroyImmediate(source); }
+            finally { UnityEngine.Object.DestroyImmediate(fill); }
             bed.SetPixelData(new[] { -100f, -100f, -100f, -100f }, 0); bed.Apply();
             shader.SetInts("_ApicGridRes", 2, 2, 2); shader.SetInts("_SweGridRes", 2, 2);
             shader.SetFloat("_dxApic", 1); shader.SetFloat("_dxSwe", 1);
@@ -99,7 +105,7 @@ public static class LinearSolverChecks
             shader.SetTexture(build, "_PressureCoefficients", matrix.Coefficients);
             shader.SetTexture(build, "_ApicDivergence", rhs);
             shader.Dispatch(build, 1, 1, 1);
-            var rows = ReadVector(matrix.Coefficients);
+            var rows = ReadVolume<Vector4>(matrix.Coefficients);
             for (int i = 0; i < rows.Length; i++)
             {
                 var expected = new Vector4(3.01f, (i % 2) == 0 ? -1 : 0,
@@ -140,7 +146,7 @@ public static class LinearSolverChecks
                     - (i % size.x + 1 < size.x ? expected[i + 1] : 0);
             Upload(matrix.Coefficients, rows); Upload(x, guess); Upload(b, rhs);
             solver.Solve(matrix, x, b, iterations, method, 1e-6f, 1e-8f);
-            var actual = ReadFloat(x); var residual = ReadFloat(solver.Residual);
+            var actual = ReadVolume<float>(x); var residual = ReadVolume<float>(solver.Residual);
             double rr = 0, bb = 0;
             for (int i = 0; i < n; i++)
             {
@@ -155,7 +161,7 @@ public static class LinearSolverChecks
             if (Math.Sqrt(rr / Math.Max(bb, 1)) > 3e-6) throw new Exception("Relative residual too large.");
             Upload(x, expected);
             solver.Solve(matrix, x, b, iterations, method, 1e-5f, 1e-5f);
-            actual = ReadFloat(x);
+            actual = ReadVolume<float>(x);
             for (int i = 0; i < n; i++)
                 if (!float.IsFinite(actual[i]) || Math.Abs(actual[i] - expected[i]) > 2e-4)
                     throw new Exception("Exact initial solution was corrupted.");

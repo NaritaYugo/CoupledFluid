@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using UnityEngine;
 namespace FluidSimulation
 {
@@ -37,9 +36,7 @@ namespace FluidSimulation
                 this.apic = new ApicSolver(state);
                 coupling = new FluidCoupling(state);
                 renderer = new OceanSurfaceRenderer(state, surface, ocean, grid);
-                InitializeBuffers();
                 terrain.Initialize();
-                BindBuffers();
                 diagnostics.Initialize();
             }
             catch { Dispose(); throw; }
@@ -78,12 +75,12 @@ namespace FluidSimulation
                 cs.SetVector("_WorldOffset", state.worldOffset);
             }
 
-            Vector2 mousePosSWE = interaction.Position;
-            Vector2 mouseDirSWE = interaction.Velocity;
+            Vector2 mousePosSwe = interaction.Position;
+            Vector2 mouseDirSwe = interaction.Velocity;
             int mouseActive = interaction.Active ? 1 : 0;
 
-            state.sweCS.SetVector("_MousePos", mousePosSWE);
-            state.sweCS.SetVector("_MouseDir", mouseDirSWE);
+            state.sweCS.SetVector("_MousePos", mousePosSwe);
+            state.sweCS.SetVector("_MouseDir", mouseDirSwe);
             state.sweCS.SetFloat("_MouseRadius", state.settings.Interaction.Radius);
             state.sweCS.SetFloat("_MouseForce", state.settings.Interaction.Force);
             state.sweCS.SetInt("_MouseActive", mouseActive);
@@ -108,41 +105,9 @@ namespace FluidSimulation
             apic.TransferToParticles();
 
             renderer.Render();
-            diagnostics.Capture(dtApic);
+            diagnostics.Capture();
         }
 
-        private void InitializeBuffers()
-        {
-            state.textures = new SimulationTextures(state.apicGridRes, state.sweGridRes);
-            state.buffers.apicParticle = new ComputeBuffer(state.settings.Domain.ParticleCapacity, Marshal.SizeOf(typeof(APICParticle)), ComputeBufferType.Default);
-
-            state.buffers.particleCounter = new ComputeBuffer(1, sizeof(uint));
-            state.buffers.particleCounter.SetData(new uint[] { 0 });
-
-            APICParticle[] emptyParticles = new APICParticle[state.settings.Domain.ParticleCapacity];
-            state.buffers.apicParticle.SetData(emptyParticles);
-
-            state.buffers.activeParticleList = new ComputeBuffer(state.settings.Domain.ParticleCapacity, sizeof(uint), ComputeBufferType.Append);
-            state.buffers.activeParticleCount = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
-            state.buffers.particleDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
-            state.buffers.particleDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
-            state.buffers.particleDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
-        }
-        private void BindBuffers()
-        {
-            ComputeShader[] shaders = { state.sweCS, state.apicCS };
-            foreach (var cs in shaders)
-            {
-                cs.SetInts("_SweGridRes", new int[] { state.sweGridRes.x, state.sweGridRes.y });
-                cs.SetInts("_ApicGridRes", new int[] { state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y });
-                cs.SetFloat("_dxSwe", state.dxSwe);
-                cs.SetFloat("_dxApic", state.dxApic);
-            }
-
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHInt", state.textures.deltaH);
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.textures.deltaHu);
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.textures.deltaHv);
-        }
         public void ApplyAppearance(Material surface, Material ocean)
         {
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));

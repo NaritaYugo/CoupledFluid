@@ -22,7 +22,7 @@ float GetOpticsFftHeight(float2 worldPos)
         + FFT_DispLOD2.SampleLevel(sampler_LinearRepeat, worldPos / FFT_Size2, 0).y;
 }
 
-SWEConserved GetFFTState(float2 worldPos, float bed_elevation) {
+SweConserved GetFFTState(float2 worldPos, float bed_elevation) {
     float2 uv0 = worldPos / FFT_Size0;
     float2 uv1 = worldPos / FFT_Size1;
     float2 uv2 = worldPos / FFT_Size2;
@@ -44,7 +44,7 @@ SWEConserved GetFFTState(float2 worldPos, float bed_elevation) {
 
     float surface_y = d0.y + d1.y + d2.y;
     float h_fft = max(0, surface_y - bed_elevation);
-    return MakeSWEConserved(h_fft, float2(0, 0));
+    return MakeSweConserved(h_fft, float2(0, 0));
 }
 
 [numthreads(8, 8, 1)]
@@ -52,14 +52,14 @@ void ShiftSweGrid(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
 
     int2 srcId = id.xy + shift_amount;
-    SWECell nextState;
+    SweCell nextState;
 
     if (all(srcId >= 0) && all(srcId < _SweGridRes)) {
         nextState = LoadSwe(srcId);
     } else {
         float newB = GetBedElevation(id.xy);
         float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
-        SWEConserved fft = GetFFTState(cellWorldPos, newB);
+        SweConserved fft = GetFFTState(cellWorldPos, newB);
         
         // 陸地に入った場合は H_MIN ではなく 0 にする
         nextState.U = fft;

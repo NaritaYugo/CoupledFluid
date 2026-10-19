@@ -21,7 +21,7 @@ namespace FluidSimulation
             {
                 shader = UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("LinearSolvers/StencilMatrix"));
                 multiply = RequiredKernel.Find(shader, "Multiply"); diagonal = RequiredKernel.Find(shader, "ExtractDiagonal");
-                Coefficients = SimulationTextures.Create(size, GraphicsFormat.R32G32B32A32_SFloat, "APIC pressure matrix");
+                Coefficients = GpuTextureFactory.Create(size, GraphicsFormat.R32G32B32A32_SFloat, "APIC pressure matrix");
                 shader.SetInts("_Size", size.x, size.y, size.z); shader.SetInt("_Count", Count);
             }
             catch { Dispose(); throw; }

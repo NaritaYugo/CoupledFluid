@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class FFTTracker : MonoBehaviour
+public class FftTracker : MonoBehaviour
 {
     public Transform target;
     public float waterHeight = 0.0f;

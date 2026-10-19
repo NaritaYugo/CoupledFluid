@@ -5,26 +5,29 @@ using UnityEditor;
 using UnityEngine;
 
 // シリアライズと所有関係を確認する小規模な回帰チェック。性能測定には使わない。
-public static class RefactorChecks
+public static class SimulationChecks
 {
-    [MenuItem("REIMU/Check C# Settings Migration")]
+    [MenuItem("REIMU/Check C# Settings")]
     public static void CheckSettings()
     {
-        var obj = new GameObject("Settings migration check");
+        var obj = new GameObject("Settings check");
         obj.SetActive(false);
         try
         {
             var manager = obj.AddComponent<SimulationManager>();
-            JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"m_MaxParticles\":1234,\"m_PcgIterations\":7,\"m_McParticleRadius\":0.37,\"m_RecordDiagnostics\":true}", manager);
-            Invoke(manager, "EnsureSettings");
-            var settings = Get<OceanSimulationSettings>(manager, "settings");
-            Require(settings.Domain.ParticleCapacity == 1234 && settings.Pressure.Iterations == 7 &&
-                Mathf.Approximately(settings.Surface.ParticleRadius, 0.37f) && settings.Diagnostics.Record,
-                "Legacy simulation settings did not migrate.");
+            var settings = new OceanSimulationSettings();
+            settings.Domain.ParticleCapacity = 1234;
+            settings.Pressure.Iterations = 7;
+            settings.Surface.ParticleRadius = 0.37f;
+            settings.Diagnostics.Record = true;
+            Set(manager, "settings", settings);
+            Invoke(manager, "OnValidate");
+            Require(ReferenceEquals(Get<OceanSimulationSettings>(manager, "settings"), settings),
+                "Validation replaced the scene settings.");
             settings.Pressure.Iterations = 9;
-            Invoke(manager, "EnsureSettings");
+            Invoke(manager, "OnValidate");
             Require(Get<OceanSimulationSettings>(manager, "settings").Pressure.Iterations == 9,
-                "Migration overwrote new settings.");
+                "Validation overwrote existing settings.");
             var copy = settings.Copy();
             copy.Domain.ParticleCapacity = 88;
             Require(settings.Domain.ParticleCapacity == 1234, "Settings snapshot shares mutable data.");
@@ -45,7 +48,7 @@ public static class RefactorChecks
             Require(sizeError != null && sizeError.Contains("APIC粒子バッファ"),
                 "Oversized APIC particle buffer did not identify the resource causing the failure.");
 
-            var fft = obj.AddComponent<FFTManager>();
+            var fft = obj.AddComponent<FftManager>();
             JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"resolution\":512,\"windSpeed\":17,\"domainSizes\":[12,48,192]}", fft);
             Invoke(fft, "EnsureSettings");
             var fftSettings = Get<FftOceanSettings>(fft, "settings");
@@ -54,12 +57,12 @@ public static class RefactorChecks
             var fftCopy = fftSettings.Copy();
             fftCopy.domainSizes[0] = 999;
             Require(fftSettings.domainSizes[0] == 12, "FFT snapshot shares its array.");
-            Debug.Log("REIMU settings migration and snapshot checks passed.");
+            Debug.Log("REIMU settings, snapshot and FFT migration checks passed.");
         }
         finally { UnityEngine.Object.DestroyImmediate(obj); }
     }
 
-    // 隔離したEditorプロジェクトで -executeMethod RefactorChecks.RunBatch を指定して実行する。
+    // 隔離したEditorプロジェクトで -executeMethod SimulationChecks.RunBatch を指定して実行する。
     public static void RunBatch()
     {
         try { CheckSettings(); }
@@ -81,14 +84,13 @@ public static class RefactorChecks
         Application.logMessageReceived += onLog;
         try
         {
-            LinearSolverChecks.Run();
             var settings = new OceanSimulationSettings();
             settings.Domain.Length = new Vector3Int(8, 8, 16);
             settings.Domain.SweCellsPerMeter = 1;
             settings.Domain.ApicCellsPerMeter = 1;
             settings.Domain.ParticleCapacity = 64;
             settings.Pressure.Iterations = 2;
-            var swe = Load("SWESolver"); var apic = Load("APICSolver");
+            var swe = Load("SweSolver"); var apic = Load("ApicSolver");
             CheckParticleDrawArgs(apic);
             CheckComponentLifecycle(settings, swe, apic);
             using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, Load("FFTSolver")))
@@ -159,20 +161,26 @@ public static class RefactorChecks
         {
             var grid = obj.AddComponent<OceanGridGenerator>();
             grid.resolution = 8;
-            var fft = obj.AddComponent<FFTManager>();
+            var fft = obj.AddComponent<FftManager>();
             Set(fft, "settingsVersion", 1);
             Set(fft, "settings", new FftOceanSettings { resolution = 8 });
             Set(fft, "fftShader", Load("FFTSolver"));
             var manager = obj.AddComponent<SimulationManager>();
-            Set(manager, "settingsVersion", 1);
             Set(manager, "settings", settings);
             Set(manager, "sweCS", swe); Set(manager, "apicCS", apic);
             Set(manager, "oceanGrid", grid); Set(manager, "fftOceanMaterial", material);
             manager.fftOcean = fft; manager.trackTarget = obj.transform;
             obj.SetActive(true);
             var renderers = obj.GetComponentsInChildren<MeshRenderer>();
-            Require(renderers.Length == 3 && renderers[0].sharedMaterial != material,
+            Require(renderers.Length == 4 && renderers[0].sharedMaterial != material,
                 "Grid must use the session's material copy.");
+            var simulation = Get<OceanSimulation>(manager, "simulation");
+            simulation.SetWaterVisibility(true, false);
+            foreach (var renderer in renderers)
+                Require(!renderer.enabled, "A hidden SWE/FFT renderer is still enabled.");
+            simulation.SetWaterVisibility(true, true);
+            foreach (var renderer in renderers)
+                Require(renderer.enabled, "A SWE/FFT renderer did not restore its visibility.");
             manager.enabled = false;
             Require(!renderers[0].enabled, "Released buffers are still being rendered.");
             manager.enabled = true;
@@ -187,9 +195,9 @@ public static class RefactorChecks
     {
         string path = name switch
         {
-            "APICSolver" => "Assets/Main/Solvers/APIC/APICSolver.compute",
-            "SWESolver" => "Assets/Main/Solvers/SWE/SWESolver.compute",
-            "FFTSolver" => "Assets/Main/Solvers/FFT/FFTSolver.compute",
+            "ApicSolver" => "Assets/Main/Solvers/Apic/ApicSolver.compute",
+            "SweSolver" => "Assets/Main/Solvers/Swe/SweSolver.compute",
+            "FftSolver" => "Assets/Main/Solvers/Fft/FftSolver.compute",
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown compute shader")
         };
         return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);

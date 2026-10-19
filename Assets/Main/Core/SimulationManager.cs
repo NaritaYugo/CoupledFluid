@@ -1,33 +1,34 @@
 using System;
 using UnityEngine;
-using UnityEngine.Serialization;
 using FluidSimulation;
 
 [DefaultExecutionOrder(100)]
-public partial class SimulationManager : MonoBehaviour
+public class SimulationManager : MonoBehaviour
 {
-    [Tooltip("Optional reusable preset. When empty, the scene's local settings are used.")]
+    [Tooltip("共通プリセット。未指定の場合は、このコンポーネントの設定を使う。")]
     [SerializeField] private OceanSimulationProfile profile;
-    [SerializeField] private OceanSimulationSettings settings;
+    [SerializeField] private OceanSimulationSettings settings = new();
     [Header("Scene dependencies")]
     [SerializeField] private ComputeShader sweCS;
     [SerializeField] private ComputeShader apicCS;
-    public FFTManager fftOcean;
+    public FftManager fftOcean;
     public Transform trackTarget;
     public LayerMask terrainLayer;
     [SerializeField] private Camera interactionCamera;
     [SerializeField] private OceanGridGenerator oceanGrid;
     [Header("Appearance assets (runtime copies are created)")]
-    [SerializeField, FormerlySerializedAs("fluidMeshMaterial")] private Material apicSurfaceMaterial;
+    [SerializeField] private Material apicSurfaceMaterial;
     [SerializeField] private Material fftOceanMaterial;
+    [SerializeField] private bool enableDebugControls = true;
 
     private OceanSimulation simulation;
     private readonly MouseWaterInteraction mouseInput = new();
+    private readonly SimulationDebugControls debugControls = new();
     public Vector2 worldOffset => simulation?.WorldOffset ?? Vector2.zero;
 
     private void OnEnable()
     {
-        EnsureSettings();
+        settings ??= new OceanSimulationSettings();
         try
         {
             if (trackTarget == null || fftOcean == null || oceanGrid == null)
@@ -36,7 +37,7 @@ public partial class SimulationManager : MonoBehaviour
             simulation = new OceanSimulation(profile != null ? profile.CreateSnapshot() : settings,
             sweCS, apicCS, fftOcean, terrainLayer, trackTarget.position,
             apicSurfaceMaterial, fftOceanMaterial, oceanGrid);
-            simulation.SetWaterVisibility(showApicWater, showOceanWater);
+            simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
         }
         catch (Exception error)
         {
@@ -50,11 +51,11 @@ public partial class SimulationManager : MonoBehaviour
         if (simulation == null || trackTarget == null || fftOcean == null || !fftOcean.IsReady) return;
         try
         {
-            UpdateDebugControls();
+            if (debugControls.Update(enableDebugControls))
+                simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
             float dt = Mathf.Min(Time.deltaTime, 0.0333f);
-            bool blockInteraction = BlockDebugPanelInteraction();
             WaterInteraction interaction = default;
-            if (dt > 0 && !blockInteraction)
+            if (dt > 0 && !debugControls.BlocksWaterInteraction)
                 interaction = mouseInput.Sample(interactionCamera, dt);
             else
                 mouseInput.Reset();
@@ -70,14 +71,18 @@ public partial class SimulationManager : MonoBehaviour
 
     private void OnDisable()
     {
-        ResumeDebugPause();
-        debugPanelMouseHeld = false;
+        debugControls.Reset();
         simulation?.Dispose();
         simulation = null;
         mouseInput.Reset();
     }
 
-    private void OnValidate() => EnsureSettings();
+    private void OnValidate() => settings ??= new OceanSimulationSettings();
+
+    private void OnGUI()
+    {
+        if (simulation != null) debugControls.Draw();
+    }
 
     public void ApplyAppearance()
     {

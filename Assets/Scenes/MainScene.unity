@@ -598,7 +598,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4aa1e12a97190cd4db84a70ef076db96, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::REIMUManager
+  m_EditorClassIdentifier: Assembly-CSharp::SimulationManager
   profile: {fileID: 0}
   settings:
     Domain:
@@ -643,26 +643,6 @@ MonoBehaviour:
   oceanGrid: {fileID: 607178132}
   apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
-  settingsVersion: 1
-  m_DomainLength: {x: 64, y: 64, z: 64}
-  m_SweCellsPerMeter: 2
-  m_ApicCellsPerMeter: 1
-  m_MaxParticles: 1000000
-  m_PcgIterations: 8
-  m_ToApicFroudeTH: 1
-  m_ToApicGradTH: 1.5
-  m_ToApicLaplacianTH: -2.5
-  m_SublimatePerSecond: 20
-  m_SublimateVerticalMulti: 1
-  m_SublimateSplashMulti: 1
-  m_ToSweHorizontalTransfer: 0.3
-  m_ToSweVerticalMomTransfer: 0.1
-  mouseRadius: 3
-  mouseForce: 3
-  m_McParticleRadius: 1.5
-  m_RecordDiagnostics: 1
-  m_DiagnosticsInterval: 1
-  m_DiagnosticsWarmup: 3
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0

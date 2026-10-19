@@ -134,7 +134,7 @@ namespace FluidSimulation
             m_DiagnosticFrameTimes.Add(wallSeconds * 1000.0f);
         }
 
-        public void Capture(float dtApic)
+        public void Capture()
         {
             if (m_DiagnosticsWriter == null) return;
 

@@ -8,8 +8,8 @@ namespace FluidSimulation
         public readonly ComputeShader sweCS, apicCS;
         public readonly SweKernels sweKernels;
         public readonly ApicKernels apicKernels;
-        public readonly SimulationBuffers buffers = new();
-        public SimulationTextures textures;
+        public readonly SimulationBuffers buffers;
+        public readonly SimulationTextures textures;
         public readonly float dxSwe, dxApic;
         public readonly Vector2Int sweGridRes;
         public readonly Vector3Int apicGridRes;
@@ -18,6 +18,7 @@ namespace FluidSimulation
         public Vector2 worldOffset;
         public Texture2D terrainHeightMap;
         public RenderTexture pressureResidual; // 線形ソルバから借りる。ここでは解放しない。
+        private bool disposed;
 
         public SimulationState(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic,
         IOceanWaveField fft, LayerMask terrain)
@@ -35,15 +36,31 @@ namespace FluidSimulation
                 apicCS = UnityEngine.Object.Instantiate(apic);
                 sweKernels = new SweKernels(sweCS);
                 apicKernels = new ApicKernels(apicCS);
+                textures = new SimulationTextures(apicGridRes, sweGridRes);
+                buffers = new SimulationBuffers(settings.Domain.ParticleCapacity);
+                BindGridConstants();
             }
             catch { Dispose(); throw; }
         }
+
+        private void BindGridConstants()
+        {
+            foreach (var shader in new[] { sweCS, apicCS })
+            {
+                shader.SetInts("_SweGridRes", sweGridRes.x, sweGridRes.y);
+                shader.SetInts("_ApicGridRes", apicGridRes.x, apicGridRes.z, apicGridRes.y);
+                shader.SetFloat("_dxSwe", dxSwe);
+                shader.SetFloat("_dxApic", dxApic);
+            }
+        }
+
         public void SwapSweBuffers() => (textures.sweStateRead, textures.sweStateWrite) = (textures.sweStateWrite, textures.sweStateRead);
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             textures?.Dispose();
-            textures = null;
-            buffers.Dispose();
+            buffers?.Dispose();
             UnityEngine.Object.Destroy(sweCS);
             UnityEngine.Object.Destroy(apicCS);
         }

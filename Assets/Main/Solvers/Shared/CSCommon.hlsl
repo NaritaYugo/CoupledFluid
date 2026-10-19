@@ -6,17 +6,17 @@ Texture2D<float> TerrainHeightMap;
 // ==========================================
 // データ構造体
 // ==========================================
-struct SWEConserved {
+struct SweConserved {
     float h;
     float2 mom;
 };
 
-struct SWECell {
-    SWEConserved U;
+struct SweCell {
+    SweConserved U;
     float foam;
 };
 
-struct APICParticle {
+struct ApicParticle {
     float3 position;
     float mass;
     float3 velocity;

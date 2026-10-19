@@ -1,0 +1,13 @@
+#pragma kernel FillIntVolume
+
+// 整数の3Dテクスチャへ、検証用の一様な値を設定する。
+RWTexture3D<int> _Target;
+int3 _Size;
+int _Value;
+
+[numthreads(8, 8, 8)]
+void FillIntVolume(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_Size)) return;
+    _Target[id] = _Value;
+}

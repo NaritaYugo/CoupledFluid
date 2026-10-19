@@ -4,7 +4,13 @@ namespace FluidSimulation
     internal sealed class SweSolver
     {
         private readonly SimulationState state;
-        public SweSolver(SimulationState state) { this.state = state; }
+        public SweSolver(SimulationState state)
+        {
+            this.state = state;
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHInt", state.textures.deltaH);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.textures.deltaHu);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.textures.deltaHv);
+        }
 
         public void ClearTransfers(Vector2Int tgSwe)
         {

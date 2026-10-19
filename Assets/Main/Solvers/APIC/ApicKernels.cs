@@ -1,16 +1,7 @@
 using UnityEngine;
+
 namespace FluidSimulation
 {
-    internal static class RequiredKernel
-    {
-        public static int Find(ComputeShader shader, string name)
-        {
-            if (shader == null || !shader.HasKernel(name))
-                throw new System.ArgumentException($"Required compute kernel '{name}' is missing.");
-            return shader.FindKernel(name);
-        }
-    }
-
     internal sealed class ApicKernels
     {
         public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearPressureGrid, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs;
@@ -31,20 +22,6 @@ namespace FluidSimulation
 
             BuildActiveList = RequiredKernel.Find(shader, "BuildActiveList");
             SetupDispatchArgs = RequiredKernel.Find(shader, "SetupDispatchArgs");
-        }
-    }
-    internal sealed class SweKernels
-    {
-        public readonly int ClearIntermediates, InitSwe, UpdateSwe, Sublimate, ApplyCondensation, InteractSwe, ShiftSweGrid;
-        public SweKernels(ComputeShader shader)
-        {
-            ClearIntermediates = RequiredKernel.Find(shader, "ClearIntermediates");
-            InitSwe = RequiredKernel.Find(shader, "InitSwe");
-            UpdateSwe = RequiredKernel.Find(shader, "UpdateSwe");
-            Sublimate = RequiredKernel.Find(shader, "Sublimate");
-            ApplyCondensation = RequiredKernel.Find(shader, "ApplyCondensation");
-            InteractSwe = RequiredKernel.Find(shader, "InteractSwe");
-            ShiftSweGrid = RequiredKernel.Find(shader, "ShiftSweGrid");
         }
     }
 }

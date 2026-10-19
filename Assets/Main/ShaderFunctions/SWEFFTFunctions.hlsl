@@ -100,7 +100,7 @@ void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, fl
     MorphedPos = lerp(WorldPos, targetPos, morphAlpha);
 }
 
-void GetSWEAndTerrainBilinear(int swe_width, float fx, float fz, out float outSWE, out float outTerrain)
+void GetSweAndTerrainBilinear(int swe_width, float fx, float fz, out float outSwe, out float outTerrain)
 {
     float shiftedX = fx - 0.5f;
     float shiftedZ = fz - 0.5f;
@@ -125,7 +125,7 @@ void GetSWEAndTerrainBilinear(int swe_width, float fx, float fz, out float outSW
 
     float h0 = lerp(h00, h10, tx);
     float h1 = lerp(h01, h11, tx);
-    outSWE = lerp(h0, h1, tz);
+    outSwe = lerp(h0, h1, tz);
 
     float b0 = lerp(b00, b10, tx);
     float b1 = lerp(b01, b11, tx);
@@ -169,7 +169,7 @@ void GetUnifiedOcean_float(
 
     float2 samplePos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
     float sweDepth, terrain_y;
-    GetSWEAndTerrainBilinear((int)swe_width_In, samplePos.x, samplePos.y, sweDepth, terrain_y);
+    GetSweAndTerrainBilinear((int)swe_width_In, samplePos.x, samplePos.y, sweDepth, terrain_y);
 
     float absoluteSweHeight = terrain_y + sweDepth;
 
@@ -222,7 +222,7 @@ void GetUnifiedFoam_float(
         float fz = samplePos.y;
         
         int swe_w_int = (int)swe_width_In;
-        GetSWEAndTerrainBilinear(swe_w_int, fx, fz, sweDepth, terrain_y);
+        GetSweAndTerrainBilinear(swe_w_int, fx, fz, sweDepth, terrain_y);
 
         float shiftedX = fx - 0.5f;
         float shiftedZ = fz - 0.5f;
