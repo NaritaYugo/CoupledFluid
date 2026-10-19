@@ -43,12 +43,16 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _APICFoamIntensity: 0
+    - _APICFoamIntensity: 0.1
     - _FoamBrightness: 1
-    - _ReflectionStrength: 1
-    - _SSFROpacity: 0.302
+    - _ReflectionStrength: 0.5
+    - _SSFRCoreThickness: 1
+    - _SSFRCoreTransmission: 1
+    - _SSFROpacity: 0.354
     - _SkyReflectionRotation: 95
+    - _SunGlintSharpness: 512
+    - _SunGlintStrength: 1
     m_Colors:
-    - _FoamColor: {r: 0.9415095, g: 1, b: 0.99801725, a: 1}
+    - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

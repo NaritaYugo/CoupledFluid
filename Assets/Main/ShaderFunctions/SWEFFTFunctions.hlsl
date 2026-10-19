@@ -217,30 +217,27 @@ void GetUnifiedFoam_float(
     float swe_width_In, float dx_swe_In, float2 swe_world_offset_In, 
     out float OutFoam)
 {
-    // FFT領域の泡
-    float delta = 0.5f;
-    float3 dispX = float3(0.0f, 0.0f, 0.0f);
-    float3 dispZ = float3(0.0f, 0.0f, 0.0f);
-    float3 dispCenter = float3(0.0f, 0.0f, 0.0f);
-    
-    GetFFTDisplacement_float(WorldPos + float3(delta, 0.0f, 0.0f), Size0, Size1, Size2, dispX);
-    GetFFTDisplacement_float(WorldPos + float3(0.0f, 0.0f, delta), Size0, Size1, Size2, dispZ);
-    GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, dispCenter);
-    
-    float dDx = (dispX.x - dispCenter.x) / delta;
-    float dDz = (dispZ.z - dispCenter.z) / delta;
-    float jacobian = dDx + dDz; 
-    float fft_foam = smoothstep(-0.3f, -0.8f, jacobian); 
-
-    // SWE領域の泡
     float2 localPos = WorldPos.xz - swe_world_offset_In;
     float sweTotalSize = swe_width_In * dx_swe_In;
-    
-    float terrain_y = -1000.0f; 
-    float swe_foam = 0.0f;
     float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
 
-    float sweDepth = 0.0f; 
+    // SWEの内側ではFFTの泡を重ねない。不要なFFTサンプルも省く。
+    float fft_foam = 0.0f;
+    if (blendWeight < 1.0f)
+    {
+        float delta = 0.5f;
+        float3 dispX, dispZ, dispCenter;
+        GetFFTDisplacement_float(WorldPos + float3(delta, 0.0f, 0.0f), Size0, Size1, Size2, dispX);
+        GetFFTDisplacement_float(WorldPos + float3(0.0f, 0.0f, delta), Size0, Size1, Size2, dispZ);
+        GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, dispCenter);
+        float jacobian = (dispX.x - dispCenter.x + dispZ.z - dispCenter.z) / delta;
+        fft_foam = 1.0f - smoothstep(-0.8f, -0.3f, jacobian);
+    }
+
+    // SWE領域の泡
+    float terrain_y = 0.0f;
+    float swe_foam = 0.0f;
+    float sweDepth = 0.0f;
 
     if (blendWeight > 0.0f)
     {
@@ -267,35 +264,19 @@ void GetUnifiedFoam_float(
         swe_foam = lerp(lerp(f00, f10, tx), lerp(f01, f11, tx), tz);
     }
 
-    float base_foam = saturate(fft_foam + (swe_foam * blendWeight));
-
-    // 陸地との交差部分(波打ち際)に泡を発生させる
-    float actual_wave_y = WorldPos.y + dispCenter.y; 
-    
+    float base_foam = saturate(lerp(fft_foam, swe_foam, blendWeight));
+    float intersection_foam = 0.0f;
     if (blendWeight > 0.0f)
     {
-        float absoluteSweHeight = terrain_y + sweDepth;
-        float sink_offset = smoothstep(0.01f, 0.00f, sweDepth) * 0.05f;
-        absoluteSweHeight -= sink_offset;
-        
-        float altitude_fade = 1.0f - smoothstep(0.0f, 1.0f, terrain_y);
-        float fft_blend = smoothstep(0.01f, 0.1f, sweDepth) * altitude_fade;
-        absoluteSweHeight += dispCenter.y * fft_blend;
-        
-        actual_wave_y = lerp(actual_wave_y, absoluteSweHeight, blendWeight);
+        // 描画済みの水面位置を使い、FFT変位を二重に足さない。
+        // 岸の白い帯は浅い水深のごく狭い範囲に留める。
+        float waterDepth = WorldPos.y - terrain_y;
+        float foamIn = smoothstep(0.015f, 0.04f, waterDepth);
+        float foamOut = 1.0f - smoothstep(0.06f, 0.25f, waterDepth);
+        intersection_foam = 0.65f * foamIn * foamOut * blendWeight;
     }
 
-    float water_depth = actual_wave_y - terrain_y;
-    float intersection_foam = 0.0f;
-
-    if (water_depth > 0.0f) 
-    {
-        float foam_in = smoothstep(0.0f, 0.05f, water_depth);
-        float foam_out = 1.0f - smoothstep(0.05f, 1.0f, water_depth);
-        intersection_foam = foam_in * foam_out * blendWeight;
-    }
-
-    float final_foam = saturate(base_foam + intersection_foam);
+    float final_foam = max(base_foam, intersection_foam);
 
     if (blendWeight > 0.0f) 
     {

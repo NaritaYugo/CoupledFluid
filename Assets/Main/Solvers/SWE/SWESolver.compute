@@ -298,7 +298,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
 
     // 泡の生成と移流
     float4 neighborEta = float4(UL.h + BL, UR.h + BR, UT.h + BT, UB.h + BB);
-    float new_foam = ComputeSweFoam(id.xy, neighborEta, UC.h + BC, newU.h, speed, vel, alpha);
+    float new_foam = ComputeSweFoam(id.xy, neighborEta, current.U.h + BC,
+        current.U.h, newU.h, speed, vel, alpha);
 
     // 結果の書き込み
     SWECell nextState;

@@ -47,6 +47,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
         private static readonly int DepthId = Shader.PropertyToID("_SSFRFilteredDepth");
         private static readonly int ParticleDepthId = Shader.PropertyToID("_SSFRParticleDepth");
         private static readonly int ThicknessId = Shader.PropertyToID("_SSFRThickness");
+        private static readonly int SceneDepthId = Shader.PropertyToID("_SSFRSceneDepth");
         private readonly Material material;
 
         private sealed class ParticleData
@@ -60,6 +61,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
         {
             internal Material material;
             internal TextureHandle source;
+            internal TextureHandle sceneDepth;
             internal int shaderPass;
         }
 
@@ -71,12 +73,11 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             if (surface == null) return;
             SimulationState state = surface.State;
             if (state.buffers.apicParticle == null || state.buffers.activeParticleList == null ||
-                state.buffers.particleDrawArgs == null || state.textures.sweStateRead == null ||
-                state.terrainHeightMap == null)
+                state.buffers.particleDrawArgs == null)
                 return;
 
             UniversalResourceData resources = frameData.Get<UniversalResourceData>();
-            if (resources.isActiveTargetBackBuffer) return;
+            if (resources.isActiveTargetBackBuffer || !resources.activeDepthTexture.IsValid()) return;
             UniversalCameraData camera = frameData.Get<UniversalCameraData>();
             int width = Mathf.Max(1, camera.cameraTargetDescriptor.width / 2);
             int height = Mathf.Max(1, camera.cameraTargetDescriptor.height / 2);
@@ -161,17 +162,22 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             {
                 data.material = material;
                 data.source = cameraColor;
+                data.sceneDepth = resources.activeDepthTexture;
                 data.shaderPass = 4;
                 builder.UseTexture(cameraColor);
                 builder.UseTexture(smoothed);
                 builder.UseTexture(particleDepth);
                 builder.UseTexture(thickness);
-                if (resources.cameraDepthTexture.IsValid())
-                    builder.UseTexture(resources.cameraDepthTexture);
+                builder.UseTexture(data.sceneDepth);
                 builder.SetRenderAttachment(composite, 0);
+                builder.AllowGlobalStateModification(true);
                 builder.SetRenderFunc((BlitData d, RasterGraphContext context) =>
+                {
+                    context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth,
+                        RenderTextureSubElement.Depth);
                     Blitter.BlitTexture(context.cmd, d.source, new Vector4(1, 1, 0, 0),
-                        d.material, d.shaderPass));
+                        d.material, d.shaderPass);
+                });
             }
             resources.cameraColor = composite;
 
@@ -210,21 +216,6 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
                 surface.SurfaceMaterial.HasProperty("_SSFROpacity")
                 ? surface.SurfaceMaterial.GetFloat("_SSFROpacity") : 0.85f);
             material.SetVector("_SSFRInvSize", new Vector4(1f / width, 1f / height, width, height));
-            material.SetTexture("_SweStateRead", state.textures.sweStateRead);
-            material.SetTexture("TerrainHeightMap", state.terrainHeightMap);
-            material.SetVector("_WorldOffset", state.worldOffset);
-            material.SetVector("_SweGridRes", new Vector4(state.sweGridRes.x, state.sweGridRes.y, 0, 0));
-            material.SetFloat("_dxSwe", state.dxSwe);
-
-            if (state.fftOcean != null && state.fftOcean.IsReady)
-            {
-                material.SetTexture("FFT_DispLOD0", state.fftOcean.GetDisplacement(0));
-                material.SetTexture("FFT_DispLOD1", state.fftOcean.GetDisplacement(1));
-                material.SetTexture("FFT_DispLOD2", state.fftOcean.GetDisplacement(2));
-                material.SetFloat("FFT_Size0", state.fftOcean.GetDomainSize(0));
-                material.SetFloat("FFT_Size1", state.fftOcean.GetDomainSize(1));
-                material.SetFloat("FFT_Size2", state.fftOcean.GetDomainSize(2));
-            }
 
             Material ocean = surface.OceanMaterial;
             Material foam = surface.SurfaceMaterial;
@@ -238,6 +229,8 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetFloat("_FoamBrightness", foam.GetFloat("_FoamBrightness"));
                 material.SetFloat("_APICFoamIntensity", foam.GetFloat("_APICFoamIntensity"));
                 material.SetFloat("_ReflectionStrength", foam.GetFloat("_ReflectionStrength"));
+                material.SetFloat("_SSFRCoreTransmission", foam.GetFloat("_SSFRCoreTransmission"));
+                material.SetFloat("_SSFRCoreThickness", foam.GetFloat("_SSFRCoreThickness"));
                 material.SetFloat("_SkyReflectionRotation", foam.GetFloat("_SkyReflectionRotation"));
                 material.SetTexture("_SkyReflectionTex", foam.GetTexture("_SkyReflectionTex"));
             }

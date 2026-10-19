@@ -36,14 +36,6 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
-    - _FoamTex:
-        m_Texture: {fileID: 2800000, guid: 62ffe61b6225a834f80cb0ec395041f6, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
-    - _FoamTexure:
-        m_Texture: {fileID: 2800000, guid: 62ffe61b6225a834f80cb0ec395041f6, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
     - _SampleCubemap_2e42735f76054643a378fca36eb12bdd_Cube_1_Cubemap:
         m_Texture: {fileID: 8900000, guid: e2f6c05b0238040458de7b132835959d, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -89,18 +81,20 @@ Material:
     - FFT_Size0: 20
     - FFT_Size1: 80
     - FFT_Size2: 320
-    - _CausticsIntensity: 2.29
+    - _CausticsIntensity: 0.4
     - _CausticsMulti: 2.1
-    - _CausticsTexSize: 5
+    - _CausticsTexSize: 8.21
     - _Causticspow: 6.2
     - _CurrentGridSize: 0.78125
-    - _Density: 0.04
+    - _Density: 0.06
     - _DistortionStrength: 1.06
     - _Float: 1.47
-    - _FoamBrightness: 1.1
-    - _FoamIntensity: 0.5
+    - _FoamBrightness: 0.8
+    - _FoamIntensity: 0.886
+    - _FoamInteriorContrast: 0.139
     - _FoamMulti: 1.4
-    - _FoamTexSize: 5
+    - _FoamNoiseScale: 7.99
+    - _FoamNoiseStrength: 0.122
     - _FullQualityDistance: 90
     - _HorizonFadeEnd: 0
     - _HorizonFadeStart: 0
@@ -108,10 +102,10 @@ Material:
     - _HorizonFogStart: 0
     - _LodBlendDistance: 30
     - _MeshSize: 150
-    - _NormalSampleDistance: 0.5
+    - _NormalSampleDistance: 0.1
     - _QueueControl: 1
     - _QueueOffset: 0
-    - _ReflectionStrength: 1
+    - _ReflectionStrength: 0.6
     - _RelectionIntensity: -24.3
     - _SWE_ToralSize: 0
     - _SWE_TotalSize: 32
@@ -120,6 +114,8 @@ Material:
     - _Size2: 320
     - _SkyReflectionRotation: 95
     - _StaticHorizon: 0
+    - _SunGlintSharpness: 512
+    - _SunGlintStrength: 0
     - _SweFftBlendWidth: 8
     - _SweWidth: 128
     - _Tranparency: 6.5
@@ -147,7 +143,7 @@ Material:
     - _SWE_WorldOffset: {r: -34, g: 32, b: 0, a: 0}
     - _ShallowWaterColor: {r: 0.61548597, g: 0.9622642, b: 0.8948351, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
-    - _WaterColor: {r: 0.31372544, g: 0.7907322, b: 0.81960785, a: 1}
+    - _WaterColor: {r: 0.1208188, g: 0.90188676, b: 0.81097865, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []

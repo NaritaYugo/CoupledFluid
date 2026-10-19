@@ -11,11 +11,12 @@ Shader "REIMU/SWEFFT"
         _dxSwe ("SWE Cell Size", Float) = 0.5
         _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)
 
-        _FoamTexure ("Foam Texture", 2D) = "white" {}
         _CausticsTexture ("Caustics Texture", 2D) = "white" {}
         _WaterColor ("Water Color", Color) = (0.31, 0.82, 0.79, 1)
-        _FoamIntensity ("Foam Threshold", Float) = 0.1
-        _FoamTexSize ("Foam Texture Scale", Float) = 0.89
+        _FoamIntensity ("Foam Threshold", Range(0, 1)) = 0.5
+        _FoamNoiseScale ("Foam Fractal Frequency", Range(0.5, 20)) = 3.5
+        _FoamNoiseStrength ("Foam Coastline Irregularity", Range(0, 0.8)) = 0.35
+        _FoamInteriorContrast ("Foam Interior Contrast", Range(0, 1)) = 0.65
         [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
         _CausticsIntensity ("Caustics Intensity", Float) = 2.29
@@ -24,6 +25,8 @@ Shader "REIMU/SWEFFT"
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
+        _SunGlintStrength ("Sun Glint Strength", Range(0, 100)) = 1
+        _SunGlintSharpness ("Sun Glint Sharpness", Range(64, 2048)) = 512
         _FullQualityDistance ("Full Detail Distance (m)", Float) = 90
         _LodBlendDistance ("Detail Blend Distance (m)", Float) = 30
         _NormalSampleDistance ("Smooth Normal Sample Distance (m)", Range(0.1, 2)) = 0.5
@@ -44,7 +47,9 @@ Shader "REIMU/SWEFFT"
             Name "Forward"
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite Off
+            // クリップマップの各リングは別Renderer。水面は不透明なので、近いリングの
+            // 深度を書き、後から描くFFTリングが手前のSWEを覆わないようにする。
+            ZWrite On
             Cull Back
 
             HLSLPROGRAM
@@ -58,6 +63,7 @@ Shader "REIMU/SWEFFT"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Assets/Main/ShaderFunctions/SWEFFTFunctions.hlsl"
             #include "Assets/Main/ShaderFunctions/FluidSurface.hlsl"
+            #include "Assets/Main/ShaderFunctions/SunGlint.hlsl"
 
             float _Size0, _Size1, _Size2;
             float _MeshSize, _CurrentGridSize;
@@ -66,6 +72,7 @@ Shader "REIMU/SWEFFT"
             TEXTURE2D(_SkyReflectionTex);
             SAMPLER(sampler_SkyReflectionTex);
             float _SkyReflectionRotation;
+            float _SunGlintStrength, _SunGlintSharpness;
             float _FullQualityDistance, _LodBlendDistance;
             float _NormalSampleDistance;
             float _WaveFadeStart, _WaveFadeEnd, _StaticHorizon;
@@ -153,6 +160,16 @@ Shader "REIMU/SWEFFT"
                 return color;
             }
 
+            half4 ApplySunGlint(half4 color, float3 worldPos, float3 normalWS,
+                float foamCoverage)
+            {
+                Light sun = GetMainLight();
+                float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
+                color.rgb += EvaluateSunGlint(normalWS, viewDirection, sun.direction,
+                    sun.color, _SunGlintStrength, _SunGlintSharpness, foamCoverage);
+                return color;
+            }
+
             half4 ShadeDistantSurface(float3 worldPos, float3 normalWS)
             {
                 // 遠景の水面は空の反射を残し、シーン深度・不透明色・泡・
@@ -167,6 +184,7 @@ Shader "REIMU/SWEFFT"
                 }
                 half4 water = half4(_WaterColor.rgb, 1.0);
                 water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
+                water = ApplySunGlint(water, worldPos, normalWS, 0.0);
                 water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
                 return water;
             }
@@ -190,11 +208,8 @@ Shader "REIMU/SWEFFT"
                 half4 nearColor = ShadeFluidSurface(surface, input.positionWS, normalWS,
                     input.positionCS, false);
                 nearColor = ApplySkyReflection(nearColor, input.positionWS, normalWS, surface.foamCoverage);
-
-                [branch]
-                if (distantWeight > 0.0)
-                    return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
-
+                nearColor = ApplySunGlint(nearColor, input.positionWS, normalWS,
+                    surface.foamCoverage);
                 return nearColor;
             }
             ENDHLSL

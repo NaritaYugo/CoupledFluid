@@ -285,7 +285,7 @@ Light:
   serializedVersion: 12
   m_Type: 1
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 2
+  m_Intensity: 1
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -517,7 +517,7 @@ MonoBehaviour:
     - 320
     windSpeed: 12
     windDirection: 0
-    fetch: 2000
+    fetch: 10000
     peakEnhancement: 2.9
     spreadStrength: 2
     lodAmplitudes:
@@ -603,7 +603,7 @@ MonoBehaviour:
   settings:
     Domain:
       Length: {x: 64, y: 64, z: 64}
-      SweCellsPerMeter: 2
+      SweCellsPerMeter: 4
       ApicCellsPerMeter: 1
       ParticleCapacity: 100000
     Pressure:
@@ -617,17 +617,17 @@ MonoBehaviour:
       FroudeThreshold: 1
       GradientThreshold: 1.5
       LaplacianThreshold: -2.5
-      SublimationRate: 50
-      VerticalVelocityMultiplier: 1
-      SplashVelocityMultiplier: 1
-      HorizontalMomentumTransfer: 0.8
-      VerticalMomentumTransfer: 0.1
+      SublimationRate: 100
+      VerticalVelocityMultiplier: 0.5
+      SplashVelocityMultiplier: 0.2
+      HorizontalMomentumTransfer: 0.5
+      VerticalMomentumTransfer: 0.2
     Interaction:
       Radius: 3
       Force: 3
     Surface:
-      ParticleRadius: 0.1
-      ScreenSpaceBlurRadius: 3
+      ParticleRadius: 0.07
+      ScreenSpaceBlurRadius: 1.84
     Diagnostics:
       Record: 0
       Interval: 1

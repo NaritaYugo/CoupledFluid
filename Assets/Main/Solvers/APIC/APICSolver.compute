@@ -69,6 +69,18 @@ float GetFFTSurfaceY(float2 worldPos) {
     return y0 + y1 + y2;
 }
 
+bool IsInsideAPICGrid(float3 position) {
+    float3 origin = GetAPICOrigin();
+    float3 end = origin + _ApicGridRes * _dxApic;
+    const float margin = 0.1f;
+    return all(position >= origin + margin) && all(position <= end - margin);
+}
+
+bool IsInsideSWEArea(float2 position) {
+    float2 local = position - _WorldOffset;
+    return all(local >= 0.0f) && all(local < _SweGridRes * _dxSwe);
+}
+
 
 inline float GetSWEAirFraction(uint3 apic_id) {
     float3 apic_origin = GetAPICOrigin();
@@ -168,31 +180,24 @@ void Advect (uint3 id : SV_DispatchThreadID) {
     p.velocity.z -= GRAVITY * _dtApic;
     p.position += p.velocity * _dtApic;
 
-    float3 apic_origin = GetAPICOrigin();
-    float3 minBounds = apic_origin;
-    float3 maxBounds = apic_origin + float3(_ApicGridRes) * _dxApic;
+    // SWEの地形テクスチャは領域内でのみ有効。領域外では弾道運動を続ける。
+    if (IsInsideSWEArea(p.position.xy)) {
+        float2 sweLocalPos = p.position.xy - _WorldOffset;
+        int2 sweId = clamp(round(sweLocalPos / _dxSwe), 0, _SweGridRes - 1);
+        float b_c = TerrainHeightMap.Load(int3(sweId, 0)).r;
 
-    // 地形との衝突判定と摩擦
-    float2 sweLocalPos = p.position.xy - _WorldOffset;
-    int2 sweId = clamp(round(sweLocalPos / _dxSwe), 0, _SweGridRes - 1);
-
-    float b_c = TerrainHeightMap.Load(int3(sweId, 0)).r;
-
-    // パーティクルが地面より下に潜ったら、地面の上に押し上げて減速させる
-    if (p.position.z < b_c) {
-        p.position.z = b_c + 0.01f;
-        p.velocity.z = max(0, p.velocity.z * -0.3f); 
-        p.velocity.xy *= 0.5f; 
+        if (p.position.z < b_c) {
+            p.position.z = b_c + 0.01f;
+            p.velocity.z = max(0, p.velocity.z * -0.3f);
+            p.velocity.xy *= 0.5f;
+        }
     }
 
-    float margin = 0.1f;
-    if (any(p.position < minBounds + margin) ||any( p.position > maxBounds - margin)) {
-        if (_DiagnosticsEnabled != 0) {
-            float2 events = _ParticleDiagnosticEvents[index];
-            events.x += p.mass;
-            _ParticleDiagnosticEvents[index] = events;
-        }
-        p.mass = 0;
+    // 再び格子へ入った際に、古いAPICの速度勾配を持ち込まない。
+    if (!IsInsideAPICGrid(p.position)) {
+        p.c1 = 0.0f;
+        p.c2 = 0.0f;
+        p.c3 = 0.0f;
     }
 
     _ApicParticle[index] = p;
@@ -212,11 +217,27 @@ void Condense (uint3 id : SV_DispatchThreadID) {
     APICParticle p = _ApicParticle[index];
     if (p.mass <= 0) return;
 
+    p.age += _dtApic;
+
+    // SWEの外に落ちた粒子はFFTの水面で消す。SWE端への誤った加算を避ける。
+    if (!IsInsideSWEArea(p.position.xy)) {
+        if (p.velocity.z <= 0.0f) {
+            if (p.position.z <= GetFFTSurfaceY(p.position.xy)) {
+                if (_DiagnosticsEnabled != 0) {
+                    float2 events = _ParticleDiagnosticEvents[index];
+                    events.x += p.mass;
+                    _ParticleDiagnosticEvents[index] = events;
+                }
+                p.mass = 0.0f;
+            }
+        }
+        _ApicParticle[index] = p;
+        return;
+    }
+
     float2 sweLocalPos = p.position.xy - _WorldOffset;
     float2 swePos = sweLocalPos / _dxSwe;
     int2 centerId = clamp((int2)swePos, 0, _SweGridRes - 1);
-
-    p.age += _dtApic;
 
     float b_c = TerrainHeightMap.Load(int3(centerId, 0)).r;
     float2 cell_worldPos = _WorldOffset + float2(centerId) * _dxSwe;
@@ -285,7 +306,7 @@ void P2G (uint3 id : SV_DispatchThreadID) {
     
     uint index = _ActiveParticleListRead[id.x];
     APICParticle p = _ApicParticleRead[index];
-    if (p.mass <= 0) return;
+    if (p.mass <= 0 || !IsInsideAPICGrid(p.position)) return;
 
     float3 gridPosition = GridPosition(p.position, GetAPICOrigin(), _dxApic);
     ScalarScatter3D cells = { _ApicCellMass, (int3)_ApicGridRes, float3(0.5, 0.5, 0.5) };
@@ -382,7 +403,7 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     
     uint index = _ActiveParticleListRead[id.x];
     APICParticle p = _ApicParticle[index];
-    if (p.mass <= 0) return;
+    if (p.mass <= 0 || !IsInsideAPICGrid(p.position)) return;
 
     float3 gridPosition = GridPosition(p.position, GetAPICOrigin(), _dxApic);
     Float3Field3D faces = { _ApicXVelocityRead, _ApicYVelocityRead, _ApicZVelocityRead, (int3)_ApicGridRes};
