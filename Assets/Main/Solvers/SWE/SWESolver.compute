@@ -10,6 +10,10 @@
 
 Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;
+RWTexture2D<float4> _SweOpticsWrite;
+int _WriteSweOptics;
+int _HasFftOptics;
+float GetOpticsFftHeight(float2 worldPos);
 RWTexture2D<int> _DeltaHInt;
 RWTexture2D<int> _DeltaHuInt;
 RWTexture2D<int> _DeltaHvInt;
@@ -298,8 +302,28 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
 
     // 泡の生成と移流
     float4 neighborEta = float4(UL.h + BL, UR.h + BR, UT.h + BT, UB.h + BB);
-    float new_foam = ComputeSweFoam(id.xy, neighborEta, current.U.h + BC,
+    float etaCenter = current.U.h + BC;
+    float safeDx = max(_dxSwe, 0.001f);
+    float2 surfaceGradient = float2(neighborEta.y - neighborEta.x,
+        neighborEta.z - neighborEta.w) / (2.0f * safeDx);
+    float crestCurvature = (4.0f * etaCenter - dot(neighborEta, float4(1, 1, 1, 1)))
+        / (safeDx * safeDx);
+    float new_foam = ComputeSweFoam(id.xy, surfaceGradient, crestCurvature,
         current.U.h, newU.h, speed, vel, alpha);
+
+    [branch]
+    if (_WriteSweOptics != 0) {
+        // 最後のサブステップだけ保存する。近傍は同じ時刻の状態を使い、差分を再利用する。
+        float2 cellWorldPos = _WorldOffset + (float2(id.xy) + 0.5f) * _dxSwe;
+        float fftBlend = smoothstep(0.01f, 0.1f, current.U.h)
+            * (1.0f - smoothstep(0.0f, 1.0f, BC));
+        float surfaceHeight = etaCenter + GetOpticsFftHeight(cellWorldPos) * fftBlend
+            - (1.0f - smoothstep(0.0f, 0.01f, current.U.h)) * 0.05f;
+        float wet = smoothstep(0.005f, 0.05f, current.U.h);
+        // 乾燥境界の大きな差分と半精度のオーバーフローを抑える。
+        _SweOpticsWrite[id.xy] = float4(clamp(surfaceGradient * wet, -8.0f, 8.0f),
+            clamp(surfaceHeight, -60000.0f, 60000.0f), clamp(crestCurvature * wet, -1000.0f, 1000.0f));
+    }
 
     // 結果の書き込み
     SWECell nextState;

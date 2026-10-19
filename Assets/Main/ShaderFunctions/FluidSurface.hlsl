@@ -7,9 +7,7 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 #include "Assets/Main/ShaderFunctions/FoamNoise.hlsl"
-
-TEXTURE2D(_CausticsTexture);
-SAMPLER(sampler_CausticsTexture);
+#include "Assets/Main/ShaderFunctions/Caustics.hlsl"
 
 float4 _WaterColor;
 float _FoamIntensity;
@@ -18,8 +16,6 @@ float _FoamNoiseStrength;
 float _FoamInteriorContrast;
 float4 _FoamColor;
 float _FoamBrightness;
-float _CausticsIntensity;
-float _CausticsTexSize;
 float _Density;
 float _ReflectionStrength;
 
@@ -33,20 +29,11 @@ struct FluidSurfaceData
     float foamLightness;
 };
 
-float2 RotateAroundCenter(float2 uv, float radians)
-{
-    float s, c;
-    sincos(radians, s, c);
-    uv -= 0.5;
-    return float2(c * uv.x - s * uv.y, s * uv.x + c * uv.y) + 0.5;
-}
-
 FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float4 positionCS, float surfaceEyeDepth, float foamMask, bool isAPIC)
 {
     FluidSurfaceData result;
     float2 screenUV = GetNormalizedScreenSpaceUV(positionCS.xy);
     float2 worldUV = worldPos.xz;
-    float t = _Time.y;
 
     // SWE/FFTの泡量を細かな境界へ変換する。明らかに水・泡の画素ではノイズを計算しない。
     float pixelSize = fwidth(worldUV.x) + fwidth(worldUV.y);
@@ -70,31 +57,30 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         }
     }
 
-    float rawDepth = SampleSceneDepth(screenUV);
+    // 海底の色と深度を同じ位置から取得し、コースティクスが海底の模様からずれないようにする。
+    float2 sceneUV = saturate(screenUV + worldNormal.xz * 0.05f);
+    float rawDepth = SampleSceneDepth(sceneUV);
+    float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
+    if (sceneEyeDepth <= surfaceEyeDepth)
+    {
+        // 屈折先が水面より手前の人物や陸地なら、元の画素に戻す。
+        sceneUV = screenUV;
+        rawDepth = SampleSceneDepth(sceneUV);
+        sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
+    }
     float3 seabedPos;
     float waterDepth;
-    GetSeabedData_float(screenUV, rawDepth, worldPos, seabedPos, waterDepth);
+    GetSeabedData_float(sceneUV, rawDepth, worldPos, seabedPos, waterDepth);
 
-    float2 causticsUV;
-    float causticsMask;
-    GetCausticsUVAndMask_float(seabedPos, waterDepth, worldNormal, 0.0, causticsUV, causticsMask);
-    causticsUV *= 0.01;
-    float2 causticsUV0 = causticsUV * _CausticsTexSize + t * float2(-0.05, 0.1);
-    float2 causticsUV1 = RotateAroundCenter(causticsUV, 0.8) * _CausticsTexSize - t * float2(0.1, 0.05);
-    float causticsSample = max(0.0, max(
-        SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture, causticsUV0).r,
-        SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture, causticsUV1).r));
-    float caustics = pow(causticsSample, 1.5)
-        * _CausticsIntensity * causticsMask;
-
-    float3 background = SampleSceneColor(screenUV + worldNormal.xz * 0.05);
+    float3 background = SampleSceneColor(sceneUV);
     // 以前のグラフと同様、視点空間のシーン深度を使って指数関数的に減衰させる。
-    float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
     float visibleFoam = isAPIC ? foamMask : foam;
-    float transmittance = (1.0 - visibleFoam) * exp(-_Density * (sceneEyeDepth - surfaceEyeDepth));
+    float transmittance = (1.0 - visibleFoam) * exp(-_Density * max(0.0f, sceneEyeDepth - surfaceEyeDepth));
+    if (transmittance > 0.005f && sceneEyeDepth < _ProjectionParams.z - 0.1f)
+        background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
     result.color = isAPIC ? lerp(_WaterColor.rgb, float3(1.0, 1.0, 1.0), foam) : float3(foam, foam, foam);
-    result.emission = lerp(_WaterColor.rgb, background + float3(caustics, caustics, caustics), transmittance);
+    result.emission = lerp(_WaterColor.rgb, background, transmittance);
     result.smoothness = lerp(0.3, 0.9, 1.0 - foam);
     result.alpha = isAPIC ? _Density : 1.0;
     result.foamCoverage = visibleFoam;

@@ -44,11 +44,11 @@ Material:
     m_Ints: []
     m_Floats:
     - _APICFoamIntensity: 0.1
-    - _FoamBrightness: 1
+    - _FoamBrightness: 0.9
     - _ReflectionStrength: 0.5
     - _SSFRCoreThickness: 1
     - _SSFRCoreTransmission: 1
-    - _SSFROpacity: 0.354
+    - _SSFROpacity: 0.3
     - _SkyReflectionRotation: 95
     - _SunGlintSharpness: 512
     - _SunGlintStrength: 1

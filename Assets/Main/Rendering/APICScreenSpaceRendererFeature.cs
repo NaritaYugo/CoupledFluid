@@ -70,7 +70,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
             OceanSurfaceRenderer surface = OceanSurfaceRenderer.ActiveScreenSpace;
-            if (surface == null) return;
+            if (surface == null || !surface.HasScreenSpaceParticles) return;
             SimulationState state = surface.State;
             if (state.buffers.apicParticle == null || state.buffers.activeParticleList == null ||
                 state.buffers.particleDrawArgs == null)

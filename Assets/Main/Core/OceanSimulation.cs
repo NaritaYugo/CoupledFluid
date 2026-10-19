@@ -49,7 +49,11 @@ namespace FluidSimulation
         {
 
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
-            if (deltaTime <= 0) return;
+            if (deltaTime <= 0)
+            {
+                renderer.Render(false);
+                return;
+            }
 
             // 動的タイムステップの計算
             float dtApic = Mathf.Min(deltaTime, 0.0333f);
@@ -143,6 +147,12 @@ namespace FluidSimulation
         {
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
             renderer.ApplyAppearance(surface, ocean);
+        }
+
+        public void SetWaterVisibility(bool apicVisible, bool oceanVisible)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
+            renderer.SetVisibility(apicVisible, oceanVisible);
         }
 
         public void Dispose()

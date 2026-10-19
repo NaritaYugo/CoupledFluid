@@ -81,20 +81,25 @@ Material:
     - FFT_Size0: 20
     - FFT_Size1: 80
     - FFT_Size2: 320
-    - _CausticsIntensity: 0.4
+    - _CausticsAttenuation: 0.12
+    - _CausticsDistortion: 1
+    - _CausticsFoamShadow: 0.494
+    - _CausticsFocusDepth: 2
+    - _CausticsIntensity: 0.7
     - _CausticsMulti: 2.1
     - _CausticsTexSize: 8.21
+    - _CausticsWaveFocus: 0.75
     - _Causticspow: 6.2
     - _CurrentGridSize: 0.78125
-    - _Density: 0.06
+    - _Density: 0.04
     - _DistortionStrength: 1.06
     - _Float: 1.47
     - _FoamBrightness: 0.8
-    - _FoamIntensity: 0.886
+    - _FoamIntensity: 0.825
     - _FoamInteriorContrast: 0.139
     - _FoamMulti: 1.4
     - _FoamNoiseScale: 7.99
-    - _FoamNoiseStrength: 0.122
+    - _FoamNoiseStrength: 0.356
     - _FullQualityDistance: 90
     - _HorizonFadeEnd: 0
     - _HorizonFadeStart: 0
@@ -105,7 +110,7 @@ Material:
     - _NormalSampleDistance: 0.1
     - _QueueControl: 1
     - _QueueOffset: 0
-    - _ReflectionStrength: 0.6
+    - _ReflectionStrength: 0.5
     - _RelectionIntensity: -24.3
     - _SWE_ToralSize: 0
     - _SWE_TotalSize: 32
@@ -143,7 +148,7 @@ Material:
     - _SWE_WorldOffset: {r: -34, g: 32, b: 0, a: 0}
     - _ShallowWaterColor: {r: 0.61548597, g: 0.9622642, b: 0.8948351, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
-    - _WaterColor: {r: 0.1208188, g: 0.90188676, b: 0.81097865, a: 1}
+    - _WaterColor: {r: 0.121568635, g: 0.89676356, b: 0.9019608, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []

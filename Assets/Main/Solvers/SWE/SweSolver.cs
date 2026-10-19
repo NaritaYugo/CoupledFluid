@@ -41,8 +41,11 @@ namespace FluidSimulation
             // 高速な波の伝播を安定させるため、細かいタイムステップで複数回更新する
             state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "TerrainHeightMap", state.terrainHeightMap);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "TerrainHeightMap", state.terrainHeightMap);
+            state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweOpticsWrite", state.textures.sweOptics);
 
-            if (state.fftOcean != null && state.fftOcean.IsReady)
+            bool hasFft = state.fftOcean != null && state.fftOcean.IsReady;
+            state.sweCS.SetInt("_HasFftOptics", hasFft ? 1 : 0);
+            if (hasFft)
             {
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "FFT_DispLOD0", state.fftOcean.GetDisplacement(0));
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "FFT_DispLOD1", state.fftOcean.GetDisplacement(1));
@@ -51,8 +54,19 @@ namespace FluidSimulation
                 state.sweCS.SetFloat("FFT_Size1", state.fftOcean.GetDomainSize(1));
                 state.sweCS.SetFloat("FFT_Size2", state.fftOcean.GetDomainSize(2));
             }
+            else
+            {
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "FFT_DispLOD0", Texture2D.blackTexture);
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "FFT_DispLOD1", Texture2D.blackTexture);
+                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "FFT_DispLOD2", Texture2D.blackTexture);
+                state.sweCS.SetFloat("FFT_Size0", 1f);
+                state.sweCS.SetFloat("FFT_Size1", 1f);
+                state.sweCS.SetFloat("FFT_Size2", 1f);
+            }
+            state.sweCS.SetInt("_WriteSweOptics", 0);
             for (int i = 0; i < subSteps; i++)
             {
+                if (i == subSteps - 1) state.sweCS.SetInt("_WriteSweOptics", 1);
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweStateRead", state.textures.sweStateRead);
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweStateWrite", state.textures.sweStateWrite);
                 state.sweCS.Dispatch(state.sweKernels.UpdateSwe, tgSwe.x, tgSwe.y, 1);

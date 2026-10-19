@@ -14,6 +14,7 @@ namespace FluidSimulation
         public readonly RenderTexture xVelocity, yVelocity, zVelocity;
         public readonly RenderTexture divergence, rawDivergence, pressure, pressureCellType;
         public RenderTexture sweStateRead, sweStateWrite;
+        public readonly RenderTexture sweOptics;
         public readonly RenderTexture deltaH, deltaHu, deltaHv;
         public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
         public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
@@ -38,6 +39,9 @@ namespace FluidSimulation
                 pressureCellType = Create(cells, GraphicsFormat.R32_UInt, "APIC pressure cell type");
                 sweStateRead = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE state read");
                 sweStateWrite = Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE state write");
+                // 傾き2成分・水面高さ・尾根側を正とした曲率。描画側で補間して使う。
+                sweOptics = Create(sweSize, GraphicsFormat.R16G16B16A16_SFloat, "SWE surface optics");
+                sweOptics.filterMode = FilterMode.Bilinear;
                 deltaH = Create(sweSize, GraphicsFormat.R32_SInt, "SWE height transfer");
                 deltaHu = Create(sweSize, GraphicsFormat.R32_SInt, "SWE X momentum transfer");
                 deltaHv = Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
@@ -114,6 +118,7 @@ namespace FluidSimulation
             Release(xVelocity); Release(yVelocity); Release(zVelocity);
             Release(divergence); Release(rawDivergence); Release(pressure); Release(pressureCellType);
             Release(sweStateRead); Release(sweStateWrite);
+            Release(sweOptics);
             Release(deltaH); Release(deltaHu); Release(deltaHv);
             Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
         }

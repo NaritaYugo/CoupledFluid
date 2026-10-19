@@ -36,6 +36,7 @@ public partial class SimulationManager : MonoBehaviour
             simulation = new OceanSimulation(profile != null ? profile.CreateSnapshot() : settings,
             sweCS, apicCS, fftOcean, terrainLayer, trackTarget.position,
             apicSurfaceMaterial, fftOceanMaterial, oceanGrid);
+            simulation.SetWaterVisibility(showApicWater, showOceanWater);
         }
         catch (Exception error)
         {
@@ -49,9 +50,16 @@ public partial class SimulationManager : MonoBehaviour
         if (simulation == null || trackTarget == null || fftOcean == null || !fftOcean.IsReady) return;
         try
         {
+            UpdateDebugControls();
             float dt = Mathf.Min(Time.deltaTime, 0.0333f);
+            bool blockInteraction = BlockDebugPanelInteraction();
+            WaterInteraction interaction = default;
+            if (dt > 0 && !blockInteraction)
+                interaction = mouseInput.Sample(interactionCamera, dt);
+            else
+                mouseInput.Reset();
             simulation.Tick(Time.deltaTime, Time.unscaledDeltaTime, trackTarget.position,
-            mouseInput.Sample(interactionCamera, dt));
+                interaction);
         }
         catch (Exception error)
         {
@@ -62,6 +70,8 @@ public partial class SimulationManager : MonoBehaviour
 
     private void OnDisable()
     {
+        ResumeDebugPause();
+        debugPanelMouseHeld = false;
         simulation?.Dispose();
         simulation = null;
         mouseInput.Reset();

@@ -15,6 +15,7 @@ public class OceanGridGenerator : MonoBehaviour
     private readonly List<MeshRenderer> generatedRenderers = new();
     private object surfaceOwner;
     private Material surfaceMaterial;
+    private bool surfaceVisible = true;
 
     public void AcquireSurface(object owner, Material material)
     {
@@ -22,6 +23,14 @@ public class OceanGridGenerator : MonoBehaviour
             throw new System.InvalidOperationException("One ocean grid can only belong to one simulation.");
         surfaceOwner = owner;
         surfaceMaterial = material;
+        surfaceVisible = true;
+        ApplySurface();
+    }
+
+    public void SetSurfaceVisible(object owner, bool visible)
+    {
+        if (!ReferenceEquals(surfaceOwner, owner)) return;
+        surfaceVisible = visible;
         ApplySurface();
     }
 
@@ -39,7 +48,7 @@ public class OceanGridGenerator : MonoBehaviour
         {
             renderer.sharedMaterial = surfaceMaterial != null ? surfaceMaterial : oceanMaterial;
             // SWEシェーダーには有効なバッファが必要なので、解放後は描画しない。
-            renderer.enabled = surfaceMaterial != null;
+            renderer.enabled = surfaceMaterial != null && surfaceVisible;
         }
     }
 

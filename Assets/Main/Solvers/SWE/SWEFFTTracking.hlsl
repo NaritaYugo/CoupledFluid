@@ -14,6 +14,14 @@ SamplerState sampler_LinearRepeat {
     AddressV = Wrap;
 };
 
+float GetOpticsFftHeight(float2 worldPos)
+{
+    if (_HasFftOptics == 0) return 0.0f;
+    return FFT_DispLOD0.SampleLevel(sampler_LinearRepeat, worldPos / FFT_Size0, 0).y
+        + FFT_DispLOD1.SampleLevel(sampler_LinearRepeat, worldPos / FFT_Size1, 0).y
+        + FFT_DispLOD2.SampleLevel(sampler_LinearRepeat, worldPos / FFT_Size2, 0).y;
+}
+
 SWEConserved GetFFTState(float2 worldPos, float bed_elevation) {
     float2 uv0 = worldPos / FFT_Size0;
     float2 uv1 = worldPos / FFT_Size1;

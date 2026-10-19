@@ -25,7 +25,7 @@ RenderSettings:
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 0
-  m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
+  m_SubtractiveShadowColor: {r: 0.47432533, g: 0.66632134, b: 0.81886786, a: 1}
   m_SkyboxMaterial: {fileID: 2100000, guid: d3934742e9758cb479f572f9849b07ae, type: 2}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
@@ -33,7 +33,7 @@ RenderSettings:
   m_HaloTexture: {fileID: 0}
   m_SpotCookie: {fileID: 10001, guid: 0000000000000000e000000000000000, type: 0}
   m_DefaultReflectionMode: 0
-  m_DefaultReflectionResolution: 128
+  m_DefaultReflectionResolution: 32
   m_ReflectionBounces: 1
   m_ReflectionIntensity: 1
   m_CustomReflection: {fileID: 0}
@@ -517,7 +517,7 @@ MonoBehaviour:
     - 320
     windSpeed: 12
     windDirection: 0
-    fetch: 10000
+    fetch: 3000
     peakEnhancement: 2.9
     spreadStrength: 2
     lodAmplitudes:
@@ -617,14 +617,14 @@ MonoBehaviour:
       FroudeThreshold: 1
       GradientThreshold: 1.5
       LaplacianThreshold: -2.5
-      SublimationRate: 100
+      SublimationRate: 20
       VerticalVelocityMultiplier: 0.5
       SplashVelocityMultiplier: 0.2
       HorizontalMomentumTransfer: 0.5
       VerticalMomentumTransfer: 0.2
     Interaction:
       Radius: 3
-      Force: 3
+      Force: 10
     Surface:
       ParticleRadius: 0.07
       ScreenSpaceBlurRadius: 1.84

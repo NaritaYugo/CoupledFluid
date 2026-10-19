@@ -20,6 +20,7 @@ public class FFTManager : MonoBehaviour, IOceanWaveField
     }
     private void Update()
     {
+        if (Time.deltaTime <= 0) return;
         try { simulation?.Tick(Time.time); }
         catch (Exception error) { Debug.LogException(error, this); enabled = false; }
     }

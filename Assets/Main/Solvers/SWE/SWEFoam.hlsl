@@ -29,14 +29,10 @@ float AdvectSweFoam(uint2 id, float2 vel, float dx)
     return advected;
 }
 
-float ComputeSweFoam(uint2 id, float4 neighborEta, float etaCenter,
+float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     float oldH, float newH, float speed, float2 vel, float alpha)
 {
     float dx = max(_dxSwe, 0.001f);
-    float2 gradient = float2(neighborEta.y - neighborEta.x,
-        neighborEta.z - neighborEta.w) / (2.0f * dx);
-    float crestCurvature = (4.0f * etaCenter - dot(neighborEta, float4(1, 1, 1, 1)))
-        / (dx * dx);
     // 傾き / 曲率から尾根までの距離を近似する。波高が増えても比は変わりにくい。
     // 局所最大の1セルだけを選ばず、尾根の両側へメートル単位の幅を持たせる。
     float crestDistance = length(gradient) / max(crestCurvature, 0.001f);

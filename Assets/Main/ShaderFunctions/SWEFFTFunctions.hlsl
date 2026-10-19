@@ -29,30 +29,6 @@ void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWor
 }
 
 // ==========================================================
-// 2. コースティクス計算 (CausticsFunc)
-// ==========================================================
-void GetCausticsUVAndMask_float(
-    float3 SeabedWorldPos, 
-    float TrueWaterDepth, 
-    float3 WaterSurfaceNormal, 
-    float DistortionStrength, 
-    out float2 OutCausticsUV, 
-    out float OutIntensityMask 
-) {
-    // 波打ち際の切れ目を消す
-    float shoreMask = smoothstep(0.0, 0.2, TrueWaterDepth);
-
-    // 深度によるフェードアウトは水全体の濁度に任せるため、ここでは計算しない
-    OutIntensityMask = shoreMask;
-
-    float2 baseUV = SeabedWorldPos.xz;
-    
-    float2 distortion = WaterSurfaceNormal.xz * TrueWaterDepth * DistortionStrength;
-    
-    OutCausticsUV = baseUV + distortion;
-}
-
-// ==========================================================
 // 3. FFT・SWEの結合処理 (SWEFFTFunc)
 // ==========================================================
 void GetFFTDisplacement_float(

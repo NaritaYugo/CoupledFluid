@@ -21,6 +21,11 @@ Shader "REIMU/SWEFFT"
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
         _CausticsIntensity ("Caustics Intensity", Float) = 2.29
         _CausticsTexSize ("Caustics Texture Scale", Float) = 3.47
+        _CausticsDistortion ("コースティクス：波による歪み", Range(0, 2)) = 1
+        _CausticsFocusDepth ("コースティクス：細波の集光距離 (m)", Range(0.02, 2)) = 0.35
+        _CausticsWaveFocus ("コースティクス：SWEの集光変化", Range(0, 2)) = 0.75
+        _CausticsFoamShadow ("コースティクス：泡の影", Range(0, 0.8)) = 0.25
+        _CausticsAttenuation ("コースティクス：水中での減衰", Range(0, 1)) = 0.12
         _Density ("Water Density", Float) = 0.04
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
