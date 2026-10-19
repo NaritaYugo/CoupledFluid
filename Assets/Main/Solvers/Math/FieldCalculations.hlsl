@@ -1,7 +1,7 @@
 #ifndef REIMU_APIC_GRID_FIELDS_INCLUDED
 #define REIMU_APIC_GRID_FIELDS_INCLUDED
 
-#include "../Shared/Constants.hlsl"
+#include "IdentityMatrix.hlsl"
 #include "TrilinearWeights.hlsl"
 
 // APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする

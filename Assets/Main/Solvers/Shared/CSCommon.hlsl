@@ -32,6 +32,12 @@ struct ApicParticle {
 static const float GRAVITY = 20.0;
 static const float H_MIN = 0.001;
 static const float ATOMIC_SCALE = 10000.0;
+static const float PI = 3.14159265359;
+
+// セルタイプ
+static const int AIR = 0;
+static const int SOLID = 1;
+static const int FLUID = 2;
 
 // ==========================================
 // 共通のシミュレーション変数

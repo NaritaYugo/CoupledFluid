@@ -6,7 +6,7 @@ using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 
 // Unity 6 / URP 17 の Render Graph へ APIC 粒子の表面描画を登録する。
-public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
+public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 {
     [SerializeField] private Shader screenSpaceShader;
     private Material material;
@@ -15,7 +15,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
     public override void Create()
     {
         if (screenSpaceShader == null)
-            screenSpaceShader = Shader.Find("Hidden/REIMU/APICScreenSpace");
+            screenSpaceShader = Shader.Find("Hidden/REIMU/ApicScreenSpace");
         if (screenSpaceShader == null) return;
 
         material = CoreUtils.CreateEngineMaterial(screenSpaceShader);
@@ -227,7 +227,7 @@ public sealed class APICScreenSpaceRendererFeature : ScriptableRendererFeature
             {
                 material.SetColor("_FoamColor", foam.GetColor("_FoamColor"));
                 material.SetFloat("_FoamBrightness", foam.GetFloat("_FoamBrightness"));
-                material.SetFloat("_APICFoamIntensity", foam.GetFloat("_APICFoamIntensity"));
+                material.SetFloat("_ApicFoamIntensity", foam.GetFloat("_ApicFoamIntensity"));
                 material.SetFloat("_ReflectionStrength", foam.GetFloat("_ReflectionStrength"));
                 material.SetFloat("_SSFRCoreTransmission", foam.GetFloat("_SSFRCoreTransmission"));
                 material.SetFloat("_SSFRCoreThickness", foam.GetFloat("_SSFRCoreThickness"));

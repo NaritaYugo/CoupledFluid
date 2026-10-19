@@ -1,8 +1,8 @@
-Shader "Hidden/REIMU/APICScreenSpace"
+Shader "Hidden/REIMU/ApicScreenSpace"
 {
     Properties
     {
-        _APICFoamIntensity ("APIC Foam Threshold", Float) = 0.4
+        _ApicFoamIntensity ("APIC Foam Threshold", Float) = 0.4
         [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
         _SSFROpacity ("SSFR Water Opacity", Range(0, 1)) = 0.85
@@ -47,7 +47,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
         float4 _WaterColor;
         float4 _FoamColor;
         float _FoamBrightness;
-        float _APICFoamIntensity;
+        float _ApicFoamIntensity;
         float _ReflectionStrength;
         float _SkyReflectionRotation;
         float _SunGlintStrength, _SunGlintSharpness;
@@ -223,7 +223,7 @@ Shader "Hidden/REIMU/APICScreenSpace"
             // 薄い飛沫と水塊の輪郭を泡色へ寄せ、厚い内部は水色を残す。
             float thinFoam = 1.0f - smoothstep(0.5f, 2.0f, normalizedThickness);
             float edgeFoam = 1.0f - coreInterior;
-            float foam = saturate(max(thinFoam, edgeFoam) - _APICFoamIntensity);
+            float foam = saturate(max(thinFoam, edgeFoam) - _ApicFoamIntensity);
             float3 color = lerp(_WaterColor.rgb, _FoamColor.rgb * _FoamBrightness, foam);
             float fresnel = pow(1.0f - saturate(dot(normal, viewDirection)), 3.0f);
             float reflectionAmount = saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel)

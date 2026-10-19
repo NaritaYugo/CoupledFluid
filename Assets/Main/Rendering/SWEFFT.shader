@@ -1,4 +1,4 @@
-Shader "REIMU/SWEFFT"
+Shader "REIMU/SweFft"
 {
     Properties
     {

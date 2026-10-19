@@ -4,7 +4,7 @@
 #pragma kernel IFFT_Vertical
 #pragma kernel IFFT_Finalize
 
-#include "../Shared/Constants.hlsl"
+#include "../Shared/CsCommon.hlsl"
 
 uint N;
 float Length;

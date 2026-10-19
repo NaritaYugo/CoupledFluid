@@ -1,12 +1,5 @@
-#ifndef CONSTANTS_HLSL
-#define CONSTANTS_HLSL
-
-static const float PI = 3.14159265359;
-
-static const int AIR = 0;
-static const int SOLID = 1;
-static const int FLUID = 2;
-
+#ifndef IDENTITY_MATRIX_HLSL
+#define IDENTITY_MATRIX_HLSL
 
 // 略記用の3次元単位行列
 // for (int x = 0; x < 3; ++x) と、I3[x]を組み合わせることで、x成分について書けば3成分書いたことになる
