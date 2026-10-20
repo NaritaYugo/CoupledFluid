@@ -17,6 +17,7 @@
 | `Assets/Main/Solvers/Coupling` | APICとSWEの相互作用 |
 | `Assets/Main/Solvers/LinearAlgebra` | PCG、Jacobi、行列演算 |
 | `Assets/Main/Solvers/Shared` | Compute Shader間で共有する型・関数 |
+| `Assets/Main/Solvers/Math` | 状況設定に依存しない格子演算、ハッシュ、乱数、ノイズ |
 | `Assets/Main/Rendering` | SSFR、水面描画、実行用マテリアルへのバインド |
 | `Assets/Main/ShaderFunctions` / `Materials` | 水面のシェーダー関数と外観設定 |
 | `Assets/Main/Editor/Checks` | 明示的に実行する設定・GPU接続の回帰チェック |
@@ -24,6 +25,22 @@
 
 Core直下で読む順番は、`SimulationManager` → `OceanSimulation` → `SimulationState`。
 Unityのアセット参照はGUIDで結ばれるため、ファイルの移動時は`.meta`も一緒に移す。
+
+### ハッシュ・乱数・ノイズ
+
+`Solvers/Math`の以下のファイルは、描画とCompute Shaderの両方からインクルードできる。
+テクスチャ、マテリアル設定、時刻、ワールド座標系には依存しない。
+
+| ファイル | 主な関数 |
+| --- | --- |
+| `Hash.hlsl` | `GridHash2D`、`PcgHash`、`SineHash` |
+| `Random.hlsl` | `NextRandomFloat`、`GaussianFromUniform`、`NextGaussianPair` |
+| `Noise.hlsl` | `GradientNoise2D`、`FractalRidgeNoise2D` |
+
+乱数列の状態は呼び出し側のシードに持ち、`inout`で更新する。
+フラクタルノイズに渡すサンプル幅は呼び出し側で計算する。0なら細部を省略しない。
+泡の閾値・ノイズの倍率、FFTのシード生成、粒子の配置範囲は用途側で決める。
+既存の数式・係数・乱数の更新順序を維持し、ノイズの切り出しによる見た目の変更を避ける。
 
 ## 実行の流れ
 

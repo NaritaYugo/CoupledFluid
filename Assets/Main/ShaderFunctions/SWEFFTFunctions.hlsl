@@ -13,8 +13,7 @@ float _SweFftBlendWidth;
 // ==========================================================
 // 1. 深度計算 (DepthFunc)
 // ==========================================================
-void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, out float3 SeabedWorldPos, out float TrueWaterDepth)
-{
+void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, out float3 SeabedWorldPos, out float TrueWaterDepth) {
     float2 ndc_xy = ScreenUV * 2.0 - 1.0;
     
     #if UNITY_UV_STARTS_AT_TOP
@@ -46,15 +45,13 @@ void GetFFTDisplacement_float(
     float3 totalDisp = float3(d2.x, d2.y, d2.z);
 
     float blend1 = 1.0 - saturate((dist - 400.0) / 100.0); 
-    if (blend1 > 0.0)
-    {
+    if (blend1 > 0.0) {
         float4 d1 = FFT_DispLOD1.SampleLevel(samplerFFT_DispLOD1, uv1, 0);
         totalDisp += float3(d1.x, d1.y, d1.z) * blend1;
     }
 
     float blend0 = 1.0 - saturate((dist - 100.0) / 50.0);
-    if (blend0 > 0.0)
-    {
+    if (blend0 > 0.0) {
         float4 d0 = FFT_DispLOD0.SampleLevel(samplerFFT_DispLOD0, uv0, 0);
         totalDisp += float3(d0.x, d0.y, d0.z) * blend0;
     }
@@ -263,14 +260,13 @@ void GetUnifiedFoam_float(
     OutFoam = final_foam;
 }
 
-void GetPanoramicUV_float(float3 ReflectionDir, out float2 PanoramicUV)
-{
+void GetPanoramicUV_float(float3 ReflectionDir, out float2 PanoramicUV) {
     float3 dir = normalize(ReflectionDir);
     
-    float u = atan2(dir.x, dir.z) / (2.0 * 3.1415926535) + 0.5;
-    float v = asin(dir.y) / 3.1415926535 + 0.5;
+    float u = atan2(dir.x, dir.z) / (2.0 * PI) + 0.5;
+    float v = asin(dir.y) / PI + 0.5;
     
     PanoramicUV = float2(u, v);
 }
 
-#endif // OCEAN_CUSTOM_FUNCTIONS_INCLUDED
+#endif

@@ -1,28 +1,25 @@
 #ifndef REIMU_APIC_GRID_FIELDS_INCLUDED
 #define REIMU_APIC_GRID_FIELDS_INCLUDED
 
-#include "IdentityMatrix.hlsl"
+#include "MathConstants.hlsl"
 #include "TrilinearWeights.hlsl"
 
 // APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする
 // セル中心は(i + 0.5, j + 0.5, k + 0.5)。各面の位置はオフセットだけが異なり、
 // 保存領域には端の面も含める。これらの型はSWEに依存しないため、呼び出す前にワールド座標を変換する
 
-float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize)
-{
+float3 GridPosition(float3 worldPosition, float3 gridOrigin, float cellSize) {
     return (worldPosition - gridOrigin) / cellSize;
 }
 
 // 整数テクスチャには質量と補間重みの積の総和を保存し、セルの占有判定に使う
 // 各セル面の正規化重みは、それぞれ別に保持する
-struct ScalarScatter3D
-{
+struct ScalarScatter3D {
     RWTexture3D<int> tex;
     int3 dimensions;
     float3 offset;
 
-    void Add(float3 gridPosition, float value, float atomicScale)
-    {
+    void Add(float3 gridPosition, float value, float atomicScale) {
         float3 coordinate = gridPosition - offset;
         int3 baseIndex = (int3)floor(coordinate);
         float3 fraction = frac(coordinate);

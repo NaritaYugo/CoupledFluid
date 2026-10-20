@@ -56,10 +56,10 @@ SamplerState sampler_LinearRepeat {
     AddressV = Wrap;
 };
 
-// ==========================================
-// ヘルパー関数
-// ==========================================
-float GetFFTSurfaceY(float2 worldPos) {
+
+// ヘルパー関数 =================================================================
+
+inline float GetFftHeight(float2 worldPos) {
     float2 uv0 = worldPos / FFT_Size0;
     float2 uv1 = worldPos / FFT_Size1;
     float2 uv2 = worldPos / FFT_Size2;
@@ -69,58 +69,54 @@ float GetFFTSurfaceY(float2 worldPos) {
     return y0 + y1 + y2;
 }
 
-bool IsInsideAPICGrid(float3 position) {
+inline bool IsInsideApicGrid(float3 position) {
     float3 origin = GetAPICOrigin();
     float3 end = origin + _ApicGridRes * _dxApic;
     const float margin = 0.1f;
     return all(position >= origin + margin) && all(position <= end - margin);
 }
 
-bool IsInsideSWEArea(float2 position) {
+inline bool IsInsideSweArea(float2 position) {
     float2 local = position - _WorldOffset;
     return all(local >= 0.0f) && all(local < _SweGridRes * _dxSwe);
 }
 
 
-inline float GetSWEAirFraction(uint3 apic_id) {
+inline float GetSweAirFraction(uint3 apic_id) {
     float3 apic_origin = GetAPICOrigin();
     float2 cell_worldPos = apic_origin.xy + (float2(apic_id.x, apic_id.y) + 0.5f) * _dxApic;
     float2 sweLocalPos = cell_worldPos - _WorldOffset;
     
-    int swe_x = clamp((int)floor(sweLocalPos.x / _dxSwe), 0, (int)_SweGridRes.x - 1);
-    int swe_y = clamp((int)floor(sweLocalPos.y / _dxSwe), 0, (int)_SweGridRes.y - 1);
+    int2 sweId = clamp((int2)floor(sweLocalPos / _dxSwe), 0, _SweGridRes - 1);
     
-    float smoothed_h = 0;
+    float smoothedH = 0;
 
-    [unroll] for (int i = -1; i <= 1; i++)
-    [unroll] for (int j = -1; j <= 1; j++) {
-        int nx = clamp(swe_x + i, 0, (int)_SweGridRes.x - 1);
-        int ny = clamp(swe_y + j, 0, (int)_SweGridRes.y - 1);
-        float h = _SweStateRead.Load(int3(nx, ny, 0)).x;
+    [unroll] for (int x = -1; x <= 1; ++x)
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        int2 nextId = clamp(sweId + int2(x, y), 0, _SweGridRes - 1);
+        float h = _SweStateRead.Load(int3(nextId, 0)).x;
         float w = 1;
-        if (i == 0 && j == 0) {
-            w = 4;
-        } else if (abs(i) + abs(j) == 1) {
-            w = 2;
-        }
-        smoothed_h += h * w;
+
+        if (x == 0 && y == 0)  w = 4;
+        else if (abs(x) + abs(y) == 1) w = 2;
+
+        smoothedH += h * w;
     }
-    smoothed_h /= 16.0f;
+    smoothedH /= 16.0f;
 
     float z_bottom = apic_origin.z + apic_id.z * _dxApic;
 
-    float b_c = TerrainHeightMap.Load(int3(swe_x, swe_y, 0)).r;
-    float fft_y = GetFFTSurfaceY(cell_worldPos);
-    float swe_surface_y = b_c + smoothed_h + fft_y;
+    float terrainH = TerrainHeightMap.Load(int3(sweId, 0)).r;
+    float fftY = GetFftHeight(cell_worldPos);
+    float sweSurfaceY = terrainH + smoothedH + fftY;
 
-    float phi = clamp((swe_surface_y - z_bottom) / _dxApic, 0, 1);
+    float phi = clamp((sweSurfaceY - z_bottom) / _dxApic, 0, 1);
     return 1 - phi;
 }
 
 
-// ==========================================
-// 初期化カーネル
-// ==========================================
+// 初期化 ======================================================================
+
 [numthreads(8, 8, 8)]
 void ClearApicGrid (uint3 id : SV_DispatchThreadID) {
     int3 cells = (int3)_ApicGridRes;
@@ -165,42 +161,38 @@ void SetupDispatchArgs(uint3 id : SV_DispatchThreadID) {
     _ParticleDispatchArgs[2] = 1;
 }
 
-// ==========================================
-// APICメイン
-// ==========================================
+
+// APICメイン ==================================================================
+
+// 移流処理
+// 領域外ではAPICとして計算せず、単に弾道状に飛ばす
 [numthreads(64, 1, 1)]
 void Advect (uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
     
-    uint index = _ActiveParticleListRead[id.x];
-    ApicParticle p = _ApicParticle[index];
+    uint particleId = _ActiveParticleListRead[id.x];
+    ApicParticle p = _ApicParticle[particleId];
     if (p.mass <= 0) return;
 
     p.velocity.z -= GRAVITY * _dtApic;
     p.position += p.velocity * _dtApic;
 
-    // SWEの地形テクスチャは領域内でのみ有効。領域外では弾道運動を続ける。
-    if (IsInsideSWEArea(p.position.xy)) {
+    if (IsInsideSweArea(p.position.xy)) {
         float2 sweLocalPos = p.position.xy - _WorldOffset;
         int2 sweId = clamp(round(sweLocalPos / _dxSwe), 0, _SweGridRes - 1);
-        float b_c = TerrainHeightMap.Load(int3(sweId, 0)).r;
+        float terrainH = TerrainHeightMap.Load(int3(sweId, 0)).r;
 
-        if (p.position.z < b_c) {
-            p.position.z = b_c + 0.01f;
+        if (p.position.z < terrainH) {
+            p.position.z = terrainH + 0.01f;
             p.velocity.z = max(0, p.velocity.z * -0.3f);
             p.velocity.xy *= 0.5f;
         }
     }
 
-    // 再び格子へ入った際に、古いAPICの速度勾配を持ち込まない。
-    if (!IsInsideAPICGrid(p.position)) {
-        p.c1 = 0.0f;
-        p.c2 = 0.0f;
-        p.c3 = 0.0f;
-    }
+    if (!IsInsideApicGrid(p.position)) { p.c1 = 0; p.c2 = 0; p.c3 = 0; }
 
-    _ApicParticle[index] = p;
+    _ApicParticle[particleId] = p;
 }
 
 // APICからSWE
@@ -209,29 +201,29 @@ void Condense (uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
     
-    uint index = _ActiveParticleListRead[id.x];
+    uint particleId = _ActiveParticleListRead[id.x];
     uint p_len, p_stride;
     _ApicParticle.GetDimensions(p_len, p_stride);
-    if (index >= p_len) return;
+    if (particleId >= p_len) return;
 
-    ApicParticle p = _ApicParticle[index];
+    ApicParticle p = _ApicParticle[particleId];
     if (p.mass <= 0) return;
 
     p.age += _dtApic;
 
     // SWEの外に落ちた粒子はFFTの水面で消す。SWE端への誤った加算を避ける。
-    if (!IsInsideSWEArea(p.position.xy)) {
+    if (!IsInsideSweArea(p.position.xy)) {
         if (p.velocity.z <= 0.0f) {
-            if (p.position.z <= GetFFTSurfaceY(p.position.xy)) {
-                if (_DiagnosticsEnabled != 0) {
-                    float2 events = _ParticleDiagnosticEvents[index];
-                    events.x += p.mass;
-                    _ParticleDiagnosticEvents[index] = events;
-                }
-                p.mass = 0.0f;
+            if (p.position.z <= GetFftHeight(p.position.xy)) {
+            if (_DiagnosticsEnabled != 0) {
+                    float2 events = _ParticleDiagnosticEvents[particleId];
+                events.x += p.mass;
+                _ParticleDiagnosticEvents[particleId] = events;
+            }
+            p.mass = 0;
             }
         }
-        _ApicParticle[index] = p;
+        _ApicParticle[particleId] = p;
         return;
     }
 
@@ -239,10 +231,10 @@ void Condense (uint3 id : SV_DispatchThreadID) {
     float2 swePos = sweLocalPos / _dxSwe;
     int2 centerId = clamp((int2)swePos, 0, _SweGridRes - 1);
 
-    float b_c = TerrainHeightMap.Load(int3(centerId, 0)).r;
+    float terrainH = TerrainHeightMap.Load(int3(centerId, 0)).r;
     float2 cell_worldPos = _WorldOffset + float2(centerId) * _dxSwe;
-    float fft_y = GetFFTSurfaceY(cell_worldPos);
-    float current_surface_z = b_c + _SweStateRead.Load(int3(centerId, 0)).x + fft_y;
+    float fftY = GetFftHeight(cell_worldPos);
+    float current_surface_z = terrainH + _SweStateRead.Load(int3(centerId, 0)).x + fftY;
 
     // Z軸で判定; 着水時の勢い（velocity.z）が強い場合は吸収させず、波として残す
     if (p.position.z <= current_surface_z && p.age > 0.1f && p.velocity.z < 2) {
@@ -250,8 +242,8 @@ void Condense (uint3 id : SV_DispatchThreadID) {
         [unroll] for (int i = -1; i <= 1; i++) 
         [unroll] for (int j = -1; j <= 1; j++) {
             int2 cellId = centerId + int2(i, j);
-            float2 cell_center = (float2)cellId + 0.5f;
-            float2 dPos = swePos - cell_center;
+            float2 cellCenter = (float2)cellId + 0.5f;
+            float2 dPos = swePos - cellCenter;
             float distSq = dot(dPos, dPos);
             float weight = max(0, 1 - distSq * 0.5f);
             total_weight += weight;
@@ -262,12 +254,12 @@ void Condense (uint3 id : SV_DispatchThreadID) {
             [unroll] for (int i = -1; i <= 1; i++)
             [unroll] for (int j = -1; j <= 1; j++) {
                 int2 cellId = centerId + int2(i, j);
-                float2 cell_center = (float2)cellId + 0.5f;
-                float2 dPos = swePos - cell_center; 
+                float2 cellCenter = (float2)cellId + 0.5f;
+                float2 dPos = swePos - cellCenter; 
                 float distSq = dot(dPos, dPos);
                 float weight = max(0, 1 - distSq * 0.5f) / total_weight;
 
-                float2 radialDir = cell_center - swePos;
+                float2 radialDir = cellCenter - swePos;
                 float r_len = max(length(radialDir), 0.001f);
                 radialDir /= r_len; 
 
@@ -290,13 +282,13 @@ void Condense (uint3 id : SV_DispatchThreadID) {
             }
         }
         if (_DiagnosticsEnabled != 0) {
-            float2 events = _ParticleDiagnosticEvents[index];
+            float2 events = _ParticleDiagnosticEvents[particleId];
             events.y += p.mass;
-            _ParticleDiagnosticEvents[index] = events;
+            _ParticleDiagnosticEvents[particleId] = events;
         }
         p.mass = 0;
     }
-    _ApicParticle[index] = p;
+    _ApicParticle[particleId] = p;
 }
 
 [numthreads(64, 1, 1)]
@@ -304,9 +296,9 @@ void P2G (uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
     
-    uint index = _ActiveParticleListRead[id.x];
-    ApicParticle p = _ApicParticleRead[index];
-    if (p.mass <= 0 || !IsInsideAPICGrid(p.position)) return;
+    uint particleId = _ActiveParticleListRead[id.x];
+    ApicParticle p = _ApicParticleRead[particleId];
+    if (p.mass <= 0 || !IsInsideApicGrid(p.position)) return;
 
     float3 gridPosition = GridPosition(p.position, GetAPICOrigin(), _dxApic);
     ScalarScatter3D cells = { _ApicCellMass, (int3)_ApicGridRes, float3(0.5, 0.5, 0.5) };
@@ -351,7 +343,7 @@ void Divergence (uint3 id : SV_DispatchThreadID) {
     }
     if (IsObstacle(id)) return;
 
-    float theta_c = GetSWEAirFraction(id);
+    float theta_c = GetSweAirFraction(id);
     if (theta_c < 0.001f) {
         _ApicDivergence[id] = 0;
         return;
@@ -401,14 +393,14 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
     if (id.x >= count) return;
     
-    uint index = _ActiveParticleListRead[id.x];
-    ApicParticle p = _ApicParticle[index];
-    if (p.mass <= 0 || !IsInsideAPICGrid(p.position)) return;
+    uint particleId = _ActiveParticleListRead[id.x];
+    ApicParticle p = _ApicParticle[particleId];
+    if (p.mass <= 0 || !IsInsideApicGrid(p.position)) return;
 
     float3 gridPosition = GridPosition(p.position, GetAPICOrigin(), _dxApic);
     Float3Field3D faces = { _ApicXVelocityRead, _ApicYVelocityRead, _ApicZVelocityRead, (int3)_ApicGridRes};
     faces.SampleAffine(gridPosition, p.velocity, p.c1, p.c2, p.c3);
-    _ApicParticle[index] = p;
+    _ApicParticle[particleId] = p;
 }
 
 #include "ApicPressureSystem.hlsl"

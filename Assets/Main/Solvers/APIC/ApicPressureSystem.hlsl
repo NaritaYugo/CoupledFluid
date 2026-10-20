@@ -1,6 +1,7 @@
-// 流体固有の行列構築だけを扱う。PCGとJacobiはセルの種類を知らない
+// 流体の行列構築
 
-#include "../Math/IdentityMatrix.hlsl"
+#include "../Math/MathConstants.hlsl"
+#include "../Shared/CsCommon.hlsl"
 
 RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方向の結合
 float _PressureDiagonalShift;

@@ -6,7 +6,7 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
-#include "Assets/Main/ShaderFunctions/FoamNoise.hlsl"
+#include "Assets/Main/Solvers/Math/Noise.hlsl"
 #include "Assets/Main/ShaderFunctions/Caustics.hlsl"
 
 float4 _WaterColor;
@@ -19,8 +19,7 @@ float _FoamBrightness;
 float _Density;
 float _ReflectionStrength;
 
-struct FluidSurfaceData
-{
+struct FluidSurfaceData {
     float3 color;
     float3 emission;
     float smoothness;
@@ -46,7 +45,7 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
     if (foamMask > thresholdLow - edgeWidth)
     {
         // 境界と泡の内部で同じノイズ値を使い、二度計算しない。
-        noise = CoastalFoamNoise(worldUV * _FoamNoiseScale,
+        noise = FractalRidgeNoise2D(worldUV * _FoamNoiseScale,
             pixelSize * _FoamNoiseScale);
         if (foamMask >= thresholdHigh + edgeWidth)
             foam = 1.0f;

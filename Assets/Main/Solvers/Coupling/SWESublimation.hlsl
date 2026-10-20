@@ -1,6 +1,9 @@
 #ifndef SWE_SUBLIMATION_INCLUDED
 #define SWE_SUBLIMATION_INCLUDED
 
+#include "../Math/MathConstants.hlsl"
+#include "../Math/Hash.hlsl"
+
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 RWStructuredBuffer<uint> _ParticleCounter;
 RWTexture2D<float> _SublimationDiagnosticEvents;
@@ -10,6 +13,7 @@ float laplacian_threshold;
 float conversion_rate_multiplier;
 float push_z_multiplier;
 float splash_velocity_multiplier;
+
 // SWEからAPIC
 [numthreads(8, 8, 1)]
 void Sublimate (uint3 id : SV_DispatchThreadID) {
@@ -31,41 +35,37 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
     float smooth_h = 0;
     float2 smooth_mom = float2(0, 0);
-    // 中心・上下左右・斜めの重みの合計は1
-    [unroll]
-    for (int i = -1; i <= 1; i++) {
-        [unroll]
-        for (int j = -1; j <= 1; j++) {
-            int nx = clamp(id.x + i, 0, _SweGridRes.x - 1);
-            int ny = clamp(id.y + j, 0, _SweGridRes.y - 1);
-            SweCell n_swe = LoadSwe(int2(nx, ny));
-            float w = 0.0625f;
-            if (i == 0 && j == 0) {
-                w = 0.25f;
-            } else if (abs(i) + abs(j) == 1) {
-                w = 0.125f;
-            }
-            smooth_h += n_swe.U.h * w;
-            smooth_mom += n_swe.U.mom * w;
-        }
+
+    [unroll] for (int x = -1; x <= 1; ++x)
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        int2 nextId = clamp(id.xy + int2(x, y), 0, _SweGridRes - 1);
+
+        SweCell sweCell = LoadSwe(int2(nextId));
+        float w = 0.0625f;
+
+        if (x == 0 && y == 0) w = 0.25f;
+        else if (abs(x) + abs(y) == 1)  w = 0.125f;
+
+        smooth_h += sweCell.U.h * w;
+        smooth_mom += sweCell.U.mom * w;
     }
 
     float safe_dx = max(_dxSwe, 0.001f);
     float safe_h = max(smooth_h, 0.001f);
 
-    SweCell cL = LoadSwe(int2(max((int)id.x - 1, 0), id.y));
-    SweCell cR = LoadSwe(int2(min((int)id.x + 1, _SweGridRes.x - 1), id.y));
-    SweCell cD = LoadSwe(int2(id.x, max((int)id.y - 1, 0)));
-    SweCell cU = LoadSwe(int2(id.x, min((int)id.y + 1, _SweGridRes.y - 1)));
+    SweCell cL = LoadSwe(clamp(id.xy - I2x, 0, _SweGridRes - 1));
+    SweCell cR = LoadSwe(clamp(id.xy + I2x, 0, _SweGridRes - 1));
+    SweCell cD = LoadSwe(clamp(id.xy - I2y, 0, _SweGridRes - 1));
+    SweCell cU = LoadSwe(clamp(id.xy + I2y, 0, _SweGridRes - 1));
 
     float2 smooth_velocity = smooth_mom / safe_h;
     float u_c = smooth_velocity.x;
     float v_c = smooth_velocity.y;
 
-    float B_L = GetBedElevation(max(id.xy - uint2(1, 0), 0));
-    float B_R = GetBedElevation(min(id.xy + uint2(1, 0), _SweGridRes - 1));
-    float B_D = GetBedElevation(max(id.xy - uint2(0, 1), 0));
-    float B_U = GetBedElevation(min(id.xy + uint2(0, 1), _SweGridRes - 1));
+    float B_L = GetBedElevation(clamp(id.xy - I2x, 0, _SweGridRes - 1));
+    float B_R = GetBedElevation(clamp(id.xy + I2x, 0, _SweGridRes - 1));
+    float B_D = GetBedElevation(clamp(id.xy - I2y, 0, _SweGridRes - 1));
+    float B_U = GetBedElevation(clamp(id.xy + I2y, 0, _SweGridRes - 1));
     float B_C = GetBedElevation(id.xy);
 
     float Eta_L = cL.U.h + B_L;
@@ -115,8 +115,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         uint spawned_count = 0;
 
         // 質量保存を満たすように生成すべき粒子数を逆算
-        for (uint i = 0; i < count; i++)
-        {
+        for (uint i = 0; i < count; i++) {
             uint p_idx = (start_idx + i) % p_len;
             if (_ApicParticle[p_idx].mass > 0.001f) continue; 
 
@@ -124,32 +123,28 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             p.mass = mass_per_particle;
             p.age = 0;
 
-            float rx = frac(sin((id.x + i) * 12.9898f + id.y * 78.233f) * 43758.5453f);
-            float ry = frac(sin(id.x * 93.989f  + (id.y + i) * 67.345f) * 43758.5453f);
-            float rz = frac(sin((id.x * id.y) * 45.123f + i * 13.567f) * 43758.5453f);
+            float3 random = SineHash33(int3(id.xy, i));
 
-            p.position.x = _WorldOffset.x + ((float)id.x + rx) * _dxSwe;
-            p.position.y = _WorldOffset.y + ((float)id.y + ry) * _dxSwe;
+            p.position.xy = _WorldOffset.xy + ((float2)id.xy + random.xy) * _dxSwe;
             float B_C = GetBedElevation(id.xy);
             float spawn_base_z = B_C + current.U.h - delta_h;
-            p.position.z = spawn_base_z + rz * delta_h;
+            p.position.z = spawn_base_z + random.z * delta_h;
 
-            float2 flow_dir = float2(u_c, v_c);
-            float flow_speed = length(flow_dir);
-            if (flow_speed > 0.001f) flow_dir /= flow_speed;
-            else flow_dir = float2(0, 0);
+            float2 flowDir = float2(u_c, v_c);
+            float flow_speed = length(flowDir);
+            if (flow_speed > 0.001f) flowDir /= flow_speed;
+            else flowDir = float2(0, 0);
 
             // 連続の式を援用して鉛直速度を計算
             float c_wave = sqrt(9.81f * safe_h);
             float curl_boost = c_wave * 0.8f; 
             float push_z = clamp(max(0, -laplacian_Eta) * push_z_multiplier, 0, c_wave);
 
-            p.velocity.x = u_c + flow_dir.x * curl_boost + (rx - 0.5f) * 2.0f * _dxSwe; 
-            p.velocity.y = v_c + flow_dir.y * curl_boost + (ry - 0.5f) * 2.0f * _dxSwe;
-            p.velocity.z = push_z + (rz * splash_velocity_multiplier) * c_wave; 
-            p.c1 = float3(0, 0, 0);
-            p.c2 = float3(0, 0, 0);
-            p.c3 = float3(0, 0, 0);
+            p.velocity.xy = smooth_velocity + flowDir * curl_boost + (random.xy - 0.5) * 2 * _dxSwe;
+            p.velocity.z = push_z + (random.z * splash_velocity_multiplier) * c_wave; 
+            p.c1 = 0;
+            p.c2 = 0;
+            p.c3 = 0;
 
             _ApicParticle[p_idx] = p;
             spawned_count++;

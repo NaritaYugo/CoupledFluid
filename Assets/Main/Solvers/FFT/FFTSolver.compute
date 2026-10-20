@@ -4,7 +4,8 @@
 #pragma kernel IFFT_Vertical
 #pragma kernel IFFT_Finalize
 
-#include "../Shared/CsCommon.hlsl"
+#include "../Math/MathConstants.hlsl"
+#include "../Math/Random.hlsl"
 
 uint N;
 float Length;
@@ -24,25 +25,6 @@ float WindDirection;
 float Fetch;
 float PeakEnhancement;
 float SpreadStrength;
-
-uint pcg_hash(uint seed) {
-    uint state = seed * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-float rand(inout uint rng_state) {
-    rng_state = pcg_hash(rng_state);
-    return float(rng_state) / 4294967296.0;
-}
-
-float2 gaussian(inout uint rng_state) {
-    float u1 = max(1e-6, rand(rng_state));
-    float u2 = rand(rng_state);
-    float r = sqrt(-2.0 * log(u1));
-    float theta = 2.0 * PI * u2;
-    return float2(r * cos(theta), r * sin(theta));
-}
 
 float JONSWAP(float omega) {
     float fetch_g = max(0.001, Fetch * Gravity);
@@ -89,7 +71,7 @@ void InitJonswap(uint3 id : SV_DispatchThreadID) {
     float2 k = float2(kx_int, ky_int) * (2.0 * PI / Length);
     
     uint rng_state = id.x + id.y * N + (uint)(Length * 1000.0);
-    float2 xi = gaussian(rng_state);
+    float2 xi = NextGaussianPair(rng_state);
     
     float amp = CalculateAmplitude(k);
     float2 h0_k = xi * amp;
@@ -111,13 +93,13 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
 
     int kx_int = (int)id.x - (int)(N / 2);
     int ky_int = (int)id.y - (int)(N / 2);
-    float2 k_vec = float2(kx_int, ky_int) * (2.0 * PI / Length);
+    float2 k_vec = float2(kx_int, ky_int) * (2 * PI / Length);
     float k_len = length(k_vec);
 
     if (k_len < 0.0001) {
-        OutH_Spectrum[id.xy] = float2(0.0, 0.0);
-        OutDx_Spectrum[id.xy] = float2(0.0, 0.0);
-        OutDz_Spectrum[id.xy] = float2(0.0, 0.0);
+        OutH_Spectrum[id.xy] = 0;
+        OutDx_Spectrum[id.xy] = 0;
+        OutDz_Spectrum[id.xy] = 0;
         return;
     }
 
