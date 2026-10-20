@@ -45,14 +45,20 @@ Material:
     m_Floats:
     - _APICFoamIntensity: 0.1
     - _ApicFoamIntensity: 0.4
-    - _FoamBrightness: 1
+    - _FoamBrightness: 0.9
+    - _FoamInteriorContrast: 0.3
+    - _FoamNoiseScale: 8
+    - _FoamNoiseStrength: 0.2
     - _ReflectionStrength: 0.5
     - _SSFRCoreThickness: 4
-    - _SSFRCoreTransmission: 1
-    - _SSFROpacity: 0.521
+    - _SSFRCoreTransmission: 0.977
+    - _SSFRDensityThreshold: 0.242
+    - _SSFROpacity: 1
+    - _SSFRRefractionStrength: 0.3
+    - _SSFRSprayRadiusScale: 0.1
     - _SkyReflectionRotation: 95
     - _SunGlintSharpness: 512
-    - _SunGlintStrength: 1
+    - _SunGlintStrength: 0
     m_Colors:
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
