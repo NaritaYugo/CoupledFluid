@@ -131,38 +131,58 @@ inline SweConserved HLL_Flux(SweConserved UL, SweConserved UR) {
 
 // 1次元軸方向のフラックスとソースタームを計算する汎用関数
 inline void ComputeAxisFlux(
-    SweConserved U_M2, SweConserved U_M1, SweConserved U_0, SweConserved U_P1, SweConserved U_P2,
+    SweConserved states[5],
     float B_M1, float B_0, float B_P1,
     out SweConserved fluxPos, out SweConserved fluxNeg, out float source_term
 ) {
-    float2 V_M2 = GetVelocity(U_M2);
-    float2 V_M1 = GetVelocity(U_M1);
-    float2 V0  = GetVelocity(U_0);
-    float2 V_P1 = GetVelocity(U_P1);
-    float2 V_P2 = GetVelocity(U_P2);
+    // statesの添字0〜4は、元のセルから見た-2〜+2に対応する。
+    float2 velocities[5];
+    [unroll] for (int i = 0; i < 5; ++i) {
+        velocities[i] = GetVelocity(states[i]);
+    }
 
-    // 勾配計算 (MinMod)
-    float slopeH_M1 = MinMod(U_M1.h - U_M2.h, U_0.h  - U_M1.h);
-    float slopeH_0  = MinMod(U_0.h  - U_M1.h, U_P1.h - U_0.h);
-    float slopeH_P1 = MinMod(U_P1.h - U_0.h,  U_P2.h - U_P1.h);
+    // 各中心(-1, 0, +1)へ移動し、前後3点を5点のキャッシュから取り出す。
+    // Y方向も呼び出し側で運動量を交換しているため、ここでは3×3のX方向を使う。
+    Float_3x3 slopeH = (Float_3x3)0;
+    Float2_3x3 slopeV = (Float2_3x3)0;
+    [unroll] for (int centerStep = -1; centerStep <= 1; ++centerStep) {
+        Float_3x3 localH = (Float_3x3)0;
+        Float2_3x3 localV = (Float2_3x3)0;
+        [unroll] for (int sampleStep = -1; sampleStep <= 1; ++sampleStep) {
+            int index = centerStep + sampleStep + 2;
+            int2 offset = sampleStep * I2x;
+            localH.SetVal(offset, states[index].h);
+            localV.SetVal(offset, velocities[index]);
+        }
 
-    float2 slopeV_M1 = MinMod(V_M1 - V_M2, V0  - V_M1);
-    float2 slopeV0   = MinMod(V0  - V_M1, V_P1 - V0);
-    float2 slopeV_P1 = MinMod(V_P1 - V0,  V_P2 - V_P1);
+        slopeH.SetVal(centerStep * I2x, MinMod(
+            localH.GetVal(0) - localH.GetVal(-I2x),
+            localH.GetVal(I2x) - localH.GetVal(0)));
+        slopeV.SetVal(centerStep * I2x, MinMod(
+            localV.GetVal(0) - localV.GetVal(-I2x),
+            localV.GetVal(I2x) - localV.GetVal(0)));
+    }
+
+    SweConserved U_M1 = states[1];
+    SweConserved U_0 = states[2];
+    SweConserved U_P1 = states[3];
+    float2 V_M1 = velocities[1];
+    float2 V0 = velocities[2];
+    float2 V_P1 = velocities[3];
 
     // 水深が浅い場合の勾配制限
     if (U_0.h < 0.01f) {
-        slopeH_0 = 0;
-        slopeV0 = float2(0, 0);
+        slopeH.SetVal(0, 0);
+        slopeV.SetVal(0, float2(0, 0));
     } else if (U_M1.h < 0.01f || U_P1.h < 0.01f) {
-        slopeV0 = float2(0, 0);
+        slopeV.SetVal(0, float2(0, 0));
     }
 
     // セル境界の Eta
-    float EtaPosL = U_0.h  + 0.5f * slopeH_0  + B_0;
-    float EtaPosR = U_P1.h - 0.5f * slopeH_P1 + B_P1;
-    float EtaNegL = U_M1.h + 0.5f * slopeH_M1 + B_M1;
-    float EtaNegR = U_0.h  - 0.5f * slopeH_0  + B_0;
+    float EtaPosL = U_0.h  + 0.5f * slopeH.GetVal(0)    + B_0;
+    float EtaPosR = U_P1.h - 0.5f * slopeH.GetVal(I2x)  + B_P1;
+    float EtaNegL = U_M1.h + 0.5f * slopeH.GetVal(-I2x) + B_M1;
+    float EtaNegR = U_0.h  - 0.5f * slopeH.GetVal(0)    + B_0;
 
     // 地形高の最大値 (静水圧再構築)
     float BPos = max(B_0, B_P1);
@@ -174,10 +194,10 @@ inline void ComputeAxisFlux(
     float hNegL = max(0, EtaNegL - BNeg);
     float hNegR = max(0, EtaNegR - BNeg);
 
-    float2 VPosL = V0  + 0.5f * slopeV0;
-    float2 VPosR = V_P1 - 0.5f * slopeV_P1;
-    float2 VNegL = V_M1 + 0.5f * slopeV_M1;
-    float2 VNegR = V0  - 0.5f * slopeV0;
+    float2 VPosL = V0  + 0.5f * slopeV.GetVal(0);
+    float2 VPosR = V_P1 - 0.5f * slopeV.GetVal(I2x);
+    float2 VNegL = V_M1 + 0.5f * slopeV.GetVal(-I2x);
+    float2 VNegR = V0  - 0.5f * slopeV.GetVal(0);
 
     // フラックス計算 (HLL_Fluxのみを使用)
     fluxPos = HLL_Flux(MakeSweConserved(hPosL, hPosL * VPosL), MakeSweConserved(hPosR, hPosR * VPosR));
@@ -223,7 +243,7 @@ SweAxisFlux ComputeSweAxisFlux(int2 cell, int axis, SweConserved center, float b
     float bedPositive = GetBedElevation(cell + offset);
 
     SweAxisFlux result;
-    ComputeAxisFlux(states[0], states[1], states[2], states[3], states[4],
+    ComputeAxisFlux(states,
         bedNegative, bedCenter, bedPositive, result.positive, result.negative, result.source);
     if (axis == 1) {
         result.positive = SwapSweAxes(result.positive);
@@ -269,7 +289,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     [unroll] for (int axis = 0; axis < 2; axis++) {
         flux[axis] = ComputeSweAxisFlux(int2(id.xy), axis, current.U, BC);
         surface.negative[axis] = flux[axis].surfaceNegative;
-        surface.positive[axis] = flux[axis].surfacePositive;
+        surface.relPositive[axis] = flux[axis].surfacePositive;
         source[axis] = flux[axis].source;
     }
 
