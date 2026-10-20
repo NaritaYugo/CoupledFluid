@@ -617,17 +617,17 @@ MonoBehaviour:
       FroudeThreshold: 1
       GradientThreshold: 1.5
       LaplacianThreshold: -2.5
-      SublimationRate: 20
-      VerticalVelocityMultiplier: 0.5
-      SplashVelocityMultiplier: 0.2
-      HorizontalMomentumTransfer: 0.5
+      SublimationRate: 100
+      VerticalVelocityMultiplier: 1
+      SplashVelocityMultiplier: 1
+      HorizontalMomentumTransfer: 0.3
       VerticalMomentumTransfer: 0.2
     Interaction:
       Radius: 3
       Force: 3
     Surface:
-      ParticleRadius: 0.5
-      ScreenSpaceBlurRadius: 5
+      ParticleRadius: 0.4
+      ScreenSpaceBlurRadius: 10
     Diagnostics:
       Record: 0
       Interval: 1

@@ -170,7 +170,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             filteredDesc.name = "APIC SSFR vertical blur";
             TextureHandle smoothed = renderGraph.CreateTexture(filteredDesc);
             AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, 0, thickness);
-            AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, DepthId, particleDepth);
+            AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, DepthId);
 
             TextureHandle cameraColor = resources.activeColorTexture;
             var colorDesc = renderGraph.GetTextureDesc(cameraColor);
@@ -252,6 +252,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             if (ocean != null)
             {
                 material.SetColor("_WaterColor", ocean.GetColor("_WaterColor"));
+                material.SetColor("_AbsorptionColor", ocean.GetColor("_AbsorptionColor"));
+                material.SetFloat("_Density", Mathf.Max(ocean.GetFloat("_Density"), 0f));
             }
             if (foam != null)
             {

@@ -110,7 +110,7 @@ Material:
     - _NormalSampleDistance: 0.1
     - _QueueControl: 1
     - _QueueOffset: 0
-    - _ReflectionStrength: 0.5
+    - _ReflectionStrength: 0.6
     - _RelectionIntensity: -24.3
     - _SWE_ToralSize: 0
     - _SWE_TotalSize: 32
@@ -119,7 +119,7 @@ Material:
     - _Size2: 320
     - _SkyReflectionRotation: 95
     - _StaticHorizon: 0
-    - _SunGlintSharpness: 512
+    - _SunGlintSharpness: 1554
     - _SunGlintStrength: 0
     - _SweFftBlendWidth: 8
     - _SweWidth: 128
@@ -142,13 +142,14 @@ Material:
     - _timeX: 0.01
     - _voronoiX: 28.27
     m_Colors:
+    - _AbsorptionColor: {r: 1, g: 0.24999997, b: 0.079999976, a: 1}
     - _DeepWaterColor: {r: 0.27468133, g: 0.5590542, b: 0.6528301, a: 1}
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
-    - _HorizonFogColor: {r: 0.5331648, g: 0.8256033, b: 0.86415094, a: 1}
+    - _HorizonFogColor: {r: 0, g: 0.52704483, b: 0.93962264, a: 1}
     - _SWE_WorldOffset: {r: -34, g: 32, b: 0, a: 0}
-    - _ShallowWaterColor: {r: 0.61548597, g: 0.9622642, b: 0.8948351, a: 1}
+    - _ShallowWaterColor: {r: 0.88113207, g: 1, b: 0.9787736, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
-    - _WaterColor: {r: 0.121568635, g: 0.89676356, b: 0.9019608, a: 1}
+    - _WaterColor: {r: 0.075578414, g: 0.7283019, b: 0.7283019, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []

@@ -8,15 +8,14 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 #include "Assets/Main/Solvers/Math/Noise.hlsl"
 #include "Assets/Main/ShaderFunctions/Caustics.hlsl"
+#include "Assets/Main/ShaderFunctions/WaterOptics.hlsl"
 
-float4 _WaterColor;
 float _FoamIntensity;
 float _FoamNoiseScale;
 float _FoamNoiseStrength;
 float _FoamInteriorContrast;
 float4 _FoamColor;
 float _FoamBrightness;
-float _Density;
 float _ReflectionStrength;
 
 struct FluidSurfaceData {
@@ -72,16 +71,22 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
     GetSeabedData_float(sceneUV, rawDepth, worldPos, seabedPos, waterDepth);
 
     float3 background = SampleSceneColor(sceneUV);
-    // 以前のグラフと同様、視点空間のシーン深度を使って指数関数的に減衰させる。
     float visibleFoam = isAPIC ? foamMask : foam;
-    float transmittance = (1.0 - visibleFoam) * exp(-_Density * max(0.0f, sceneEyeDepth - surfaceEyeDepth));
-    if (transmittance > 0.005f && sceneEyeDepth < _ProjectionParams.z - 0.1f)
+    bool hasSeabed = sceneEyeDepth < _ProjectionParams.z - 0.1f;
+    float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
+    // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う。
+    float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
+    float verticalDepth = hasSeabed ? waterDepth : waterDistance * abs(viewDirection.y);
+    WaterOptics optics = EvaluateWaterOptics(waterDistance, verticalDepth);
+    float maxTransmittance = max(optics.transmittance.r,
+        max(optics.transmittance.g, optics.transmittance.b));
+    if (maxTransmittance * (1.0f - visibleFoam) > 0.005f && hasSeabed)
         background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
-    result.color = isAPIC ? lerp(_WaterColor.rgb, float3(1.0, 1.0, 1.0), foam) : float3(foam, foam, foam);
-    result.emission = lerp(_WaterColor.rgb, background, transmittance);
+    result.color = isAPIC ? lerp(optics.scattering, float3(1.0, 1.0, 1.0), foam) : float3(foam, foam, foam);
+    result.emission = ApplyWaterOptics(background, optics) * (1.0f - visibleFoam);
     result.smoothness = lerp(0.3, 0.9, 1.0 - foam);
-    result.alpha = isAPIC ? _Density : 1.0;
+    result.alpha = 1.0;
     result.foamCoverage = visibleFoam;
     // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない。
     float shade = smoothstep(0.25f, 0.75f, noise);

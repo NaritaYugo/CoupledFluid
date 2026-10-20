@@ -12,7 +12,9 @@ Shader "REIMU/SweFft"
         _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)
 
         _CausticsTexture ("Caustics Texture", 2D) = "white" {}
-        _WaterColor ("Water Color", Color) = (0.31, 0.82, 0.79, 1)
+        _WaterColor ("水の色（散乱光）", Color) = (0.31, 0.82, 0.79, 1)
+        _AbsorptionColor ("吸収する色（赤を上げると赤い光が減る）", Color) = (1, 0.25, 0.08, 1)
+        _Density ("吸収の強さ", Float) = 0.04
         _FoamIntensity ("Foam Threshold", Range(0, 1)) = 0.5
         _FoamNoiseScale ("Foam Fractal Frequency", Range(0.5, 20)) = 3.5
         _FoamNoiseStrength ("Foam Coastline Irregularity", Range(0, 0.8)) = 0.35
@@ -26,7 +28,6 @@ Shader "REIMU/SweFft"
         _CausticsWaveFocus ("コースティクス：SWEの集光変化", Range(0, 2)) = 0.75
         _CausticsFoamShadow ("コースティクス：泡の影", Range(0, 0.8)) = 0.25
         _CausticsAttenuation ("コースティクス：水中での減衰", Range(0, 1)) = 0.12
-        _Density ("Water Density", Float) = 0.04
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
@@ -187,7 +188,8 @@ Shader "REIMU/SweFft"
                     fog = smoothstep(_HorizonFogStart, _HorizonFogEnd, radius);
                     if (fog >= 1.0) return half4(_HorizonFogColor.rgb, 1.0);
                 }
-                half4 water = half4(_WaterColor.rgb, 1.0);
+                float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
+                half4 water = half4(EvaluateDeepWaterScattering(viewDirection), 1.0);
                 water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
                 water = ApplySunGlint(water, worldPos, normalWS, 0.0);
                 water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
@@ -215,6 +217,8 @@ Shader "REIMU/SweFft"
                 nearColor = ApplySkyReflection(nearColor, input.positionWS, normalWS, surface.foamCoverage);
                 nearColor = ApplySunGlint(nearColor, input.positionWS, normalWS,
                     surface.foamCoverage);
+                if (distantWeight > 0.0)
+                    return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
                 return nearColor;
             }
             ENDHLSL

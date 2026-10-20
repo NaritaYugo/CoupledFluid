@@ -5,7 +5,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         _ApicFoamIntensity ("APIC Foam Threshold", Float) = 0.4
         [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
-        _SSFRSprayRadiusScale ("孤立した飛沫の半径倍率", Range(0.1, 1)) = 0.35
+        _SSFRSprayRadiusScale ("孤立した飛沫の半径倍率", Range(0.01, 1)) = 0.35
         _SSFRDensityThreshold ("水塊としてつなぐ密集度", Range(0.01, 1)) = 0.12
         _FoamNoiseScale ("泡ノイズの細かさ", Range(0.1, 20)) = 8
         _FoamNoiseStrength ("泡の境界の細部", Range(0, 1)) = 0.2
@@ -31,6 +31,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
         #include "Assets/Main/ShaderFunctions/SunGlint.hlsl"
+        #include "Assets/Main/ShaderFunctions/WaterOptics.hlsl"
         #include "Assets/Main/Solvers/Math/TrilinearWeights.hlsl"
         #include "Assets/Main/Solvers/Math/Noise.hlsl"
 
@@ -60,7 +61,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         float _SSFRCoreThickness;
         float _SSFRRefractionStrength;
         float4 _SSFRInvSize;
-        float4 _WaterColor;
         float4 _FoamColor;
         float _FoamBrightness;
         float _FoamNoiseScale, _FoamNoiseStrength, _FoamInteriorContrast;
@@ -121,6 +121,11 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             return connected * smoothstep(0.1f, 0.6f, edgeDistance);
         }
 
+        float GetParticleRadius(float density)
+        {
+            return _SSFRParticleRadius * lerp(_SSFRSprayRadiusScale, 1.0f, density);
+        }
+
         ParticleVaryings ParticleVert(uint vertexID : SV_VertexID)
         {
             ParticleVaryings output;
@@ -133,8 +138,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             };
             output.corner = corners[cornerIndex];
             output.density = particle.mass > 0.0f ? ParticleDensity(particle) : 0.0f;
-            output.radius = _SSFRParticleRadius
-                * lerp(_SSFRSprayRadiusScale, 1.0f, output.density);
+            output.radius = GetParticleRadius(output.density);
             float3 worldPos = float3(particle.position.x, particle.position.z, particle.position.y);
             output.centerVS = TransformWorldToView(worldPos);
 
@@ -179,52 +183,66 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             // 元の粒子がない画素へ、離れたサンプルの像を増やさない。
             if (center.y <= 1e-5f) return 0.0f;
             float centerDepth = center.x / center.y;
-            float centerRadius = center.a / center.y;
-            float4 raw = readRawThickness ? center
-                : SAMPLE_TEXTURE2D_X(_SSFRParticleDepth, sampler_LinearClamp, uv);
-            float density = saturate(raw.z / max(raw.y, 1e-5f));
+            // 最初のパスは粒子の密集度、次のパスは横方向に平滑化した密集度を読む。
+            float density = saturate((readRawThickness ? center.b : center.a) / center.y);
+            float centerRadius = GetParticleRadius(density);
             float projectedRadius = abs(UNITY_MATRIX_P._m11) * _SSFRInvSize.w
                 * centerRadius / max(2.0f * centerDepth, 1e-5f);
-            // 孤立粒子は狭く、水塊は広くぼかす。間隔は常に1画素とし、点の格子を作らない。
+            // 近距離では粒子が大きく映るので、深度のぼかし幅も投影半径に合わせて広げる。
+            // 読み取り点は最大17点に保ち、泡の輪郭を決める被覆率は隣接画素から別に求める。
             float depthSigma = lerp(0.5f,
-                clamp(max(_SSFRBlurRadius, projectedRadius / 3.0f), 0.5f, 4.0f), density);
+                clamp(max(_SSFRBlurRadius, projectedRadius / 3.0f), 0.5f, 64.0f), density);
+            float depthStep = max(1.0f, depthSigma / 4.0f);
+            float kernelSigma = depthSigma / depthStep;
             float coverageSigma = min(depthSigma, 1.25f);
-            int filterRadius = (int)ceil(2.0f * depthSigma);
+            int filterRadius = (int)ceil(2.0f * kernelSigma);
             float depthSum = 0.0f;
             float depthWeight = 0.0f;
             float coverageSum = 0.0f;
             float thicknessSum = 0.0f;
             float spatialSum = 0.0f;
             float coverageWeight = 0.0f;
-            float radiusSum = 0.0f;
+            float densitySum = 0.0f;
 
             [loop] for (int i = -filterRadius; i <= filterRadius; i++)
             {
-                float2 sampleUV = uv + direction * i;
+                float2 sampleUV = uv + direction * (i * depthStep);
                 float4 sampleValue = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, sampleUV, 0);
                 float sampleDepth = sampleValue.x / max(sampleValue.y, 1e-5f);
                 float thicknessSample = readRawThickness
                     ? SAMPLE_TEXTURE2D_X_LOD(_SSFRThickness, sampler_LinearClamp, sampleUV, 0).r
                     : sampleValue.b;
-                float spatial = exp(-0.5f * i * i / (depthSigma * depthSigma));
-                float coverageSpatial = exp(-0.5f * i * i / (coverageSigma * coverageSigma));
+                float spatial = exp(-0.5f * i * i / (kernelSigma * kernelSigma));
                 float depthDifference = (centerDepth - sampleDepth)
                     / max(_SSFRDepthEdgeScale, 0.01f);
                 float edge = exp(-0.5f * depthDifference * depthDifference);
                 float weight = spatial * saturate(sampleValue.y) * edge;
                 depthSum += sampleDepth * weight;
                 depthWeight += weight;
-                radiusSum += sampleValue.a / max(sampleValue.y, 1e-5f) * weight;
-                coverageSum += sampleValue.y * coverageSpatial;
-                coverageWeight += coverageSpatial;
+                float sampleDensity = (readRawThickness ? sampleValue.b : sampleValue.a)
+                    / max(sampleValue.y, 1e-5f);
+                densitySum += sampleDensity * weight;
+                // 被覆率を飛び飛びに読むと、孤立粒子の複製が格子状に並ぶ。
+                // 深度の広い読み取り間隔を、輪郭のフィルターには使わない。
+                if (abs(i) <= 3)
+                {
+                    float coverageSample = sampleValue.y;
+                    if (depthStep > 1.0f)
+                        coverageSample = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp,
+                            uv + direction * i, 0).y;
+                    float coverageSpatial = exp(-0.5f * i * i / (coverageSigma * coverageSigma));
+                    coverageSum += coverageSample * coverageSpatial;
+                    coverageWeight += coverageSpatial;
+                }
                 thicknessSum += thicknessSample * spatial;
                 spatialSum += spatial;
             }
             float coverage = coverageSum / coverageWeight;
-            // 深度と半径は、次のパスと拡大時にも無効画素を混ぜず補間できる形式にする。
+            // 深度と密集度は、次のパスと拡大時にも無効画素を混ぜず補間できる形式にする。
+            // 密集度も平滑化し、手前に来た粒子の切り替わりが泡色の境界として残るのを避ける。
             return float4(depthSum / max(depthWeight, 1e-5f) * coverage,
                 coverage, thicknessSum / spatialSum,
-                radiusSum / max(depthWeight, 1e-5f) * coverage);
+                densitySum / max(depthWeight, 1e-5f) * coverage);
         }
 
         float4 BlurHorizontal(Varyings input) : SV_Target
@@ -282,7 +300,8 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float4 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv);
             if (surface.x <= 0.0f || surface.y < 0.005f) return background;
             surface.x /= surface.y;
-            float particleRadius = max(surface.a / surface.y, 0.001f);
+            float surfaceDensity = saturate(surface.a / surface.y);
+            float particleRadius = max(GetParticleRadius(surfaceDensity), 0.001f);
 
             // 遮蔽物で隣の画素が早期終了する前に、連続した水面から法線を求める。
             float4 clipCenter = mul(UNITY_MATRIX_P, float4(0, 0, -surface.x, 1));
@@ -334,7 +353,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float thinFoam = 1.0f - smoothstep(0.5f, 2.0f, normalizedThickness);
             float edgeFoam = 1.0f - coreInterior;
             float foam = saturate(max(thinFoam, edgeFoam) - _ApicFoamIntensity);
-            float spray = 1.0f - saturate(rawParticle.b / max(rawParticle.g, 1e-5f));
+            float spray = 1.0f - surfaceDensity;
             // 孤立した白い飛沫では、元の球面に沿う鏡面反射を残さない。
             foam = lerp(foam, 1.0f, spray);
 
@@ -352,13 +371,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
                 foamLightness = lerp(1.0f, 0.7f + 0.5f * smoothstep(0.25f, 0.75f, noise),
                     _FoamInteriorContrast);
             }
-            float3 color = lerp(_WaterColor.rgb,
-                _FoamColor.rgb * (_FoamBrightness * foamLightness), foam);
-            float fresnel = pow(1.0f - saturate(dot(normal, viewDirection)), 3.0f);
-            float reflectionAmount = saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel)
-                * (1.0f - foam));
-            color = lerp(color, sky, reflectionAmount);
-
             float surfaceVisibility = smoothstep(0.02f, max(particleRadius * 0.5f, 0.05f),
                 sceneEyeDepth - surface.x);
             // 泡は水の薄さに引きずられないようにし、飛沫の白さを保つ。
@@ -372,9 +384,24 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float coreMask = coreThickness * coreInterior * (1.0f - foam);
             alpha *= 1.0f - saturate(_SSFRCoreTransmission) * coreMask;
             // 背後のSWEが描いたコースティクスも、背景と一緒に水塊越しに歪ませる。
-            if (hasSceneSurface)
+            if (hasSceneSurface && coreMask > 0.001f)
+            {
                 background.rgb = RefractBackground(uv, background.rgb, sceneDeviceDepth,
                     worldPos, normal, viewDirection, smoothThickness, coreMask);
+            }
+            // 水塊でもSWE・FFTと共通の吸収と散乱を使う。鉛直の光路は視線の傾きで近似する。
+            WaterOptics optics = EvaluateWaterOptics(smoothThickness,
+                smoothThickness * abs(viewDirection.y));
+            float3 waterColor = ApplyWaterOptics(background.rgb, optics);
+            float3 color = lerp(waterColor,
+                _FoamColor.rgb * (_FoamBrightness * foamLightness), foam);
+            float fresnel = pow(1.0f - saturate(dot(normal, viewDirection)), 3.0f);
+            float reflectionAmount = saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel)
+                * (1.0f - foam));
+            color = lerp(color, sky, reflectionAmount);
+            // 中央の透過を強めても水中の光の減衰は残す。白い飛沫には掛けない。
+            background.rgb = lerp(background.rgb, waterColor,
+                coreMask * coverage * surfaceVisibility);
             // 鏡面反射は薄い水面でも見えるため、厚みによる透明度とは分けて加算する。
             Light sun = GetMainLight();
             float3 sunGlint = EvaluateSunGlint(normal, viewDirection, sun.direction,
