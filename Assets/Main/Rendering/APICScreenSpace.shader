@@ -8,6 +8,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         _SSFROpacity ("SSFR Water Opacity", Range(0, 1)) = 0.85
         _SSFRCoreTransmission ("Dense Core Background Transmission", Range(0, 1)) = 0.65
         _SSFRCoreThickness ("Dense Core Thickness (Particle Diameters)", Range(1, 4)) = 1
+        _SSFRRefractionStrength ("屈折の強さ", Range(0, 2)) = 1
         _ReflectionStrength ("Reflection Strength", Range(0, 10)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
@@ -43,6 +44,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         float _SSFROpacity;
         float _SSFRCoreTransmission;
         float _SSFRCoreThickness;
+        float _SSFRRefractionStrength;
         float4 _SSFRInvSize;
         float4 _WaterColor;
         float4 _FoamColor;
@@ -79,7 +81,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float3 worldPos = float3(particle.position.x, particle.position.z, particle.position.y);
             output.centerVS = TransformWorldToView(worldPos);
 
-            _SSFRParticleRadius *= max(2 - worldPos.y, 1);
             float3 quadVS = output.centerVS + float3(output.corner * _SSFRParticleRadius, 0);
             output.positionCS = mul(UNITY_MATRIX_P, float4(quadVS, 1));
             if (particle.mass <= 0.0f)
@@ -168,6 +169,44 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             return FilterDepth(input.texcoord, float2(0, _SSFRInvSize.y), false);
         }
 
+        float3 RefractBackground(float2 uv, float3 background, float sceneDeviceDepth,
+            float3 surfaceWS, float3 normalWS, float3 viewDirectionWS, float thickness, float coreMask)
+        {
+            if (_SSFRRefractionStrength <= 0.0f || coreMask <= 0.001f) return background;
+
+            // 再構成した面で視線を屈折させ、水塊内を進む間の横ずれを求める。
+            float3 incidentVS = -TransformWorldToViewDir(viewDirectionWS, true);
+            float3 normalVS = TransformWorldToViewDir(normalWS, true);
+            float3 refractedVS = refract(incidentVS, normalVS, 1.0f / 1.333f);
+            if (refractedVS.z >= -0.1f) return background;
+
+            float3 surfaceVS = TransformWorldToView(surfaceWS);
+            float3 receiverWS = ComputeWorldSpacePosition(uv, sceneDeviceDepth, UNITY_MATRIX_I_VP);
+            float3 receiverVS = TransformWorldToView(receiverWS);
+            float waterDepth = min(max(thickness, 0.0f), max(surfaceVS.z - receiverVS.z, 0.0f));
+            float3 displacementVS = waterDepth * (refractedVS / -refractedVS.z
+                - incidentVS / max(-incidentVS.z, 0.1f));
+            float3 samplePositionVS = receiverVS + displacementVS * (_SSFRRefractionStrength * coreMask);
+            float2 refractedUV = ComputeNormalizedDeviceCoordinates(samplePositionVS, UNITY_MATRIX_P);
+
+            // 画面外や大きく傾いた面から、離れた背景を引き込まないようにする。
+            float2 offset = refractedUV - uv;
+            offset *= min(1.0f, 0.05f * rsqrt(max(dot(offset, offset), 1e-8f)));
+            refractedUV = uv + offset;
+            float2 border = _SSFRInvSize.xy * 0.5f;
+            if (any(refractedUV < border) || any(refractedUV > 1.0f - border)) return background;
+
+            // 屈折先が水面より手前の人物や地形なら、元の背景を使う。
+            float refractedDepth = LinearEyeDepth(SAMPLE_TEXTURE2D_X(
+                _SSFRSceneDepth, sampler_PointClamp, refractedUV).r, _ZBufferParams);
+            float depthMargin = refractedDepth + surfaceVS.z - 0.02f;
+            if (depthMargin <= 0.0f) return background;
+            float visibility = saturate(depthMargin / max(_SSFRParticleRadius * 0.5f, 0.05f));
+            float3 refractedBackground = SAMPLE_TEXTURE2D_X_LOD(
+                _BlitTexture, sampler_LinearClamp, refractedUV, 0).rgb;
+            return lerp(background, refractedBackground, visibility);
+        }
+
         float4 Composite(Varyings input) : SV_Target
         {
             float2 uv = input.texcoord;
@@ -175,10 +214,18 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float4 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv);
             if (surface.x <= 0.0f || surface.y < 0.005f) return background;
 
+            // 遮蔽物で隣の画素が早期終了する前に、連続した水面から法線を求める。
+            float4 clipCenter = mul(UNITY_MATRIX_P, float4(0, 0, -surface.x, 1));
+            float deviceDepth = clipCenter.z / clipCenter.w;
+            float3 worldPos = ComputeWorldSpacePosition(uv, deviceDepth, UNITY_MATRIX_I_VP);
+            float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
+            float3 normal = normalize(cross(ddy(worldPos), ddx(worldPos)));
+            if (dot(normal, viewDirection) < 0.0f) normal = -normal;
+
             // 描画済みの水面も書き込まれた深度を使う。カメラ深度のコピーは
             // 不透明物だけを含む場合があり、水中の粒子を隠せない。
-            float sceneEyeDepth = LinearEyeDepth(
-                SAMPLE_TEXTURE2D_X(_SSFRSceneDepth, sampler_PointClamp, uv).r, _ZBufferParams);
+            float sceneDeviceDepth = SAMPLE_TEXTURE2D_X(_SSFRSceneDepth, sampler_PointClamp, uv).r;
+            float sceneEyeDepth = LinearEyeDepth(sceneDeviceDepth, _ZBufferParams);
             // 平滑化した輪郭が水面や地形の手前へにじんでも、元の粒子が
             // その奥なら描画しない。
             float rawParticleDepth = SAMPLE_TEXTURE2D_X(_SSFRParticleDepth,
@@ -190,13 +237,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             if (surface.x >= sceneEyeDepth - 0.02f) return background;
 
             float thickness = SAMPLE_TEXTURE2D_X(_SSFRThickness, sampler_LinearClamp, uv).r;
-            float4 clipCenter = mul(UNITY_MATRIX_P, float4(0, 0, -surface.x, 1));
-            float deviceDepth = clipCenter.z / clipCenter.w;
-            float3 worldPos = ComputeWorldSpacePosition(uv, deviceDepth, UNITY_MATRIX_I_VP);
-            float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
-
-            float3 normal = normalize(cross(ddy(worldPos), ddx(worldPos)));
-            if (dot(normal, viewDirection) < 0.0f) normal = -normal;
             float3 reflectionDir = reflect(-viewDirection, normal);
             float s, c;
             sincos(radians(_SkyReflectionRotation), s, c);
@@ -214,7 +254,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float interior = smoothstep(0.6f, 0.95f, surface.y);
             float smoothThickness = lerp(thickness, surface.z, interior);
 
-            _SSFRParticleRadius *= max(2 - worldPos.y, 1);
             float normalizedThickness = max(smoothThickness
                 / max(2.0f * _SSFRParticleRadius, 0.001f), coverage * 0.8f);
             float opticalDepth = -log(max(1.0f - saturate(_SSFROpacity), 0.001f));
@@ -242,6 +281,10 @@ Shader "Hidden/REIMU/ApicScreenSpace"
                 _SSFRCoreThickness + 1.0f, normalizedThickness);
             float coreMask = coreThickness * coreInterior * (1.0f - foam);
             alpha *= 1.0f - saturate(_SSFRCoreTransmission) * coreMask;
+            // 背後のSWEが描いたコースティクスも、背景と一緒に水塊越しに歪ませる。
+            if (hasSceneSurface)
+                background.rgb = RefractBackground(uv, background.rgb, sceneDeviceDepth,
+                    worldPos, normal, viewDirection, smoothThickness, coreMask);
             // 鏡面反射は薄い水面でも見えるため、厚みによる透明度とは分けて加算する。
             Light sun = GetMainLight();
             float3 sunGlint = EvaluateSunGlint(normal, viewDirection, sun.direction,

@@ -624,9 +624,9 @@ MonoBehaviour:
       VerticalMomentumTransfer: 0.2
     Interaction:
       Radius: 3
-      Force: 10
+      Force: 3
     Surface:
-      ParticleRadius: 0.07
+      ParticleRadius: 0.1
       ScreenSpaceBlurRadius: 1.84
     Diagnostics:
       Record: 0
@@ -643,6 +643,7 @@ MonoBehaviour:
   oceanGrid: {fileID: 607178132}
   apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
+  enableDebugControls: 1
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0

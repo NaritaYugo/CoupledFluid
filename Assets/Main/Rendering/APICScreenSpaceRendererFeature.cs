@@ -231,6 +231,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetFloat("_ReflectionStrength", foam.GetFloat("_ReflectionStrength"));
                 material.SetFloat("_SSFRCoreTransmission", foam.GetFloat("_SSFRCoreTransmission"));
                 material.SetFloat("_SSFRCoreThickness", foam.GetFloat("_SSFRCoreThickness"));
+                material.SetFloat("_SSFRRefractionStrength", foam.HasProperty("_SSFRRefractionStrength")
+                    ? foam.GetFloat("_SSFRRefractionStrength") : 1f);
                 material.SetFloat("_SkyReflectionRotation", foam.GetFloat("_SkyReflectionRotation"));
                 material.SetTexture("_SkyReflectionTex", foam.GetTexture("_SkyReflectionTex"));
             }
