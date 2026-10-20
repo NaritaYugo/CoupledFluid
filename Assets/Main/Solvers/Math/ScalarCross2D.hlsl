@@ -23,76 +23,130 @@ struct ScalarCross2D {
 struct Float_3x3 {
     float val[9];
 
-    void SetVal(int2 relPos, float v) {
+    void Set(int2 relPos, float v) {
         val[(relPos.y + 1) * 3 + (relPos.x + 1)] = v;
     }
 
-    float GetVal(int2 relPos) {
+    float Get(int2 relPos) {
         return val[(relPos.y + 1) * 3 + (relPos.x + 1)];
     }
 
     float GetSmoothedVal() {
         float smoothed = 0;
         // 中央1/4
-        smoothed += GetVal(int2( 0,  0)) * 0.25;
+        smoothed += Get(int2( 0,  0)) * 0.25;
 
         // 上下左右1/8
-        smoothed += GetVal(int2( 1,  0)) * 0.125;
-        smoothed += GetVal(int2(-1,  0)) * 0.125;
-        smoothed += GetVal(int2( 0,  1)) * 0.125;
-        smoothed += GetVal(int2( 0, -1)) * 0.125;
+        smoothed += Get(int2( 1,  0)) * 0.125;
+        smoothed += Get(int2(-1,  0)) * 0.125;
+        smoothed += Get(int2( 0,  1)) * 0.125;
+        smoothed += Get(int2( 0, -1)) * 0.125;
 
         // 対角1/16
-        smoothed += GetVal(int2(-1, -1)) * 0.0625;
-        smoothed += GetVal(int2(-1,  1)) * 0.0625;
-        smoothed += GetVal(int2( 1, -1)) * 0.0625;
-        smoothed += GetVal(int2( 1,  1)) * 0.0625;
+        smoothed += Get(int2(-1, -1)) * 0.0625;
+        smoothed += Get(int2(-1,  1)) * 0.0625;
+        smoothed += Get(int2( 1, -1)) * 0.0625;
+        smoothed += Get(int2( 1,  1)) * 0.0625;
         return smoothed;
     }
 
     float2 Gradient(float dx) {
         float2 grad;
-        grad.x = GetVal(int2(1, 0)) - GetVal(int2(-1, 0));
-        grad.y = GetVal(int2(0, 1)) - GetVal(int2(0, -1));
+        grad.x = Get(int2(1, 0)) - Get(int2(-1, 0));
+        grad.y = Get(int2(0, 1)) - Get(int2(0, -1));
         return grad / (2 * dx);
     }
 
     float Laplacian(float dx) {
-        float sum = GetVal(int2(-1, 0)) + GetVal(int2(1, 0)) + GetVal(int2(0, -1)) + GetVal(int2(0, 1));
-        return (sum - 4 * GetVal(int2(0, 0))) / (dx * dx);
+        float sum = Get(int2(-1, 0)) + Get(int2(1, 0)) + Get(int2(0, -1)) + Get(int2(0, 1));
+        return (sum - 4 * Get(int2(0, 0))) / (dx * dx);
     }
 };
 
 struct Float2_3x3 {
     float2 val[9];
 
-    void SetVal(int2 relPos, float2 v) {
+    void Set(int2 relPos, float2 v) {
         val[(relPos.y + 1) * 3 + (relPos.x + 1)] = v;
     }
 
-    float2 GetVal(int2 relPos) {
+    float2 Get(int2 relPos) {
         return val[(relPos.y + 1) * 3 + (relPos.x + 1)];
     }
 
     float2 GetSmoothedVal() {
         float2 smoothed = 0;
         // 中央1/4
-        smoothed += GetVal(int2( 0,  0)) * 0.25;
+        smoothed += Get(int2( 0,  0)) * 0.25;
 
         // 上下左右1/8
-        smoothed += GetVal(int2( 1,  0)) * 0.125;
-        smoothed += GetVal(int2(-1,  0)) * 0.125;
-        smoothed += GetVal(int2( 0,  1)) * 0.125;
-        smoothed += GetVal(int2( 0, -1)) * 0.125;
+        smoothed += Get(int2( 1,  0)) * 0.125;
+        smoothed += Get(int2(-1,  0)) * 0.125;
+        smoothed += Get(int2( 0,  1)) * 0.125;
+        smoothed += Get(int2( 0, -1)) * 0.125;
 
         // 対角1/16
-        smoothed += GetVal(int2(-1, -1)) * 0.0625;
-        smoothed += GetVal(int2(-1,  1)) * 0.0625;
-        smoothed += GetVal(int2( 1, -1)) * 0.0625;
-        smoothed += GetVal(int2( 1,  1)) * 0.0625;
+        smoothed += Get(int2(-1, -1)) * 0.0625;
+        smoothed += Get(int2(-1,  1)) * 0.0625;
+        smoothed += Get(int2( 1, -1)) * 0.0625;
+        smoothed += Get(int2( 1,  1)) * 0.0625;
         return smoothed;
     }
 };
 
+struct SweConserved_3x3 {
+    SweConserved val[9];
+
+    void Set(int2 relPos, SweConserved v) {
+        val[(relPos.y + 1) * 3 + (relPos.x + 1)] = v;
+    }
+
+    SweConserved Get(int2 relPos) {
+        return val[(relPos.y + 1) * 3 + (relPos.x + 1)];
+    }
+};
+
+struct SweConserved_1x5 {
+    SweConserved val[5];
+
+    void Set(int offset, SweConserved value) {
+        val[offset + 2] = value;
+    }
+
+    SweConserved Get(int offset) {
+        return val[offset + 2];
+    }
+
+    SweConserved diff(int id1, int id2) {
+        SweConserved U1 = Get(id1);
+        SweConserved U2 = Get(id2);
+        SweConserved res = {U1.h - U2.h, U1.mom - U2.mom};
+        return res;
+    }
+};
+
+struct Float_1x5 {
+    float val[5];
+
+    void Set(int offset, float value) {
+        val[offset + 2] = value;
+    }
+
+    float Get(int offset) {
+        return val[offset + 2];
+    }
+};
+
+struct Float2_1x5 {
+    float2 val[5];
+
+    void Set(int offset, float2 value) {
+        val[offset + 2] = value;
+    }
+
+    float2 Get(int offset) {
+        return val[offset + 2];
+    }
+};
 
 #endif

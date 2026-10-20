@@ -44,7 +44,7 @@ SweConserved GetFFTState(float2 worldPos, float bed_elevation) {
 
     float surface_y = d0.y + d1.y + d2.y;
     float h_fft = max(0, surface_y - bed_elevation);
-    return MakeSweConserved(h_fft, float2(0, 0));
+    return MakeU(h_fft, float2(0, 0));
 }
 
 [numthreads(8, 8, 1)]

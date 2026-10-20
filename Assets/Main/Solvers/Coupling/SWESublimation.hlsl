@@ -42,9 +42,9 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         int2 offset = int2(x, y);
         int2 nextId = clamp(int2(id.xy) + offset, 0, _SweGridRes - 1);
         SweCell cell = LoadSwe(nextId);
-        surfaceH.SetVal(offset, cell.U.h + GetBedElevation(nextId));
-        waterDepth.SetVal(offset, cell.U.h);
-        momentum.SetVal(offset, cell.U.mom);
+        surfaceH.Set(offset, cell.U.h + GetBedElevation(nextId));
+        waterDepth.Set(offset, cell.U.h);
+        momentum.Set(offset, cell.U.mom);
     }
 
     float smoothH = waterDepth.GetSmoothedVal();

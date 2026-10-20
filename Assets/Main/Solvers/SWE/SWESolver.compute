@@ -45,7 +45,7 @@ void StoreSwe(uint2 cell, SweCell state) {
     _SweStateWrite[cell] = float4(state.U.h, state.U.mom, state.foam);
 }
 
-SweConserved MakeSweConserved(float h, float2 mom) {
+SweConserved MakeU(float h, float2 mom) {
     SweConserved U;
     U.h = h;
     U.mom = mom;
@@ -58,12 +58,19 @@ SweConserved SwapSweAxes(SweConserved U) {
 }
 
 // MinModリミッター
-inline float MinMod(float a, float b) {
+inline float _MinMod(float a, float b) {
     return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
 }
 
-inline float2 MinMod(float2 a, float2 b) {
+inline float2 _MinMod(float2 a, float2 b) {
     return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
+
+inline SweConserved MinMod(SweConserved a, SweConserved b) {
+    SweConserved res;
+    res.h = _MinMod(a.h, b.h);
+    res.mom = _MinMod(a.mom, b.mom);
+    return res;
 }
 
 float GetBedElevation(int2 id) {
@@ -84,11 +91,11 @@ inline float2 GetVelocity(SweConserved U) {
 // フラックス
 inline SweConserved ComputeFlux(float h, float u, float v) {
     float q = h * u; 
-    return MakeSweConserved(q, float2(q * u + 0.5f * GRAVITY * h * h, q * v));
+    return MakeU(q, float2(q * u + 0.5f * GRAVITY * h * h, q * v));
 }
 
 // HLL近似リーマンソルバ
-inline SweConserved HLL_Flux(SweConserved UL, SweConserved UR) {
+inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
     float2 vL = GetVelocity(UL);
     float2 vR = GetVelocity(UR);
     
@@ -121,137 +128,80 @@ inline SweConserved HLL_Flux(SweConserved UL, SweConserved UR) {
     else if (sR <= 0) return FR;
     else if (sR > sL) {
         float invWidth = 1.0f / (sR - sL);
-        return MakeSweConserved(
+        return MakeU(
             (sR * FL.h - sL * FR.h + sL * sR * (UR.h - UL.h)) * invWidth,
             (sR * FL.mom - sL * FR.mom + sL * sR * (UR.mom - UL.mom)) * invWidth
         );
     }
-    else return MakeSweConserved(0, float2(0, 0));
+    else return MakeU(0, float2(0, 0));
 }
 
 // 1次元軸方向のフラックスとソースタームを計算する汎用関数
-inline void ComputeAxisFlux(
-    SweConserved states[5],
-    float B_M1, float B_0, float B_P1,
-    out SweConserved fluxPos, out SweConserved fluxNeg, out float source_term
-) {
-    // statesの添字0〜4は、元のセルから見た-2〜+2に対応する。
-    float2 velocities[5];
-    [unroll] for (int i = 0; i < 5; ++i) {
-        velocities[i] = GetVelocity(states[i]);
-    }
+inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
+    out SweConserved_1x5 flux, out float sourceTerm)
+{
+    SweConserved_1x5 gradU = (SweConserved_1x5)0;
+    gradU.Set(-1, MinMod(U.diff(-1, -2), U.diff(0, -1)));
+    gradU.Set( 0, MinMod(U.diff( 0, -1), U.diff(1,  0)));
+    gradU.Set( 1, MinMod(U.diff( 1,  0), U.diff(2,  1)));
 
-    // 各中心(-1, 0, +1)へ移動し、前後3点を5点のキャッシュから取り出す。
-    // Y方向も呼び出し側で運動量を交換しているため、ここでは3×3のX方向を使う。
-    Float_3x3 slopeH = (Float_3x3)0;
-    Float2_3x3 slopeV = (Float2_3x3)0;
-    [unroll] for (int centerStep = -1; centerStep <= 1; ++centerStep) {
-        Float_3x3 localH = (Float_3x3)0;
-        Float2_3x3 localV = (Float2_3x3)0;
-        [unroll] for (int sampleStep = -1; sampleStep <= 1; ++sampleStep) {
-            int index = centerStep + sampleStep + 2;
-            int2 offset = sampleStep * I2x;
-            localH.SetVal(offset, states[index].h);
-            localV.SetVal(offset, velocities[index]);
-        }
-
-        slopeH.SetVal(centerStep * I2x, MinMod(
-            localH.GetVal(0) - localH.GetVal(-I2x),
-            localH.GetVal(I2x) - localH.GetVal(0)));
-        slopeV.SetVal(centerStep * I2x, MinMod(
-            localV.GetVal(0) - localV.GetVal(-I2x),
-            localV.GetVal(I2x) - localV.GetVal(0)));
-    }
-
-    SweConserved U_M1 = states[1];
-    SweConserved U_0 = states[2];
-    SweConserved U_P1 = states[3];
-    float2 V_M1 = velocities[1];
-    float2 V0 = velocities[2];
-    float2 V_P1 = velocities[3];
+    Float2_1x5 gradV = (Float2_1x5)0;
+    gradV.Set(-1, _MinMod(V.Get(-1) - V.Get(-2), V.Get(0) - V.Get(-1)));
+    gradV.Set( 0, _MinMod(V.Get( 0) - V.Get(-1), V.Get(1) - V.Get( 0)));
+    gradV.Set( 1, _MinMod(V.Get( 1) - V.Get( 0), V.Get(2) - V.Get( 1)));
 
     // 水深が浅い場合の勾配制限
-    if (U_0.h < 0.01f) {
-        slopeH.SetVal(0, 0);
-        slopeV.SetVal(0, float2(0, 0));
-    } else if (U_M1.h < 0.01f || U_P1.h < 0.01f) {
-        slopeV.SetVal(0, float2(0, 0));
+    if (U.Get(0).h < 0.01f) {
+        gradU.Set(0, MakeU(0, gradU.Get(0).mom));
+        gradV.Set(0, float2(0, 0));
+    } else if (U.Get(-1).h < 0.01f || U.Get(1).h < 0.01f) {
+        gradV.Set(0, float2(0, 0));
     }
 
-    // セル境界の Eta
-    float EtaPosL = U_0.h  + 0.5f * slopeH.GetVal(0)    + B_0;
-    float EtaPosR = U_P1.h - 0.5f * slopeH.GetVal(I2x)  + B_P1;
-    float EtaNegL = U_M1.h + 0.5f * slopeH.GetVal(-I2x) + B_M1;
-    float EtaNegR = U_0.h  - 0.5f * slopeH.GetVal(0)    + B_0;
+    // ここからの添字は元のセル位置ではなく、界面上の4状態を表す。
+    // -2: 左界面の左側、-1: 左界面の右側、1: 右界面の左側、2: 右界面の右側。
+    Float_1x5 eta = (Float_1x5)0;
+    eta.Set(-2, U.Get(-1).h + 0.5f * gradU.Get(-1).h + bedH.Get(-1));
+    eta.Set(-1, U.Get( 0).h - 0.5f * gradU.Get( 0).h + bedH.Get( 0));
+    eta.Set( 1, U.Get( 0).h + 0.5f * gradU.Get( 0).h + bedH.Get( 0));
+    eta.Set( 2, U.Get( 1).h - 0.5f * gradU.Get( 1).h + bedH.Get( 1));
 
-    // 地形高の最大値 (静水圧再構築)
-    float BPos = max(B_0, B_P1);
-    float BNeg = max(B_M1, B_0);
+    Float_1x5 bedHMax = (Float_1x5)0;
+    bedHMax.Set(1, max(bedH.Get(0), bedH.Get(1)));
+    bedHMax.Set(-1, max(bedH.Get(0), bedH.Get(-1)));
 
-    // 再構築された水深 h と流速 V
-    float hPosL = max(0, EtaPosL - BPos);
-    float hPosR = max(0, EtaPosR - BPos);
-    float hNegL = max(0, EtaNegL - BNeg);
-    float hNegR = max(0, EtaNegR - BNeg);
-
-    float2 VPosL = V0  + 0.5f * slopeV.GetVal(0);
-    float2 VPosR = V_P1 - 0.5f * slopeV.GetVal(I2x);
-    float2 VNegL = V_M1 + 0.5f * slopeV.GetVal(-I2x);
-    float2 VNegR = V0  - 0.5f * slopeV.GetVal(0);
-
-    // フラックス計算 (HLL_Fluxのみを使用)
-    fluxPos = HLL_Flux(MakeSweConserved(hPosL, hPosL * VPosL), MakeSweConserved(hPosR, hPosR * VPosR));
-    fluxNeg = HLL_Flux(MakeSweConserved(hNegL, hNegL * VNegL), MakeSweConserved(hNegR, hNegR * VNegR));
-
-    // 地形の壁判定 (フラックス遮断)
-    float Eta_M1 = U_M1.h + B_M1;
-    float Eta_0  = U_0.h  + B_0;
-    float Eta_P1 = U_P1.h + B_P1;
-
-    if (fluxPos.h > 0 && Eta_0 <= B_P1) fluxPos = MakeSweConserved(0, float2(0, 0));
-    if (fluxPos.h < 0 && Eta_P1 <= B_0) fluxPos = MakeSweConserved(0, float2(0, 0));
-    if (fluxNeg.h > 0 && Eta_M1 <= B_0) fluxNeg = MakeSweConserved(0, float2(0, 0));
-    if (fluxNeg.h < 0 && Eta_0 <= B_M1) fluxNeg = MakeSweConserved(0, float2(0, 0));
-
-    // 重力ソースターム
-    float h0Pos = max(0, EtaPosL - B_0);
-    float h0Neg = max(0, EtaNegR - B_0);
-    
-    source_term = 0.5f * GRAVITY * (hPosL * hPosL - hNegR * hNegR)
-                - 0.5f * GRAVITY * (h0Pos * h0Pos - h0Neg * h0Neg);
-}
-
-// 軸方向の流束と、後段の差分計算で再利用する隣接水面高。
-struct SweAxisFlux {
-    SweConserved positive;
-    SweConserved negative;
-    float source;
-    float surfaceNegative;
-    float surfacePositive;
-};
-
-SweAxisFlux ComputeSweAxisFlux(int2 cell, int axis, SweConserved center, float bedCenter) {
-    int2 offset = I2[axis];
-    SweConserved states[5];
-    [unroll] for (int i = 0; i < 5; i++) {
-        if (i == 2) states[i] = center;
-        else states[i] = GetSWEState(cell + (i - 2) * offset);
-        // HLLの計算ではx成分を軸方向の運動量として扱う。
-        if (axis == 1) states[i] = SwapSweAxes(states[i]);
+    // 静水圧再構築
+    SweConserved_1x5 reconU = (SweConserved_1x5)0;
+    [unroll] for (int side = -1; side <= 1; side += 2) {
+        float innerH = max(0, eta.Get(side) - bedHMax.Get(side));
+        float outerH = max(0, eta.Get(2 * side) - bedHMax.Get(side));
+        float2 innerV = V.Get(0) + side * 0.5f * gradV.Get(0);
+        float2 outerV = V.Get(side) - side * 0.5f * gradV.Get(side);
+        // SweConservedに入れるのは速度ではなく、水深を掛けた運動量。
+        reconU.Set(side, MakeU(innerH, innerH * innerV));
+        reconU.Set(2 * side, MakeU(outerH, outerH * outerV));
     }
-    float bedNegative = GetBedElevation(cell - offset);
-    float bedPositive = GetBedElevation(cell + offset);
 
-    SweAxisFlux result;
-    ComputeAxisFlux(states,
-        bedNegative, bedCenter, bedPositive, result.positive, result.negative, result.source);
-    if (axis == 1) {
-        result.positive = SwapSweAxes(result.positive);
-        result.negative = SwapSweAxes(result.negative);
-    }
-    result.surfaceNegative = states[1].h + bedNegative;
-    result.surfacePositive = states[3].h + bedPositive;
-    return result;
+    flux = (SweConserved_1x5)0;
+    flux.Set(-1, HllFlux(reconU.Get(-2), reconU.Get(-1)));
+    flux.Set(1, HllFlux(reconU.Get(1), reconU.Get(2)));
+
+    Float_1x5 etaCutOff = (Float_1x5)0;
+    etaCutOff.Set(-1, U.Get(-1).h + bedH.Get(-1));
+    etaCutOff.Set(0, U.Get(0).h + bedH.Get(0));
+    etaCutOff.Set(1, U.Get(1).h + bedH.Get(1));
+
+    if (flux.Get(-1).h > 0 && etaCutOff.Get(-1) <= bedH.Get(0)) flux.Set(-1, (SweConserved)0);
+    if (flux.Get(-1).h < 0 && etaCutOff.Get(0) <= bedH.Get(-1)) flux.Set(-1, (SweConserved)0);
+    if (flux.Get(1).h > 0 && etaCutOff.Get(0) <= bedH.Get(1)) flux.Set(1, (SweConserved)0);
+    if (flux.Get(1).h < 0 && etaCutOff.Get(1) <= bedH.Get(0)) flux.Set(1, (SweConserved)0);
+
+    Float_1x5 h0 = (Float_1x5)0;
+    h0.Set(-1, max(0, eta.Get(-1) - bedH.Get(0)));
+    h0.Set(1,  max(0, eta.Get(1) - bedH.Get(0)));
+
+    sourceTerm = 0.5f * GRAVITY * (reconU.Get(1).h * reconU.Get(1).h - reconU.Get(-1).h * reconU.Get(-1).h)
+                - 0.5f * GRAVITY * (h0.Get(1) * h0.Get(1) - h0.Get(-1) * h0.Get(-1));
 }
 
 #include "SWEFoam.hlsl"
@@ -269,7 +219,7 @@ void InitSwe(uint3 id : SV_DispatchThreadID) {
     float initialH = max(restWaterLevel - BC, 0);
 
     SweCell cell;
-    cell.U = MakeSweConserved(initialH, float2(0, 0));
+    cell.U = MakeU(initialH, float2(0, 0));
     cell.foam = 0;
     StoreSwe(id.xy, cell);
 }
@@ -279,28 +229,51 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
 
     SweCell current = LoadSwe(id.xy);
-    SweConserved UC = current.U;
+    SweConserved currU = current.U;
     float BC = GetBedElevation(id.xy);
 
-    SweAxisFlux flux[2];
-    ScalarCross2D surface;
-    surface.center = current.U.h + BC;
+    SweConserved_3x3 flux = (SweConserved_3x3)0;
+    Float_3x3 surfaceH = (Float_3x3)0;
+    surfaceH.Set(int2(0, 0), current.U.h + BC);
     float2 source;
-    [unroll] for (int axis = 0; axis < 2; axis++) {
-        flux[axis] = ComputeSweAxisFlux(int2(id.xy), axis, current.U, BC);
-        surface.negative[axis] = flux[axis].surfaceNegative;
-        surface.relPositive[axis] = flux[axis].surfacePositive;
-        source[axis] = flux[axis].source;
+
+    [unroll] for (int axis = 0; axis < 2; ++axis) {
+        SweConserved_1x5 U = (SweConserved_1x5)0;  // -2, -1, 0, 1, 2
+        Float_1x5 bedH = (Float_1x5)0;
+        Float2_1x5 V = (Float2_1x5)0;
+        [unroll] for (int i = -2; i <= 2; ++i) {
+            int2 nextId = int2(id.xy) + I2[axis] * i;
+            SweConserved state;
+            if (i == 0) state = current.U;
+            else state = GetSWEState(nextId);
+            // HLLはX方向として解くため、Y方向では運動量の成分を交換する。
+            if (axis == 1) state = SwapSweAxes(state);
+            U.Set(i, state);
+            if (i == 0) bedH.Set(i, BC);
+            else if (abs(i) == 1) bedH.Set(i, GetBedElevation(nextId));
+            V.Set(i, GetVelocity(state));
+        }
+        SweConserved_1x5 flux5;
+        ComputeAxisFlux(U, bedH, V, flux5, source[axis]);
+        if (axis == 1) {
+            flux5.Set(1, SwapSweAxes(flux5.Get(1)));
+            flux5.Set(-1, SwapSweAxes(flux5.Get(-1)));
+        }
+        flux.Set(I2[axis], flux5.Get(1));
+        flux.Set(-I2[axis], flux5.Get(-1));
+
+        surfaceH.Set(I2[axis], U.Get(1).h + bedH.Get(1));
+        surfaceH.Set(-I2[axis], U.Get(-1).h + bedH.Get(-1));
     }
 
     // 状態の更新
     float dtdx = _dtSwe / _dxSwe;
-    UC.h += -dtdx * (flux[0].positive.h - flux[0].negative.h) - dtdx * (flux[1].positive.h - flux[1].negative.h);
-    UC.mom += -dtdx * (flux[0].positive.mom - flux[0].negative.mom) - dtdx * (flux[1].positive.mom - flux[1].negative.mom) + dtdx * source;
-    float solverDeltaH = UC.h - current.U.h;
+    currU.h += -dtdx * (flux.Get(I2x).h - flux.Get(-I2x).h) - dtdx * (flux.Get(I2y).h - flux.Get(-I2y).h);
+    currU.mom += -dtdx * (flux.Get(I2x).mom - flux.Get(-I2x).mom) - dtdx * (flux.Get(I2y).mom - flux.Get(-I2y).mom) + dtdx * source;
+    float solverDeltaH = currU.h - current.U.h;
 
     // 水域・乾燥域の境界処理
-    SweConserved newU = UC;
+    SweConserved newU = currU;
 
     float n_manning = 0.01f;
     float2 vel = GetVelocity(newU);
@@ -338,8 +311,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
 
     // 泡の生成と移流
     float safeDx = max(_dxSwe, 0.001f);
-    float2 surfaceGradient = surface.Gradient(safeDx);
-    float crestCurvature = -surface.Laplacian(safeDx);
+    float2 surfaceGradient = surfaceH.Gradient(safeDx);
+    float crestCurvature = -surfaceH.Laplacian(safeDx);
     float new_foam = ComputeSweFoam(id.xy, surfaceGradient, crestCurvature,
         current.U.h, newU.h, speed, vel, alpha);
 
@@ -349,7 +322,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         float2 cellWorldPos = _WorldOffset + (float2(id.xy) + 0.5f) * _dxSwe;
         float fftBlend = smoothstep(0.01f, 0.1f, current.U.h)
             * (1.0f - smoothstep(0.0f, 1.0f, BC));
-        float surfaceHeight = surface.center + GetOpticsFftHeight(cellWorldPos) * fftBlend
+        float surfaceHeight = surfaceH.Get(int2(0, 0)) + GetOpticsFftHeight(cellWorldPos) * fftBlend
             - (1.0f - smoothstep(0.0f, 0.01f, current.U.h)) * 0.05f;
         float wet = smoothstep(0.005f, 0.05f, current.U.h);
         // 乾燥境界の大きな差分と半精度のオーバーフローを抑える。
