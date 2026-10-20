@@ -34,47 +34,32 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    // 中央1/4
-    float bedC = GetBedElevation(id.xy);
-    ScalarCross2D surface;
-    surface.center = current.U.h + bedC;
-    float smoothH = current.U.h * 0.25f;
-    float2 smoothMom = current.U.mom * 0.25f;
-
-    // 上下左右1/8
-    [unroll] for (int x = 0; x < 2; ++x) {
-        int2 offset = I2[x];
-        int2 negativeId = clamp(int2(id.xy) - offset, 0, _SweGridRes - 1);
-        int2 positiveId = clamp(int2(id.xy) + offset, 0, _SweGridRes - 1);
-        SweCell negative = LoadSwe(negativeId);
-        SweCell positive = LoadSwe(positiveId);
-        surface.negative[x] = negative.U.h + GetBedElevation(negativeId);
-        surface.positive[x] = positive.U.h + GetBedElevation(positiveId);
-        smoothH += (negative.U.h + positive.U.h) * 0.125f;
-        smoothMom += (negative.U.mom + positive.U.mom) * 0.125f;
+    Float_3x3 surfaceH = (Float_3x3)0;
+    Float_3x3 waterDepth = (Float_3x3)0;
+    Float2_3x3 momentum = (Float2_3x3)0;
+    [unroll] for (int x = -1; x <=1; ++x)
+    [unroll] for (int y = -1; y <=1; ++y) {
+        int2 offset = int2(x, y);
+        int2 nextId = clamp(int2(id.xy) + offset, 0, _SweGridRes - 1);
+        SweCell cell = LoadSwe(nextId);
+        surfaceH.SetVal(offset, cell.U.h + GetBedElevation(nextId));
+        waterDepth.SetVal(offset, cell.U.h);
+        momentum.SetVal(offset, cell.U.mom);
     }
 
-    // 対角1/16
-    int2 corners[4] = {int2(-1, -1), int2(-1, 1), int2(1, -1), int2(1, 1)};
-    [unroll] for (int i = 0; i < 4; ++i) {
-        int2 nextId = clamp(id.xy + corners[i], 0, _SweGridRes - 1);
-        SweCell diagonal = LoadSwe(nextId);
-        smoothH += diagonal.U.h * 0.0625f;
-        smoothMom += diagonal.U.mom * 0.0625f;
-    }
+    float smoothH = waterDepth.GetSmoothedVal();
+    float2 smoothMom = momentum.GetSmoothedVal();
 
-    float safe_dx = max(_dxSwe, 0.001f);
-    float safe_h = max(smoothH, 0.001f);
+    float safeDx = max(_dxSwe, 0.001f);
+    float safeH = max(smoothH, 0.001f);
 
-    float2 smooth_velocity = smoothMom / safe_h;
-    float u_c = smooth_velocity.x;
-    float v_c = smooth_velocity.y;
+    float2 smoothVel = smoothMom / safeH;
 
-    float grad_mag = length(surface.Gradient(safe_dx));
-    float laplacian_Eta = surface.Laplacian(safe_dx);
+    float grad_mag = length(surfaceH.Gradient(safeDx));
+    float laplacian_Eta = surfaceH.Laplacian(safeDx);
     
-    float speed = sqrt(max(0, u_c * u_c + v_c * v_c));
-    float fr = speed / sqrt(GRAVITY * safe_h);
+    float speed = sqrt(max(0, dot(smoothVel, smoothVel)));
+    float fr = speed / sqrt(GRAVITY * safeH);
 
     // 昇華(砕波)の判定条件
     // 1. 水面の勾配が閾値以上
@@ -94,7 +79,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             return;
         }
 
-        float sublimated_mass = delta_h * safe_dx * safe_dx; 
+        float sublimated_mass = delta_h * safeDx * safeDx; 
         uint count = (uint)max(1.0f, sublimated_mass);
         count = min(count, 50);
 
@@ -119,20 +104,20 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             float3 random = SineHash33(int3(id.xy, i));
 
             p.position.xy = _WorldOffset.xy + ((float2)id.xy + random.xy) * _dxSwe;
-            float spawn_base_z = bedC + current.U.h - delta_h;
+            float spawn_base_z = GetBedElevation(id.xy) + current.U.h - delta_h;
             p.position.z = spawn_base_z + random.z * delta_h;
 
-            float2 flowDir = float2(u_c, v_c);
+            float2 flowDir = smoothVel;
             float flow_speed = length(flowDir);
             if (flow_speed > 0.001f) flowDir /= flow_speed;
             else flowDir = float2(0, 0);
 
             // 連続の式を援用して鉛直速度を計算
-            float c_wave = sqrt(9.81f * safe_h);
+            float c_wave = sqrt(9.81f * safeH);
             float curl_boost = c_wave * 0.8f; 
             float push_z = clamp(max(0, -laplacian_Eta) * push_z_multiplier, 0, c_wave);
 
-            p.velocity.xy = smooth_velocity + flowDir * curl_boost + (random.xy - 0.5) * 2 * _dxSwe;
+            p.velocity.xy = smoothVel + flowDir * curl_boost + (random.xy - 0.5) * 2 * _dxSwe;
             p.velocity.z = push_z + (random.z * splash_velocity_multiplier) * c_wave; 
             p.c1 = 0;
             p.c2 = 0;
@@ -143,7 +128,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         }
 
         float actual_sublimated_mass = mass_per_particle * (float)spawned_count;
-        float actual_delta_h = actual_sublimated_mass / (safe_dx * safe_dx);
+        float actual_delta_h = actual_sublimated_mass / (safeDx * safeDx);
         if (_DiagnosticsEnabled != 0)
             _SublimationDiagnosticEvents[id.xy] += actual_sublimated_mass;
         current.U.h -= actual_delta_h;
