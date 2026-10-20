@@ -38,6 +38,12 @@ static const int AIR = 0;
 static const int SOLID = 1;
 static const int FLUID = 2;
 
+// 面タイプ
+static const int SOLID_SOLID = 11;
+static const int SOLID_FLUID = 12;
+static const int FLUID_SOLID = 21;
+static const int FLUID_FLUID = 22;
+
 // ==========================================
 // 共通のシミュレーション変数
 // ==========================================

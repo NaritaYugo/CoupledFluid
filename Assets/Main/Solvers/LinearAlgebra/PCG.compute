@@ -8,7 +8,7 @@
 #pragma kernel UpdateDirection
 #pragma kernel JacobiStep
 
-// ベクトル演算のみを扱い、地形・粒子・APIC・格子には依存しない。
+// ベクトル演算のみを扱い、地形・粒子・APIC・格子には依存しない
 uint _Count;
 int3 _Size;
 float _RelativeTolerance, _AbsoluteTolerance, _Relaxation;
@@ -28,7 +28,7 @@ static const uint BETA = 2;
 static const uint THRESHOLD_SQUARED = 3;
 static const uint STATUS = 4;
 
-// STATUS: 0 = 計算中、1 = 収束、2 = 計算の破綻または有限でない値。
+// STATUS: 0 = 計算中、1 = 収束、2 = 計算の破綻または有限でない値
 [numthreads(256, 1, 1)]
 void InitialResidual(uint i : SV_DispatchThreadID) {
     if (i < _Count) {

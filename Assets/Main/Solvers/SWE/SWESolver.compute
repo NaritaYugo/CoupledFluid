@@ -9,6 +9,7 @@
 #include "../Shared/CSCommon.hlsl"
 #include "../Math/MathConstants.hlsl"
 #include "../Math/ScalarCross2D.hlsl"
+#include "../Math/MinModLimiter.hlsl"
 
 Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;
@@ -57,22 +58,6 @@ SweConserved SwapSweAxes(SweConserved U) {
     return U;
 }
 
-// MinModリミッター
-inline float _MinMod(float a, float b) {
-    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
-}
-
-inline float2 _MinMod(float2 a, float2 b) {
-    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
-}
-
-inline SweConserved MinMod(SweConserved a, SweConserved b) {
-    SweConserved res;
-    res.h = _MinMod(a.h, b.h);
-    res.mom = _MinMod(a.mom, b.mom);
-    return res;
-}
-
 float GetBedElevation(int2 id) {
     id = clamp(id, 0, _SweGridRes - 1);
     return TerrainHeightMap.Load(int3(id, 0)).r;
@@ -94,6 +79,13 @@ inline SweConserved ComputeFlux(float h, float u, float v) {
     return MakeU(q, float2(q * u + 0.5f * GRAVITY * h * h, q * v));
 }
 
+inline int FaceType(SweConserved UL, SweConserved UR) {
+    if (UL.h <= H_MIN && UR.h <= H_MIN) return SOLID_SOLID;
+    if (UL.h <= H_MIN) return SOLID_FLUID;
+    if (UR.h <= H_MIN) return FLUID_SOLID;
+    return FLUID_FLUID;
+}
+
 // HLL近似リーマンソルバ
 inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
     float2 vL = GetVelocity(UL);
@@ -104,20 +96,11 @@ inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
     float cR = sqrt(GRAVITY * max(0, UR.h));
     float sL, sR;
 
-    // 水域・乾燥域の状態に応じて波の速度を予測する
-    if (UL.h <= H_MIN && UR.h <= H_MIN) {
-        sL = 0;
-        sR = 0;
-    } else if (UL.h <= H_MIN) { // 左が陸、右が水
-        sL = vR.x - 2.0f * cR;
-        sR = vR.x + cR;
-    } else if (UR.h <= H_MIN) { // 左が水、右が陸
-        sL = vL.x - cL;
-        sR = vL.x + 2.0f * cL;
-    } else { // 両方水
-        sL = min(vL.x - cL, vR.x - cR);
-        sR = max(vL.x + cL, vR.x + cR);
-    }
+    int type = FaceType(UL, UR);
+    if (type == SOLID_SOLID) { sL = 0; sR = 0;}
+    if (type == SOLID_FLUID) { sL = vR.x - 2.0f * cR; sR = vR.x + cR;}
+    if (type == FLUID_SOLID) { sL = vL.x - cL; sR = vL.x + 2.0f * cL;} 
+    if (type == FLUID_FLUID) { sL = min(vL.x - cL, vR.x - cR); sR = max(vL.x + cL, vR.x + cR);}
 
     SweConserved FL = ComputeFlux(UL.h, vL.x, vL.y);
     SweConserved FR = ComputeFlux(UR.h, vR.x, vR.y);
@@ -177,7 +160,7 @@ inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
         float outerH = max(0, eta.Get(2 * side) - bedHMax.Get(side));
         float2 innerV = V.Get(0) + side * 0.5f * gradV.Get(0);
         float2 outerV = V.Get(side) - side * 0.5f * gradV.Get(side);
-        // SweConservedに入れるのは速度ではなく、水深を掛けた運動量。
+        
         reconU.Set(side, MakeU(innerH, innerH * innerV));
         reconU.Set(2 * side, MakeU(outerH, outerH * outerV));
     }
@@ -204,7 +187,7 @@ inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
                 - 0.5f * GRAVITY * (h0.Get(1) * h0.Get(1) - h0.Get(-1) * h0.Get(-1));
 }
 
-#include "SWEFoam.hlsl"
+#include "SweFoam.hlsl"
 
 // ==========================================
 // カーネル
@@ -232,6 +215,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     SweConserved currU = current.U;
     float BC = GetBedElevation(id.xy);
 
+    // フラックス、重力ソースの計算
     SweConserved_3x3 flux = (SweConserved_3x3)0;
     Float_3x3 surfaceH = (Float_3x3)0;
     surfaceH.Set(int2(0, 0), current.U.h + BC);
@@ -243,10 +227,12 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         Float2_1x5 V = (Float2_1x5)0;
         [unroll] for (int i = -2; i <= 2; ++i) {
             int2 nextId = int2(id.xy) + I2[axis] * i;
+
             SweConserved state;
             if (i == 0) state = current.U;
             else state = GetSWEState(nextId);
-            // HLLはX方向として解くため、Y方向では運動量の成分を交換する。
+
+            // HLLはX方向として解くため、Y方向では運動量の成分を交換する
             if (axis == 1) state = SwapSweAxes(state);
             U.Set(i, state);
             if (i == 0) bedH.Set(i, BC);
@@ -268,8 +254,14 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
 
     // 状態の更新
     float dtdx = _dtSwe / _dxSwe;
-    currU.h += -dtdx * (flux.Get(I2x).h - flux.Get(-I2x).h) - dtdx * (flux.Get(I2y).h - flux.Get(-I2y).h);
-    currU.mom += -dtdx * (flux.Get(I2x).mom - flux.Get(-I2x).mom) - dtdx * (flux.Get(I2y).mom - flux.Get(-I2y).mom) + dtdx * source;
+
+    currU.h +=  -dtdx * (flux.Get(I2x).h - flux.Get(-I2x).h)
+                - dtdx * (flux.Get(I2y).h - flux.Get(-I2y).h);
+
+    currU.mom += -dtdx * (flux.Get(I2x).mom - flux.Get(-I2x).mom) 
+                - dtdx * (flux.Get(I2y).mom - flux.Get(-I2y).mom) 
+                + dtdx * source;
+
     float solverDeltaH = currU.h - current.U.h;
 
     // 水域・乾燥域の境界処理

@@ -16,9 +16,7 @@ float2 MultiplyComplex(float2 a, float2 b) {
     return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 
-// ==========================================
 // JONSWAP 初期スペクトル生成
-// ==========================================
 RWTexture2D<float4> H0_Texture;
 float WindSpeed;
 float WindDirection;
@@ -79,9 +77,7 @@ void InitJonswap(uint3 id : SV_DispatchThreadID) {
     H0_Texture[id.xy] = float4(h0_k.x, h0_k.y, 0.0, 0.0);
 }
 
-// ==========================================
 // 時間発展
-// ==========================================
 Texture2D<float4> H0_Tex_Read;
 RWTexture2D<float2> OutH_Spectrum;
 RWTexture2D<float2> OutDx_Spectrum;
@@ -128,9 +124,7 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
     OutDz_Spectrum[id.xy] = plus_i_H * (k_vec.y * inv_k);
 }
 
-// ==========================================
 // 逆高速フーリエ変換
-// ==========================================
 Texture2D<float4> ButterflyTex;
 uint Stage; 
 float LodAmplitude;
