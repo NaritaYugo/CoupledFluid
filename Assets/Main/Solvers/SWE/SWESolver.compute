@@ -7,6 +7,8 @@
 #pragma kernel ShiftSweGrid
 
 #include "../Shared/CSCommon.hlsl"
+#include "../Math/MathConstants.hlsl"
+#include "../Math/ScalarCross2D.hlsl"
 
 Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;
@@ -199,6 +201,39 @@ inline void ComputeAxisFlux(
                 - 0.5f * GRAVITY * (h0Pos * h0Pos - h0Neg * h0Neg);
 }
 
+// 軸方向の流束と、後段の差分計算で再利用する隣接水面高。
+struct SweAxisFlux {
+    SweConserved positive;
+    SweConserved negative;
+    float source;
+    float surfaceNegative;
+    float surfacePositive;
+};
+
+SweAxisFlux ComputeSweAxisFlux(int2 cell, int axis, SweConserved center, float bedCenter) {
+    int2 offset = I2[axis];
+    SweConserved states[5];
+    [unroll] for (int i = 0; i < 5; i++) {
+        if (i == 2) states[i] = center;
+        else states[i] = GetSWEState(cell + (i - 2) * offset);
+        // HLLの計算ではx成分を軸方向の運動量として扱う。
+        if (axis == 1) states[i] = SwapSweAxes(states[i]);
+    }
+    float bedNegative = GetBedElevation(cell - offset);
+    float bedPositive = GetBedElevation(cell + offset);
+
+    SweAxisFlux result;
+    ComputeAxisFlux(states[0], states[1], states[2], states[3], states[4],
+        bedNegative, bedCenter, bedPositive, result.positive, result.negative, result.source);
+    if (axis == 1) {
+        result.positive = SwapSweAxes(result.positive);
+        result.negative = SwapSweAxes(result.negative);
+    }
+    result.surfaceNegative = states[1].h + bedNegative;
+    result.surfacePositive = states[3].h + bedPositive;
+    return result;
+}
+
 #include "SWEFoam.hlsl"
 
 // ==========================================
@@ -227,40 +262,21 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     SweConserved UC = current.U;
     float BC = GetBedElevation(id.xy);
 
-    // 1段隣のセル状態を取得
-    SweConserved UL = GetSWEState(id.xy - int2(1, 0));
-    SweConserved UR = GetSWEState(id.xy + int2(1, 0));
-    SweConserved UB = GetSWEState(id.xy - int2(0, 1));
-    SweConserved UT = GetSWEState(id.xy + int2(0, 1));
-
-    float BL = GetBedElevation(id.xy - int2(1, 0));
-    float BR = GetBedElevation(id.xy + int2(1, 0));
-    float BB = GetBedElevation(id.xy - int2(0, 1));
-    float BT = GetBedElevation(id.xy + int2(0, 1));
-
+    SweAxisFlux flux[2];
+    ScalarCross2D surface;
+    surface.center = current.U.h + BC;
     float2 source;
-
-    // X方向
-    SweConserved fluxX_right, fluxX_left;
-    ComputeAxisFlux(
-        GetSWEState(id.xy - int2(2, 0)), UL, UC, UR, GetSWEState(id.xy + int2(2, 0)),
-        BL, BC, BR, fluxX_right, fluxX_left, source.x
-    );
-
-    // Y方向
-    SweConserved fluxY_up, fluxY_down;
-    ComputeAxisFlux(
-        SwapSweAxes(GetSWEState(id.xy - int2(0, 2))), SwapSweAxes(UB), SwapSweAxes(UC),
-        SwapSweAxes(UT), SwapSweAxes(GetSWEState(id.xy + int2(0, 2))),
-        BB, BC, BT, fluxY_up, fluxY_down, source.y
-    );
-    fluxY_up = SwapSweAxes(fluxY_up);
-    fluxY_down = SwapSweAxes(fluxY_down);
+    [unroll] for (int axis = 0; axis < 2; axis++) {
+        flux[axis] = ComputeSweAxisFlux(int2(id.xy), axis, current.U, BC);
+        surface.negative[axis] = flux[axis].surfaceNegative;
+        surface.positive[axis] = flux[axis].surfacePositive;
+        source[axis] = flux[axis].source;
+    }
 
     // 状態の更新
     float dtdx = _dtSwe / _dxSwe;
-    UC.h += -dtdx * (fluxX_right.h - fluxX_left.h) - dtdx * (fluxY_up.h - fluxY_down.h);
-    UC.mom += -dtdx * (fluxX_right.mom - fluxX_left.mom) - dtdx * (fluxY_up.mom - fluxY_down.mom) + dtdx * source;
+    UC.h += -dtdx * (flux[0].positive.h - flux[0].negative.h) - dtdx * (flux[1].positive.h - flux[1].negative.h);
+    UC.mom += -dtdx * (flux[0].positive.mom - flux[0].negative.mom) - dtdx * (flux[1].positive.mom - flux[1].negative.mom) + dtdx * source;
     float solverDeltaH = UC.h - current.U.h;
 
     // 水域・乾燥域の境界処理
@@ -301,13 +317,9 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     }
 
     // 泡の生成と移流
-    float4 neighborEta = float4(UL.h + BL, UR.h + BR, UT.h + BT, UB.h + BB);
-    float etaCenter = current.U.h + BC;
     float safeDx = max(_dxSwe, 0.001f);
-    float2 surfaceGradient = float2(neighborEta.y - neighborEta.x,
-        neighborEta.z - neighborEta.w) / (2.0f * safeDx);
-    float crestCurvature = (4.0f * etaCenter - dot(neighborEta, float4(1, 1, 1, 1)))
-        / (safeDx * safeDx);
+    float2 surfaceGradient = surface.Gradient(safeDx);
+    float crestCurvature = -surface.Laplacian(safeDx);
     float new_foam = ComputeSweFoam(id.xy, surfaceGradient, crestCurvature,
         current.U.h, newU.h, speed, vel, alpha);
 
@@ -317,7 +329,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         float2 cellWorldPos = _WorldOffset + (float2(id.xy) + 0.5f) * _dxSwe;
         float fftBlend = smoothstep(0.01f, 0.1f, current.U.h)
             * (1.0f - smoothstep(0.0f, 1.0f, BC));
-        float surfaceHeight = etaCenter + GetOpticsFftHeight(cellWorldPos) * fftBlend
+        float surfaceHeight = surface.center + GetOpticsFftHeight(cellWorldPos) * fftBlend
             - (1.0f - smoothstep(0.0f, 0.01f, current.U.h)) * 0.05f;
         float wet = smoothstep(0.005f, 0.05f, current.U.h);
         // 乾燥境界の大きな差分と半精度のオーバーフローを抑える。

@@ -3,6 +3,7 @@
 
 #include "../Math/MathConstants.hlsl"
 #include "../Math/Hash.hlsl"
+#include "../Math/ScalarCross2D.hlsl"
 
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 RWStructuredBuffer<uint> _ParticleCounter;
@@ -33,52 +34,44 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    float smooth_h = 0;
-    float2 smooth_mom = float2(0, 0);
+    // 中央1/4
+    float bedC = GetBedElevation(id.xy);
+    ScalarCross2D surface;
+    surface.center = current.U.h + bedC;
+    float smoothH = current.U.h * 0.25f;
+    float2 smoothMom = current.U.mom * 0.25f;
 
-    [unroll] for (int x = -1; x <= 1; ++x)
-    [unroll] for (int y = -1; y <= 1; ++y) {
-        int2 nextId = clamp(id.xy + int2(x, y), 0, _SweGridRes - 1);
+    // 上下左右1/8
+    [unroll] for (int x = 0; x < 2; ++x) {
+        int2 offset = I2[x];
+        int2 negativeId = clamp(int2(id.xy) - offset, 0, _SweGridRes - 1);
+        int2 positiveId = clamp(int2(id.xy) + offset, 0, _SweGridRes - 1);
+        SweCell negative = LoadSwe(negativeId);
+        SweCell positive = LoadSwe(positiveId);
+        surface.negative[x] = negative.U.h + GetBedElevation(negativeId);
+        surface.positive[x] = positive.U.h + GetBedElevation(positiveId);
+        smoothH += (negative.U.h + positive.U.h) * 0.125f;
+        smoothMom += (negative.U.mom + positive.U.mom) * 0.125f;
+    }
 
-        SweCell sweCell = LoadSwe(int2(nextId));
-        float w = 0.0625f;
-
-        if (x == 0 && y == 0) w = 0.25f;
-        else if (abs(x) + abs(y) == 1)  w = 0.125f;
-
-        smooth_h += sweCell.U.h * w;
-        smooth_mom += sweCell.U.mom * w;
+    // 対角1/16
+    int2 corners[4] = {int2(-1, -1), int2(-1, 1), int2(1, -1), int2(1, 1)};
+    [unroll] for (int i = 0; i < 4; ++i) {
+        int2 nextId = clamp(id.xy + corners[i], 0, _SweGridRes - 1);
+        SweCell diagonal = LoadSwe(nextId);
+        smoothH += diagonal.U.h * 0.0625f;
+        smoothMom += diagonal.U.mom * 0.0625f;
     }
 
     float safe_dx = max(_dxSwe, 0.001f);
-    float safe_h = max(smooth_h, 0.001f);
+    float safe_h = max(smoothH, 0.001f);
 
-    SweCell cL = LoadSwe(clamp(id.xy - I2x, 0, _SweGridRes - 1));
-    SweCell cR = LoadSwe(clamp(id.xy + I2x, 0, _SweGridRes - 1));
-    SweCell cD = LoadSwe(clamp(id.xy - I2y, 0, _SweGridRes - 1));
-    SweCell cU = LoadSwe(clamp(id.xy + I2y, 0, _SweGridRes - 1));
-
-    float2 smooth_velocity = smooth_mom / safe_h;
+    float2 smooth_velocity = smoothMom / safe_h;
     float u_c = smooth_velocity.x;
     float v_c = smooth_velocity.y;
 
-    float B_L = GetBedElevation(clamp(id.xy - I2x, 0, _SweGridRes - 1));
-    float B_R = GetBedElevation(clamp(id.xy + I2x, 0, _SweGridRes - 1));
-    float B_D = GetBedElevation(clamp(id.xy - I2y, 0, _SweGridRes - 1));
-    float B_U = GetBedElevation(clamp(id.xy + I2y, 0, _SweGridRes - 1));
-    float B_C = GetBedElevation(id.xy);
-
-    float Eta_L = cL.U.h + B_L;
-    float Eta_R = cR.U.h + B_R;
-    float Eta_D = cD.U.h + B_D;
-    float Eta_U = cU.U.h + B_U;
-    float Eta_C = current.U.h + B_C;
-
-    float dEta_dx = (Eta_R - Eta_L) / (2.0f * safe_dx);
-    float dEta_dy = (Eta_U - Eta_D) / (2.0f * safe_dx);
-    float grad_mag = sqrt(max(0, dEta_dx * dEta_dx + dEta_dy * dEta_dy));
-    
-    float laplacian_Eta = (Eta_L + Eta_R + Eta_D + Eta_U - 4.0f * Eta_C) / (safe_dx * safe_dx);
+    float grad_mag = length(surface.Gradient(safe_dx));
+    float laplacian_Eta = surface.Laplacian(safe_dx);
     
     float speed = sqrt(max(0, u_c * u_c + v_c * v_c));
     float fr = speed / sqrt(GRAVITY * safe_h);
@@ -87,12 +80,12 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     // 1. 水面の勾配が閾値以上
     // 2. 波の尖り具合(ラプラシアン)がマイナスの閾値以下
     // 3. フルード数が閾値以上
-    bool is_breaking = false;
-    if (grad_mag > grad_threshold) is_breaking = true;          
-    if (laplacian_Eta < laplacian_threshold) is_breaking = true; // laplacian_h から変更
-    if (fr > fr_threshold) is_breaking = true;
+    bool isBreaking = false;
+    if (grad_mag > grad_threshold) isBreaking = true;
+    if (laplacian_Eta < laplacian_threshold) isBreaking = true; // laplacian_h から変更
+    if (fr > fr_threshold) isBreaking = true;
 
-    if (is_breaking)
+    if (isBreaking)
     {
         float conversion_rate = 1.0f - exp(-conversion_rate_multiplier * _dtSwe); 
         float delta_h = (current.U.h - h_min) * conversion_rate;
@@ -126,8 +119,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             float3 random = SineHash33(int3(id.xy, i));
 
             p.position.xy = _WorldOffset.xy + ((float2)id.xy + random.xy) * _dxSwe;
-            float B_C = GetBedElevation(id.xy);
-            float spawn_base_z = B_C + current.U.h - delta_h;
+            float spawn_base_z = bedC + current.U.h - delta_h;
             p.position.z = spawn_base_z + random.z * delta_h;
 
             float2 flowDir = float2(u_c, v_c);
