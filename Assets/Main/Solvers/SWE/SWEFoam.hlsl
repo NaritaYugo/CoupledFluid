@@ -1,33 +1,7 @@
 #ifndef SWE_FOAM_INCLUDED
 #define SWE_FOAM_INCLUDED
 
-float AdvectSweFoam(uint2 id, float2 vel, float dx)
-{
-    float2 backPos = clamp(float2(id) - vel * (_dtSwe / dx), 0.0f,
-        float2(_SweGridRes - 1));
-    int2 p0 = int2(floor(backPos));
-    int2 p1 = min(p0 + 1, _SweGridRes - 1);
-    float2 t = frac(backPos);
-
-    float f00 = LoadSwe(p0).foam;
-    float f10 = LoadSwe(int2(p1.x, p0.y)).foam;
-    float f01 = LoadSwe(int2(p0.x, p1.y)).foam;
-    float f11 = LoadSwe(p1).foam;
-    float advected = lerp(lerp(f00, f10, t.x), lerp(f01, f11, t.x), t.y);
-
-    // 双線形移流で薄まる境界だけを局所的に立て直す。値は四隅の範囲内に保つ
-    float lowest = min(min(f00, f10), min(f01, f11));
-    float highest = max(max(f00, f10), max(f01, f11));
-    float range = highest - lowest;
-    if (range > 1e-4f)
-    {
-        float blend = (advected - lowest) / range;
-        float sharpened = lerp(lowest, highest, smoothstep(0.2f, 0.8f, blend));
-        float subcellMix = saturate(4.0f * max(t.x * (1.0f - t.x), t.y * (1.0f - t.y)));
-        advected = lerp(advected, sharpened, 0.4f * subcellMix);
-    }
-    return advected;
-}
+#include "../Math/LinearSampler.hlsl"
 
 float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     float oldH, float newH, float speed, float2 vel, float alpha)
@@ -55,7 +29,9 @@ float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     crestForm *= sponge * sponge * wet;
     shoreForm *= alpha * wet;
 
-    float advected = AdvectSweFoam(id, vel, dx);
+    float2 texelPos = float2(id) - vel * (_dtSwe / dx);
+    float advected = SampleBilinear(_SweStateRead, texelPos, _SweGridRes).w;
+
     float formation = max(crestForm, shoreForm);
     float coverage = smoothstep(0.1f, 0.55f, formation);
     // 発生源から離れても即座に切らず、移流した泡を目標量へ徐々に近づける。

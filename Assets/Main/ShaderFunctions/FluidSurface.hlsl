@@ -48,8 +48,7 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
             pixelSize * _FoamNoiseScale);
         if (foamMask >= thresholdHigh + edgeWidth)
             foam = 1.0f;
-        else
-        {
+        else {
             float threshold = _FoamIntensity + (noise - 0.5f) * _FoamNoiseStrength;
             foam = smoothstep(threshold - edgeWidth, threshold + edgeWidth, foamMask);
         }

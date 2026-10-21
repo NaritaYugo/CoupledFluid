@@ -16,15 +16,22 @@ public class PlayerController : MonoBehaviour
     public float lookSpeedX = 5f; 
     public float lookSpeedY = 3f;
 
+    [Header("カメラのズーム")]
+    [Min(0f)] public float cameraZoomSpeed = 2f;
+    [Min(0.1f)] public float cameraMinDistance = 2f;
+    [Min(0.1f)] public float cameraMaxDistance = 60f;
+
     private CharacterController controller;
     private float verticalVelocity = 0f;
     private float cameraPitch = 0f;
+    private float cameraZoom = 1f;
 
     // --- 入力システムで使用する操作の定義 ---
     private InputAction moveAction;
     private InputAction lookAction;
     private InputAction jumpAction;
     private InputAction rightClickAction;
+    private InputAction zoomAction;
 
     void Awake()
     {
@@ -42,6 +49,7 @@ public class PlayerController : MonoBehaviour
         jumpAction.AddBinding("<Gamepad>/buttonSouth");
 
         rightClickAction = new InputAction("RightClick", binding: "<Mouse>/rightButton");
+        zoomAction = new InputAction("Zoom", binding: "<Mouse>/scroll/y");
     }
 
     void OnEnable()
@@ -50,6 +58,7 @@ public class PlayerController : MonoBehaviour
         lookAction.Enable();
         jumpAction.Enable();
         rightClickAction.Enable();
+        zoomAction.Enable();
     }
 
     void OnDisable()
@@ -58,6 +67,21 @@ public class PlayerController : MonoBehaviour
         lookAction.Disable();
         jumpAction.Disable();
         rightClickAction.Disable();
+        zoomAction.Disable();
+    }
+
+    void OnDestroy()
+    {
+        moveAction?.Dispose();
+        lookAction?.Dispose();
+        jumpAction?.Dispose();
+        rightClickAction?.Dispose();
+        zoomAction?.Dispose();
+    }
+
+    void OnValidate()
+    {
+        cameraMaxDistance = Mathf.Max(cameraMinDistance, cameraMaxDistance);
     }
 
     void Start()
@@ -112,9 +136,19 @@ public class PlayerController : MonoBehaviour
         {
             Quaternion camRotation = transform.rotation * Quaternion.Euler(cameraPitch, 0f, 0f);
 
-            Vector3 pivot = transform.position + Vector3.up * cameraOffset.y;
+            Vector3 offset = Vector3.up * cameraOffset.y
+                + camRotation * new Vector3(0, 0, cameraOffset.z);
+            float baseDistance = offset.magnitude;
+            if (baseDistance > 0.001f)
+            {
+                float scroll = zoomAction.ReadValue<float>();
+                float distance = Mathf.Clamp(baseDistance * cameraZoom - scroll * cameraZoomSpeed,
+                    cameraMinDistance, cameraMaxDistance);
+                cameraZoom = distance / baseDistance;
+            }
 
-            Vector3 targetPos = pivot + (camRotation * new Vector3(0, 0, cameraOffset.z));
+            // 高さも含めて伸縮させ、プレイヤーから見たカメラの方向を保つ。
+            Vector3 targetPos = transform.position + offset * cameraZoom;
             
             cameraTransform.position = Vector3.Lerp(cameraTransform.position, targetPos, cameraFollowSpeed * Time.deltaTime);
             cameraTransform.rotation = Quaternion.Lerp(cameraTransform.rotation, camRotation, cameraFollowSpeed * Time.deltaTime);

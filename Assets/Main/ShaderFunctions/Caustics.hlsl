@@ -23,7 +23,7 @@ float2 GetCausticsSweUV(float2 worldXZ) {
 }
 
 float2 RotateCausticsUV(float2 uv) {
-    // 2枚目だけを0.8ラジアン回転させ、同じ向きの繰り返しを抑える。
+    // 2枚目だけを0.8ラジアン回転させ、同じ向きの繰り返しを抑える
     uv -= 0.5;
     return float2(0.6967067f * uv.x - 0.7173561f * uv.y,
         0.7173561f * uv.x + 0.6967067f * uv.y) + 0.5;
