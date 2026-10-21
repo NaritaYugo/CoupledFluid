@@ -1,9 +1,9 @@
 #ifndef SWE_SUBLIMATION_INCLUDED
 #define SWE_SUBLIMATION_INCLUDED
 
-#include "../Math/MathConstants.hlsl"
-#include "../Math/Hash.hlsl"
-#include "../Math/ScalarCross2D.hlsl"
+#include "../../Math/MathConstants.hlsl"
+#include "../../Math/Hash.hlsl"
+#include "../../Math/FieldCalculations.hlsl"
 
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 RWStructuredBuffer<uint> _ParticleCounter;

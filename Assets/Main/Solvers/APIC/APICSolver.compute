@@ -14,7 +14,7 @@
 #pragma kernel Condense
 
 #include "../Shared/CSCommon.hlsl"
-#include "../Math/FieldCalculations.hlsl"
+#include "../../Math/FieldCalculations.hlsl"
 
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 StructuredBuffer<ApicParticle> _ApicParticleRead;

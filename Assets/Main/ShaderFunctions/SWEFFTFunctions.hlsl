@@ -1,7 +1,7 @@
 #ifndef SWE_FFT_FUNCTIONS_INCLUDED
 #define SWE_FFT_FUNCTIONS_INCLUDED
 
-#include "../Solvers/Math/LinearSampler.hlsl"
+#include "../Math/LinearSampler.hlsl"
 
 Texture2D<float4> FFT_DispLOD0; SamplerState samplerFFT_DispLOD0;
 Texture2D<float4> FFT_DispLOD1; SamplerState samplerFFT_DispLOD1;

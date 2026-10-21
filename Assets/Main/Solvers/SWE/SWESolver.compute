@@ -7,9 +7,9 @@
 #pragma kernel ShiftSweGrid
 
 #include "../Shared/CSCommon.hlsl"
-#include "../Math/MathConstants.hlsl"
-#include "../Math/ScalarCross2D.hlsl"
-#include "../Math/MinModLimiter.hlsl"
+#include "../../Math/MathConstants.hlsl"
+#include "../../Math/FieldCalculations.hlsl"
+#include "../../Math/MinModLimiter.hlsl"
 
 Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;

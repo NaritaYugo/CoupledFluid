@@ -1,6 +1,6 @@
 // 流体の行列構築
 
-#include "../Math/MathConstants.hlsl"
+#include "../../Math/MathConstants.hlsl"
 #include "../Shared/CsCommon.hlsl"
 
 RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方向の結合

@@ -4,8 +4,8 @@
 #pragma kernel IFFT_Vertical
 #pragma kernel IFFT_Finalize
 
-#include "../Math/MathConstants.hlsl"
-#include "../Math/Random.hlsl"
+#include "../../Math/MathConstants.hlsl"
+#include "../../Math/Random.hlsl"
 
 uint N;
 float Length;

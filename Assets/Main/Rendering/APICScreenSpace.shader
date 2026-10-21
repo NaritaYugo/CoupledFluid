@@ -32,8 +32,8 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
         #include "Assets/Main/ShaderFunctions/SunGlint.hlsl"
         #include "Assets/Main/ShaderFunctions/WaterOptics.hlsl"
-        #include "Assets/Main/Solvers/Math/TrilinearWeights.hlsl"
-        #include "Assets/Main/Solvers/Math/Noise.hlsl"
+        #include "Assets/Main/Math/LinearSampler.hlsl"
+        #include "Assets/Main/Math/Noise.hlsl"
 
         struct ApicParticle
         {
