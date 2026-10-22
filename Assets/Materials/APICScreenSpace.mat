@@ -57,8 +57,6 @@ Material:
     - _SSFRRefractionStrength: 1
     - _SSFRSprayRadiusScale: 0.01
     - _SkyReflectionRotation: 95
-    - _SunGlintSharpness: 1041
-    - _SunGlintStrength: 18.5
     m_Colors:
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []

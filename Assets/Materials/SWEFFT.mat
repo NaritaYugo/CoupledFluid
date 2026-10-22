@@ -119,8 +119,6 @@ Material:
     - _Size2: 320
     - _SkyReflectionRotation: 95
     - _StaticHorizon: 0
-    - _SunGlintSharpness: 1554
-    - _SunGlintStrength: 0
     - _SweFftBlendWidth: 8
     - _SweWidth: 128
     - _Tranparency: 6.5

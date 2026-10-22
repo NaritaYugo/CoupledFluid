@@ -27,9 +27,9 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
     p.age += _dtApic;
 
-    // SWEの外に落ちた粒子はFFTの水面で消す。SWE端への誤った加算を避ける。
+    // SWEの外に落ちた粒子はFFTの水面で消す
     if (!IsInsideSweArea(p.position.xy)) {
-        if (p.velocity.z <= 0.0f) {
+        if (p.velocity.z <= 0) {
             if (p.position.z <= GetFftHeight(p.position.xy)) {
             if (_DiagnosticsEnabled != 0) {
                     float2 events = _ParticleDiagnosticEvents[particleId];

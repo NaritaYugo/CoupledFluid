@@ -17,8 +17,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         _ReflectionStrength ("Reflection Strength", Range(0, 10)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
-        _SunGlintStrength ("Sun Glint Strength", Range(0, 100)) = 1
-        _SunGlintSharpness ("Sun Glint Sharpness", Range(64, 2048)) = 512
     }
 
     SubShader
@@ -28,9 +26,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         HLSLINCLUDE
         #define USE_FULL_PRECISION_BLIT_TEXTURE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
-        #include "Assets/Main/Rendering/ShaderFunctions/SunGlint.hlsl"
         #include "Assets/Main/Rendering/ShaderFunctions/WaterOptics.hlsl"
         #include "Assets/Main/Math/LinearSampler.hlsl"
         #include "Assets/Main/Math/Noise.hlsl"
@@ -67,7 +63,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         float _ApicFoamIntensity;
         float _ReflectionStrength;
         float _SkyReflectionRotation;
-        float _SunGlintStrength, _SunGlintSharpness;
         TEXTURE2D(_SkyReflectionTex);
         SAMPLER(sampler_SkyReflectionTex);
         TEXTURE2D_X_FLOAT(_SSFRFilteredDepth);
@@ -402,12 +397,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             // 中央の透過を強めても水中の光の減衰は残す。白い飛沫には掛けない。
             background.rgb = lerp(background.rgb, waterColor,
                 coreMask * coverage * surfaceVisibility);
-            // 鏡面反射は薄い水面でも見えるため、厚みによる透明度とは分けて加算する。
-            Light sun = GetMainLight();
-            float3 sunGlint = EvaluateSunGlint(normal, viewDirection, sun.direction,
-                sun.color, _SunGlintStrength, _SunGlintSharpness, foam);
-            float3 result = lerp(background.rgb, color, alpha)
-                + sunGlint * coverage * surfaceVisibility;
+            float3 result = lerp(background.rgb, color, alpha);
             return float4(result, background.a);
         }
         ENDHLSL
