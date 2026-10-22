@@ -1,3 +1,0 @@
-#pragma kernel DotPartials
-#pragma kernel ReducePartials
-#include "Assets/Scripts/Solvers/LinearAlgebra/DotProduct.compute"

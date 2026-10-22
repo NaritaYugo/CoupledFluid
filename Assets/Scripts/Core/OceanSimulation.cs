@@ -16,22 +16,22 @@ namespace FluidSimulation
         private bool disposed;
         public Vector2 WorldOffset => state.worldOffset;
 
-        public OceanSimulation(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic,
+        public OceanSimulation(OceanSimulationSettings settings, OceanComputeShaders shaders,
         IOceanWaveField fft, LayerMask terrainMask, Vector3 initialPosition,
         Material surface, Material ocean, OceanGridGenerator grid)
         {
             settings.Validate();
-            if (swe == null || apic == null)
-                throw new ArgumentException("SWE and APIC compute shaders are required.");
+            if (shaders == null) throw new ArgumentNullException(nameof(shaders));
+            shaders.Validate();
             if (!SystemInfo.supportsComputeShaders) throw new NotSupportedException("Compute shaders are required.");
-            state = new SimulationState(settings.Copy(), swe, apic, fft, terrainMask);
+            state = new SimulationState(settings.Copy(), shaders.Swe, shaders.Apic, fft, terrainMask);
             try
             {
                 state.worldOffset = new Vector2(initialPosition.x - state.sweGridRes.x * state.dxSwe * 0.5f,
                 initialPosition.z - state.sweGridRes.y * state.dxSwe * 0.5f);
                 terrain = new TerrainCapture(state);
-                diagnostics = new SimulationDiagnostics(state);
-                pressure = new ApicPressureSolver(state);
+                diagnostics = new SimulationDiagnostics(state, shaders.Diagnostics);
+                pressure = new ApicPressureSolver(state, shaders.StencilMatrix, shaders.Pcg, shaders.DotProduct);
                 this.swe = new SweSolver(state);
                 this.apic = new ApicSolver(state);
                 coupling = new FluidCoupling(state);

@@ -6,7 +6,7 @@ using FluidSimulation;
 public class FftManager : MonoBehaviour, IOceanWaveField
 {
     [SerializeField] private FftOceanSettings settings;
-    [SerializeField] private ComputeShader fftShader;
+    [SerializeField] private OceanComputeShaders computeShaders;
     private FftOceanSimulation simulation;
     public bool IsReady => simulation != null && simulation.IsReady;
     public Texture GetDisplacement(int cascade) => simulation.GetDisplacement(cascade);
@@ -15,7 +15,11 @@ public class FftManager : MonoBehaviour, IOceanWaveField
     private void OnEnable()
     {
         EnsureSettings();
-        try { simulation = new FftOceanSimulation(settings, fftShader); }
+        try
+        {
+            if (computeShaders == null) throw new InvalidOperationException("Compute Shadersを設定してください。");
+            simulation = new FftOceanSimulation(settings, computeShaders.Fft);
+        }
         catch (Exception error) { Debug.LogException(error, this); enabled = false; }
     }
     private void Update()

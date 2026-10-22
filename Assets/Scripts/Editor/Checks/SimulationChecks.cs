@@ -90,14 +90,14 @@ public static class SimulationChecks
             settings.Domain.ApicCellsPerMeter = 1;
             settings.Domain.ParticleCapacity = 64;
             settings.Pressure.Iterations = 2;
-            var swe = Load("SweSolver"); var apic = Load("ApicSolver");
-            CheckParticleDrawArgs(apic);
-            CheckComponentLifecycle(settings, swe, apic);
-            using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, Load("FFTSolver")))
+            var shaders = LoadShaders();
+            CheckParticleDrawArgs(shaders.Apic);
+            CheckComponentLifecycle(settings, shaders);
+            using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, shaders.Fft))
             {
                 // 二つのセッションはシェーダーアセットを共有するが、実行状態とバッファは別々に持つ
-                using (var first = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
-                using (var second = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.right * 50, null, null, null))
+                using (var first = new OceanSimulation(settings, shaders, fft, 0, Vector3.zero, null, null, null))
+                using (var second = new OceanSimulation(settings, shaders, fft, 0, Vector3.right * 50, null, null, null))
                 {
                     first.Tick(0, 0, Vector3.zero, default);
                     first.Tick(0.01f, 0.01f, Vector3.zero, default);
@@ -117,7 +117,7 @@ public static class SimulationChecks
                 settings.Diagnostics.Record = true;
                 settings.Diagnostics.Warmup = 0;
                 settings.Pressure.Method = LinearSolverMethod.Jacobi;
-                using (var recreated = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
+                using (var recreated = new OceanSimulation(settings, shaders, fft, 0, Vector3.zero, null, null, null))
                     recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
             }
             Require(errors == 0, "GPU smoke check logged errors.");
@@ -152,7 +152,7 @@ public static class SimulationChecks
         finally { UnityEngine.Object.Destroy(shader); }
     }
 
-    private static void CheckComponentLifecycle(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic)
+    private static void CheckComponentLifecycle(OceanSimulationSettings settings, OceanComputeShaders shaders)
     {
         var obj = new GameObject("Component lifecycle check");
         obj.SetActive(false);
@@ -164,10 +164,10 @@ public static class SimulationChecks
             var fft = obj.AddComponent<FftManager>();
             Set(fft, "settingsVersion", 1);
             Set(fft, "settings", new FftOceanSettings { resolution = 8 });
-            Set(fft, "fftShader", Load("FFTSolver"));
+            Set(fft, "computeShaders", shaders);
             var manager = obj.AddComponent<SimulationManager>();
             Set(manager, "settings", settings);
-            Set(manager, "sweCS", swe); Set(manager, "apicCS", apic);
+            Set(manager, "computeShaders", shaders);
             Set(manager, "oceanGrid", grid); Set(manager, "fftOceanMaterial", material);
             manager.fftOcean = fft; manager.trackTarget = obj.transform;
             obj.SetActive(true);
@@ -191,16 +191,12 @@ public static class SimulationChecks
         finally { UnityEngine.Object.Destroy(obj); UnityEngine.Object.Destroy(material); }
     }
 
-    private static ComputeShader Load(string name)
+    private static OceanComputeShaders LoadShaders()
     {
-        string path = name switch
-        {
-            "ApicSolver" => "Assets/Scripts/Solvers/Apic/ApicSolver.compute",
-            "SweSolver" => "Assets/Scripts/Solvers/Swe/SweSolver.compute",
-            "FftSolver" => "Assets/Scripts/Solvers/Fft/FftSolver.compute",
-            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown compute shader")
-        };
-        return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);
+        var shaders = AssetDatabase.LoadAssetAtPath<OceanComputeShaders>("Assets/Settings/OceanComputeShaders.asset");
+        if (shaders == null) throw new InvalidOperationException("ComputeShaderの参照アセットが見つかりません。");
+        shaders.Validate();
+        return shaders;
     }
     private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(target);
     private static void Set(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);

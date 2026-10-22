@@ -4,8 +4,7 @@ MonoImporter:
   externalObjects: {}
   serializedVersion: 2
   defaultReferences:
-  - sweCS: {instanceID: 0}
-  - apicCS: {instanceID: 0}
+  - computeShaders: {instanceID: 0}
   - fftOcean: {instanceID: 0}
   - trackTarget: {instanceID: 0}
   - voxelizerCS: {instanceID: 0}

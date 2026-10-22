@@ -10,7 +10,12 @@ namespace FluidSimulation
     internal sealed class SimulationDiagnostics : IDisposable
     {
         private readonly SimulationState state;
-        public SimulationDiagnostics(SimulationState state) { this.state = state; }
+        private readonly ComputeShader shaderAsset;
+        public SimulationDiagnostics(SimulationState state, ComputeShader shaderAsset)
+        {
+            this.state = state;
+            this.shaderAsset = shaderAsset;
+        }
         private ComputeShader m_DiagnosticsShader;
         private ComputeBuffer m_DiagnosticPartials;
         private ComputeBuffer m_DiagnosticParticleEvents;
@@ -46,9 +51,9 @@ namespace FluidSimulation
             try
             {
                 m_DiagnosticsShader = state.settings.Diagnostics.Record
-                ? UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("REIMUDiagnostics")) : null;
+                ? UnityEngine.Object.Instantiate(shaderAsset) : null;
                 if (state.settings.Diagnostics.Record && m_DiagnosticsShader == null)
-                    Debug.LogError("REIMU diagnostics compute shader was not found in Resources.");
+                    Debug.LogError("計測用ComputeShaderが設定されていません。");
 
                 bool recordingAvailable = m_DiagnosticsShader != null;
                 // 粒子スロットとSWEセルがそれぞれイベントを記録し、共有のアトミックカウンタを避ける

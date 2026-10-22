@@ -10,13 +10,14 @@ namespace FluidSimulation
         private readonly GpuStencilMatrix matrix;
         private readonly GpuLinearSolver solver;
         private bool disposed;
-        public ApicPressureSolver(SimulationState state)
+        public ApicPressureSolver(SimulationState state, ComputeShader matrixShader,
+            ComputeShader vectorShader, ComputeShader dotShader)
         {
             this.state = state;
             try
             {
-                matrix = new GpuStencilMatrix(new Vector3Int(state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y));
-                solver = new GpuLinearSolver(matrix.Size);
+                matrix = new GpuStencilMatrix(new Vector3Int(state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y), matrixShader);
+                solver = new GpuLinearSolver(matrix.Size, vectorShader, dotShader);
                 state.pressureResidual = solver.Residual;
             }
             catch { Dispose(); throw; }

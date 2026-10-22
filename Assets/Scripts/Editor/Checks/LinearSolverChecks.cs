@@ -68,8 +68,8 @@ public static class LinearSolverChecks
 
     private static void CheckPressureAssembly()
     {
-        var shader = UnityEngine.Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>(
-            "Assets/Scripts/Solvers/APIC/APICSolver.compute"));
+        var shaders = LoadShaders();
+        var shader = UnityEngine.Object.Instantiate(shaders.Apic);
         var bed = new Texture2D(2, 2, TextureFormat.RFloat, false);
         var size = new Vector3Int(2, 2, 2);
         var mass = Volume(size, GraphicsFormat.R32_SInt);
@@ -77,7 +77,7 @@ public static class LinearSolverChecks
         var rhs = Volume(size, GraphicsFormat.R32_SFloat);
         try
         {
-            using var matrix = new GpuStencilMatrix(size);
+            using var matrix = new GpuStencilMatrix(size, shaders.StencilMatrix);
             // 整数テクスチャはSample非対応でもLoadStoreで使えるため、GPUから初期化する。
             var fill = UnityEngine.Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<ComputeShader>(
                 "Assets/Scripts/Editor/Checks/CheckData.compute"));
@@ -124,8 +124,9 @@ public static class LinearSolverChecks
     private static void Check(Vector3Int size, LinearSolverMethod method, int iterations, bool zero)
     {
         int n = size.x * size.y * size.z;
-        using var matrix = new GpuStencilMatrix(size);
-        using var solver = new GpuLinearSolver(size);
+        var shaders = LoadShaders();
+        using var matrix = new GpuStencilMatrix(size, shaders.StencilMatrix);
+        using var solver = new GpuLinearSolver(size, shaders.Pcg, shaders.DotProduct);
         var x = Volume(size, GraphicsFormat.R32_SFloat);
         var b = Volume(size, GraphicsFormat.R32_SFloat);
         try
@@ -167,5 +168,13 @@ public static class LinearSolverChecks
                     throw new Exception("Exact initial solution was corrupted.");
         }
         finally { Release(x); Release(b); }
+    }
+
+    private static OceanComputeShaders LoadShaders()
+    {
+        var shaders = UnityEditor.AssetDatabase.LoadAssetAtPath<OceanComputeShaders>("Assets/Settings/OceanComputeShaders.asset");
+        if (shaders == null) throw new InvalidOperationException("ComputeShaderの参照アセットが見つかりません。");
+        shaders.Validate();
+        return shaders;
     }
 }

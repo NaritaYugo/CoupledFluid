@@ -11,15 +11,16 @@ namespace FluidSimulation
         private readonly ComputeShader shader;
         private readonly int multiply, diagonal;
         private bool disposed;
-        public GpuStencilMatrix(Vector3Int size)
+        public GpuStencilMatrix(Vector3Int size, ComputeShader shaderAsset)
         {
+            if (shaderAsset == null) throw new ArgumentNullException(nameof(shaderAsset));
             if (size.x < 1 || size.y < 1 || size.z < 1) throw new ArgumentOutOfRangeException(nameof(size));
             Count = checked(size.x * size.y * size.z);
             Size = size;
             if (Count > 256 * 65535) throw new ArgumentOutOfRangeException(nameof(size));
             try
             {
-                shader = UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("LinearSolvers/StencilMatrix"));
+                shader = UnityEngine.Object.Instantiate(shaderAsset);
                 multiply = RequiredKernel.Find(shader, "Multiply"); diagonal = RequiredKernel.Find(shader, "ExtractDiagonal");
                 Coefficients = GpuTextureFactory.Create(size, GraphicsFormat.R32G32B32A32_SFloat, "APIC pressure matrix");
                 shader.SetInts("_Size", size.x, size.y, size.z); shader.SetInt("_Count", Count);

@@ -16,6 +16,7 @@ public sealed class SimulationManagerEditor : Editor
         EditorGUILayout.LabelField("海の設定", EditorStyles.boldLabel);
         var profile = serializedObject.FindProperty("profile");
         EditorGUILayout.PropertyField(profile);
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("computeShaders"), new GUIContent("Compute Shaders"));
         if (profile.objectReferenceValue == null)
             EditorGUILayout.PropertyField(serializedObject.FindProperty("settings"), new GUIContent("シミュレーション設定"), true);
         else
@@ -24,10 +25,10 @@ public sealed class SimulationManagerEditor : Editor
         EditorGUILayout.PropertyField(serializedObject.FindProperty("enableDebugControls"),
             new GUIContent("ゲームビューのデバッグ操作"));
 
-        showConnections = EditorGUILayout.Foldout(showConnections, "シーン参照・Compute Shader", true);
+        showConnections = EditorGUILayout.Foldout(showConnections, "シーン参照", true);
         if (showConnections)
         {
-            foreach (string property in new[] { "sweCS", "apicCS", "fftOcean", "trackTarget", "terrainLayer", "interactionCamera", "oceanGrid" })
+            foreach (string property in new[] { "fftOcean", "trackTarget", "terrainLayer", "interactionCamera", "oceanGrid" })
                 EditorGUILayout.PropertyField(serializedObject.FindProperty(property));
         }
         serializedObject.ApplyModifiedProperties();

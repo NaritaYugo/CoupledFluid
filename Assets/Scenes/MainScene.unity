@@ -524,7 +524,7 @@ MonoBehaviour:
     - 0.5
     - 1
     - 1
-  fftShader: {fileID: 7200000, guid: 663aa024d266f394292e5bf8c089b0c1, type: 3}
+  computeShaders: {fileID: 11400000, guid: b34fa514b78e41ecbf2ed27bb780d4d8, type: 2}
   settingsVersion: 1
   resolution: 256
   lodCount: 3
@@ -632,8 +632,7 @@ MonoBehaviour:
       Record: 0
       Interval: 1
       Warmup: 3
-  sweCS: {fileID: 7200000, guid: 2e97c6e85b96ab04d951d2fb27ad2c1c, type: 3}
-  apicCS: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
+  computeShaders: {fileID: 11400000, guid: b34fa514b78e41ecbf2ed27bb780d4d8, type: 2}
   fftOcean: {fileID: 607178131}
   trackTarget: {fileID: 1183562802}
   terrainLayer:

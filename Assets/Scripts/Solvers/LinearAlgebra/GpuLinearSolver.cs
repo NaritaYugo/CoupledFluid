@@ -17,15 +17,17 @@ namespace FluidSimulation
         private readonly ComputeBuffer scalars, partialA, partialB;
         private readonly int initialResidual, precondition, copy, begin, alpha, updateXR, beta, updateP, jacobi, dotPartials, reducePartials;
         private bool disposed;
-        public GpuLinearSolver(Vector3Int size)
+        public GpuLinearSolver(Vector3Int size, ComputeShader vectorShader, ComputeShader dotShader)
         {
+            if (vectorShader == null) throw new ArgumentNullException(nameof(vectorShader));
+            if (dotShader == null) throw new ArgumentNullException(nameof(dotShader));
             int count = checked(size.x * size.y * size.z);
             if (count < 1 || count > 256 * 65535) throw new ArgumentOutOfRangeException(nameof(count));
             this.size = size; this.count = count; groups = (count + 255) / 256;
             try
             {
-                vectors = UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("LinearSolvers/PCG"));
-                dot = UnityEngine.Object.Instantiate(Resources.Load<ComputeShader>("LinearSolvers/DotProduct"));
+                vectors = UnityEngine.Object.Instantiate(vectorShader);
+                dot = UnityEngine.Object.Instantiate(dotShader);
                 initialResidual = RequiredKernel.Find(vectors, "InitialResidual"); precondition = RequiredKernel.Find(vectors, "Precondition");
                 copy = RequiredKernel.Find(vectors, "CopyVector"); begin = RequiredKernel.Find(vectors, "BeginPcg");
                 alpha = RequiredKernel.Find(vectors, "ComputeAlpha"); updateXR = RequiredKernel.Find(vectors, "UpdateSolutionAndResidual");

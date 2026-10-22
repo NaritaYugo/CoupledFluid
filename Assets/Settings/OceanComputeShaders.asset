@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4d71b599f81a4fa0a274a3c99ef345f1, type: 3}
+  m_Name: OceanComputeShaders
+  m_EditorClassIdentifier: Assembly-CSharp::FluidSimulation.OceanComputeShaders
+  swe: {fileID: 7200000, guid: 2e97c6e85b96ab04d951d2fb27ad2c1c, type: 3}
+  apic: {fileID: 7200000, guid: 43f88bce1c6b955409fc9a4bca89100d, type: 3}
+  fft: {fileID: 7200000, guid: 663aa024d266f394292e5bf8c089b0c1, type: 3}
+  pcg: {fileID: 7200000, guid: 3738e3f6615472c468bd9e235be155fc, type: 3}
+  dotProduct: {fileID: 7200000, guid: dfc66ed9a5cc343489e6ed8bf5997826, type: 3}
+  stencilMatrix: {fileID: 7200000, guid: abea7c7507fe42ffb92552c05b0dc1e8, type: 3}
+  diagnostics: {fileID: 7200000, guid: 924347b13be84c09aa6a99c74bd4267a, type: 3}

@@ -9,8 +9,7 @@ public class SimulationManager : MonoBehaviour
     [SerializeField] private OceanSimulationProfile profile;
     [SerializeField] private OceanSimulationSettings settings = new();
     [Header("Scene dependencies")]
-    [SerializeField] private ComputeShader sweCS;
-    [SerializeField] private ComputeShader apicCS;
+    [SerializeField] private OceanComputeShaders computeShaders;
     public FftManager fftOcean;
     public Transform trackTarget;
     public LayerMask terrainLayer;
@@ -35,7 +34,7 @@ public class SimulationManager : MonoBehaviour
                 throw new InvalidOperationException("Assign Track Target, FFT Ocean and Ocean Grid.");
             if (interactionCamera == null) interactionCamera = Camera.main;
             simulation = new OceanSimulation(profile != null ? profile.CreateSnapshot() : settings,
-            sweCS, apicCS, fftOcean, terrainLayer, trackTarget.position,
+            computeShaders, fftOcean, terrainLayer, trackTarget.position,
             apicSurfaceMaterial, fftOceanMaterial, oceanGrid);
             simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
         }
