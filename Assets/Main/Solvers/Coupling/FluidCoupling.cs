@@ -14,9 +14,9 @@ namespace FluidSimulation
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleCount", state.buffers.activeParticleCount);
             state.apicCS.SetTexture(state.apicKernels.Condense, "_SweStateRead", state.textures.sweStateRead);
-            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHInt", state.textures.deltaH);
-            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHuInt", state.textures.deltaHu);
-            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHvInt", state.textures.deltaHv);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHScaled", state.textures.deltaH);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHuScaled", state.textures.deltaHu);
+            state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHvScaled", state.textures.deltaHv);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ApicParticle", state.buffers.apicParticle);
             state.apicCS.SetFloat("_HorizontalMomentumTransfer", state.settings.Coupling.HorizontalMomentumTransfer);
             state.apicCS.SetFloat("_VerticalMomentumToWave", state.settings.Coupling.VerticalMomentumTransfer);

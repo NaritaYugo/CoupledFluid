@@ -7,9 +7,9 @@ namespace FluidSimulation
         public SweSolver(SimulationState state)
         {
             this.state = state;
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHInt", state.textures.deltaH);
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuInt", state.textures.deltaHu);
-            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvInt", state.textures.deltaHv);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHScaled", state.textures.deltaH);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuScaled", state.textures.deltaHu);
+            state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvScaled", state.textures.deltaHv);
         }
 
         public void ClearTransfers(Vector2Int tgSwe)
@@ -25,9 +25,9 @@ namespace FluidSimulation
             // 中間バッファに溜まった凝縮の衝撃やマウスの力をSWE本体のステートに反映する
             state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweStateRead", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweStateWrite", state.textures.sweStateWrite);
-            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHInt", state.textures.deltaH);
-            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHuInt", state.textures.deltaHu);
-            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHvInt", state.textures.deltaHv);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHScaled", state.textures.deltaH);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHuScaled", state.textures.deltaHu);
+            state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_DeltaHvScaled", state.textures.deltaHv);
             state.sweCS.Dispatch(state.sweKernels.ApplyCondensation, tgSwe.x, tgSwe.y, 1);
             state.SwapSweBuffers();
 

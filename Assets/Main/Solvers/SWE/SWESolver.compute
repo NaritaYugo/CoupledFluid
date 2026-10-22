@@ -16,9 +16,9 @@ RWTexture2D<float4> _SweOpticsWrite;
 int _WriteSweOptics;
 int _HasFftOptics;
 float GetOpticsFftHeight(float2 worldPos);
-RWTexture2D<int> _DeltaHInt;
-RWTexture2D<int> _DeltaHuInt;
-RWTexture2D<int> _DeltaHvInt;
+RWTexture2D<int> _DeltaHScaled;
+RWTexture2D<int> _DeltaHuScaled;
+RWTexture2D<int> _DeltaHvScaled;
 RWTexture2D<float4> _SweDiagnosticEvents;
 int _DiagnosticsEnabled;
 
@@ -104,7 +104,6 @@ inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
     SweConserved FL = ComputeFlux(UL.h, vL.x, vL.y);
     SweConserved FR = ComputeFlux(UR.h, vR.x, vR.y);
 
-    // HLLフラックスの評価式
     // 波が左に逃げるならFL、右ならFR、挟まれていれば中間状態を計算
     if (sL >= 0) return FL;
     else if (sR <= 0) return FR;
@@ -125,6 +124,7 @@ inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
 //  (0, 1, 2) から 1
 // を得る
 
+// -1 -> -0.5 | -0.5 <- 0 -> +0.5 | +0.5 <- +1
 // -1から-0.5の面を再構成
 // 0から-0.5の面を再構成
 // 0から+0.5の面を再構成
@@ -377,16 +377,15 @@ void ApplyCondensation (uint3 id : SV_DispatchThreadID) {
 
     SweCell current = LoadSwe(id.xy);
     
-    // 整数倍してアトミック加算していたので、ATOMIC_SCALEで割って戻す
-    float deltaH = (float)_DeltaHInt[id.xy] / ATOMIC_SCALE;
+    float deltaH = (float)_DeltaHScaled[id.xy] / ATOMIC_SCALE;
     current.U.h += deltaH;
     if (_DiagnosticsEnabled != 0) {
         float4 events = _SweDiagnosticEvents[id.xy];
         events.w += deltaH * _dxSwe * _dxSwe;
         _SweDiagnosticEvents[id.xy] = events;
     }
-    current.U.mom.x += (float)_DeltaHuInt[id.xy] / ATOMIC_SCALE;
-    current.U.mom.y += (float)_DeltaHvInt[id.xy] / ATOMIC_SCALE;
+    current.U.mom.x += (float)_DeltaHuScaled[id.xy] / ATOMIC_SCALE;
+    current.U.mom.y += (float)_DeltaHvScaled[id.xy] / ATOMIC_SCALE;
 
     StoreSwe(id.xy, current);
 }
@@ -413,9 +412,9 @@ void InteractSwe (uint3 id : SV_DispatchThreadID) {
 void ClearIntermediates (uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (uint2)_SweGridRes)) return;
     
-    _DeltaHInt[id.xy] = 0;
-    _DeltaHuInt[id.xy] = 0;
-    _DeltaHvInt[id.xy] = 0;
+    _DeltaHScaled[id.xy] = 0;
+    _DeltaHuScaled[id.xy] = 0;
+    _DeltaHvScaled[id.xy] = 0;
 }
 
 #include "Assets/Main/Solvers/Coupling/SWESublimation.hlsl"

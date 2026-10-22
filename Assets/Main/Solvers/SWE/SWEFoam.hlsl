@@ -7,8 +7,9 @@ float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     float oldH, float newH, float speed, float2 vel, float alpha)
 {
     float dx = max(_dxSwe, 0.001f);
-    // 傾き / 曲率から尾根までの距離を近似する。波高が増えても比は変わりにくい。
-    // 局所最大の1セルだけを選ばず、尾根の両側へメートル単位の幅を持たせる。
+    
+    // 傾き / 曲率から尾根までの距離を近似する; 波高が増えても比は変わりにくい
+    // 局所最大の1セルだけを選ばず、尾根の両側へメートル単位の幅を持たせる
     float crestDistance = length(gradient) / max(crestCurvature, 0.001f);
     float crestWidth = max(1.5f, 2.0f * dx);
     float crestBand = 1.0f - smoothstep(crestWidth * 0.5f, crestWidth, crestDistance);
@@ -34,15 +35,18 @@ float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
 
     float formation = max(crestForm, shoreForm);
     float coverage = smoothstep(0.1f, 0.55f, formation);
-    // 発生源から離れても即座に切らず、移流した泡を目標量へ徐々に近づける。
-    // 目標量は加算しないので、波が続いても泡が無制限に積み上がらない。
+
+    // 発生源から離れても即座に切らず、移流した泡を目標量へ徐々に近づける
+    // 目標量は加算しないので、波が続いても泡が無制限に積み上がらない
     float target = 1.2f * coverage;
     float responseRate = 4.0f;
     if (target > advected) responseRate = 12.0f;
+
     // 薄い泡を先に消して、尾を引いた灰色の領域が広がらないようにする
     float decayRate = 0.65f + 1.2f * (1.0f - saturate(advected))
         + 20.0f * (1.0f - smoothstep(0.0f, 0.05f, newH));
-    // dfoam/dt = responseRate * (target - foam) - decayRate * foam を解く。
+
+    // dfoam/dt = responseRate * (target - foam) - decayRate * foam を解く
     float totalRate = responseRate + decayRate;
     float equilibrium = responseRate * target / totalRate;
     float foam = lerp(equilibrium, advected, exp(-totalRate * _dtSwe));

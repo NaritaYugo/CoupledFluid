@@ -95,12 +95,11 @@ namespace FluidSimulation
         {
             if (!enabled || !showPanel) return;
             // IMGUIは描画だけに使用する。入力と水の操作除外には同じ矩形を使う。
-            GUI.Box(PanelRect, "水のデバッグ");
+            GUI.Box(PanelRect, "デバッグ");
             GUI.BeginGroup(PanelRect);
             GUI.Button(PauseButtonRect, paused ? "再開  [F2]" : "一時停止  [F2]");
             GUI.Toggle(ApicToggleRect, ApicVisible, "APICの水を表示  [F3]");
             GUI.Toggle(OceanToggleRect, OceanVisible, "SWE・FFTの水を表示  [F4]");
-            GUI.Label(new Rect(12, 124, 246, 22), "表示切替中も連成計算は継続します。");
             GUI.Label(new Rect(12, 148, 246, 22), "F1：パネルの表示切替");
             GUI.EndGroup();
         }

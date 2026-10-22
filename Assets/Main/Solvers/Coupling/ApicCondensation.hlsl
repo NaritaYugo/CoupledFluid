@@ -5,9 +5,9 @@
 
 RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
 int _DiagnosticsEnabled;
-RWTexture2D<int> _DeltaHInt;
-RWTexture2D<int> _DeltaHuInt;
-RWTexture2D<int> _DeltaHvInt;
+RWTexture2D<int> _DeltaHScaled;
+RWTexture2D<int> _DeltaHuScaled;
+RWTexture2D<int> _DeltaHvScaled;
 float _HorizontalMomentumTransfer;
 float _VerticalMomentumToWave;
 
@@ -92,9 +92,9 @@ void Condense (uint3 id : SV_DispatchThreadID) {
                 float deltaH = (p.mass * weight) / swe_cell_area;
                 float2 deltaMom = (deltaMomMass + deltaMomWave) / swe_cell_area;
 
-                InterlockedAdd(_DeltaHInt[cellId],  (int)(deltaH * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHuInt[cellId], (int)(deltaMom.x * ATOMIC_SCALE));
-                InterlockedAdd(_DeltaHvInt[cellId], (int)(deltaMom.y * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHScaled[cellId],  (int)(deltaH * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHuScaled[cellId], (int)(deltaMom.x * ATOMIC_SCALE));
+                InterlockedAdd(_DeltaHvScaled[cellId], (int)(deltaMom.y * ATOMIC_SCALE));
             }
         }
         if (_DiagnosticsEnabled != 0) {

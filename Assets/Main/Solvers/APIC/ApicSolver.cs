@@ -73,7 +73,7 @@ namespace FluidSimulation
         public void BuildVelocityAndDivergence(Vector3Int tgApic)
         {
             BindAccumulationTextures(state.apicKernels.P2G);
-            // 手順8: APICのP2G（粒子から格子へ）
+            // 手順8: APICのP2G
             // 粒子の持つ質量と運動量を、圧力計算用の3Dグリッドに転写する
             state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleCount", state.buffers.activeParticleCount);
@@ -102,7 +102,7 @@ namespace FluidSimulation
         public void TransferToParticles()
         {
             BindVelocityReads(state.apicKernels.G2P);
-            // 手順12: APICのG2P（格子から粒子へ）
+            // 手順12: APICのG2P
             // 計算された圧力から速度場を修正し、粒子の速度とアフィン行列を更新する
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleCount", state.buffers.activeParticleCount);
