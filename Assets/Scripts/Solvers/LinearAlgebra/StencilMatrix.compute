@@ -1,6 +1,8 @@
 #pragma kernel Multiply
 #pragma kernel ExtractDiagonal
 
+#include "Assets/Scripts/Math/MathConstants.hlsl"
+
 int3 _Size;
 uint _Count;
 
@@ -30,14 +32,16 @@ void Multiply(uint i : SV_DispatchThreadID) {
     int3 cell = Coordinate(i);
     float4 row = _Coefficients.Load(int4(cell, 0));
     float result = row.x * _Input.Load(int4(cell, 0));
-    if (cell.x + 1 < _Size.x) result += row.y * _Input.Load(int4(cell + int3(1, 0, 0), 0));
-    if (cell.y + 1 < _Size.y) result += row.z * _Input.Load(int4(cell + int3(0, 1, 0), 0));
-    if (cell.z + 1 < _Size.z) result += row.w * _Input.Load(int4(cell + int3(0, 0, 1), 0));
-    if (cell.x > 0) result += _Coefficients.Load(int4(cell - int3(1, 0, 0), 0)).y
-        * _Input.Load(int4(cell - int3(1, 0, 0), 0));
-    if (cell.y > 0) result += _Coefficients.Load(int4(cell - int3(0, 1, 0), 0)).z
-        * _Input.Load(int4(cell - int3(0, 1, 0), 0));
-    if (cell.z > 0) result += _Coefficients.Load(int4(cell - int3(0, 0, 1), 0)).w
-        * _Input.Load(int4(cell - int3(0, 0, 1), 0));
+
+    if (cell.x + 1 < _Size.x) result += row.y * _Input.Load(int4(cell + I3x, 0));
+    if (cell.y + 1 < _Size.y) result += row.z * _Input.Load(int4(cell + I3y, 0));
+    if (cell.z + 1 < _Size.z) result += row.w * _Input.Load(int4(cell + I3z, 0));
+    
+    if (cell.x > 0) result += _Coefficients.Load(int4(cell - I3x, 0)).y
+        * _Input.Load(int4(cell - I3x, 0));
+    if (cell.y > 0) result += _Coefficients.Load(int4(cell - I3y, 0)).z
+        * _Input.Load(int4(cell - I3y, 0));
+    if (cell.z > 0) result += _Coefficients.Load(int4(cell - I3z, 0)).w
+        * _Input.Load(int4(cell - I3z, 0));
     _Output[cell] = result;
 }
