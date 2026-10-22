@@ -28,12 +28,12 @@ namespace FluidSimulation
         {
             // 手順7: SWE → APIC 昇華
             // 波が激しくなった領域のSWEの体積を削り、APIC粒子をスポーンさせる
-            state.sweCS.SetFloat("fr_threshold", state.settings.Coupling.FroudeThreshold);
-            state.sweCS.SetFloat("grad_threshold", state.settings.Coupling.GradientThreshold);
-            state.sweCS.SetFloat("laplacian_threshold", state.settings.Coupling.LaplacianThreshold);
-            state.sweCS.SetFloat("conversion_rate_multiplier", state.settings.Coupling.SublimationRate);
-            state.sweCS.SetFloat("push_z_multiplier", state.settings.Coupling.VerticalVelocityMultiplier);
-            state.sweCS.SetFloat("splash_velocity_multiplier", state.settings.Coupling.SplashVelocityMultiplier);
+            state.sweCS.SetFloat("_FroudeThreshold", state.settings.Coupling.FroudeThreshold);
+            state.sweCS.SetFloat("_GradThreshold", state.settings.Coupling.GradientThreshold);
+            state.sweCS.SetFloat("_LaplacianThreshold", state.settings.Coupling.LaplacianThreshold);
+            state.sweCS.SetFloat("_ConversionRateMultiplier", state.settings.Coupling.SublimationRate);
+            state.sweCS.SetFloat("_PushZMultiplier", state.settings.Coupling.VerticalVelocityMultiplier);
+            state.sweCS.SetFloat("_SplashVelocityMultiplier", state.settings.Coupling.SplashVelocityMultiplier);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateRead", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateWrite", state.textures.sweStateWrite);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ApicParticle", state.buffers.apicParticle);

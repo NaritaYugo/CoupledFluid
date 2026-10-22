@@ -1,8 +1,8 @@
 #ifndef REIMU_MATH_RANDOM_INCLUDED
 #define REIMU_MATH_RANDOM_INCLUDED
 
-#include "MathConstants.hlsl"
-#include "Hash.hlsl"
+#include "Assets/Main/Math/MathConstants.hlsl"
+#include "Assets/Main/Math/Hash.hlsl"
 
 float NextRandomFloat(inout uint state) {
     state = PcgHash(state);

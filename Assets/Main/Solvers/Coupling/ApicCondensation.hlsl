@@ -1,7 +1,7 @@
 #ifndef REIMU_APIC_CONDENSATION_INCLUDED
 #define REIMU_APIC_CONDENSATION_INCLUDED
 
-#include "../../Math/MathConstants.hlsl"
+#include "Assets/Main/Math/MathConstants.hlsl"
 
 RWStructuredBuffer<float2> _ParticleDiagnosticEvents;
 int _DiagnosticsEnabled;

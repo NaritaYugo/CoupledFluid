@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 
-// Unity 6 / URP 17 の Render Graph へ APIC 粒子の表面描画を登録する。
+// Render Graph へ APIC 粒子の表面描画を登録
 public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 {
     [SerializeField] private Shader screenSpaceShader;

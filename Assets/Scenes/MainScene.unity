@@ -616,7 +616,7 @@ MonoBehaviour:
     Coupling:
       FroudeThreshold: 1
       GradientThreshold: 1.5
-      LaplacianThreshold: -2.5
+      LaplacianThreshold: 2.5
       SublimationRate: 100
       VerticalVelocityMultiplier: 1
       SplashVelocityMultiplier: 1
@@ -811,6 +811,9 @@ MonoBehaviour:
   cameraFollowSpeed: 10
   lookSpeedX: 5
   lookSpeedY: 3
+  cameraZoomSpeed: 2
+  cameraMinDistance: 2
+  cameraMaxDistance: 60
 --- !u!143 &1183562798
 CharacterController:
   m_ObjectHideFlags: 0

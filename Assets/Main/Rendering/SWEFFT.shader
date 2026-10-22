@@ -67,9 +67,9 @@ Shader "REIMU/SweFft"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Assets/Main/ShaderFunctions/SweFftFunctions.hlsl"
-            #include "Assets/Main/ShaderFunctions/FluidSurface.hlsl"
-            #include "Assets/Main/ShaderFunctions/SunGlint.hlsl"
+            #include "Assets/Main/Rendering/ShaderFunctions/SweFftFunctions.hlsl"
+            #include "Assets/Main/Rendering/ShaderFunctions/FluidSurface.hlsl"
+            #include "Assets/Main/Rendering/ShaderFunctions/SunGlint.hlsl"
 
             float _Size0, _Size1, _Size2;
             float _MeshSize, _CurrentGridSize;

@@ -1,19 +1,19 @@
 #ifndef SWE_SUBLIMATION_INCLUDED
 #define SWE_SUBLIMATION_INCLUDED
 
-#include "../../Math/MathConstants.hlsl"
-#include "../../Math/Hash.hlsl"
-#include "../../Math/FieldCalculations.hlsl"
+#include "Assets/Main/Math/MathConstants.hlsl"
+#include "Assets/Main/Math/Hash.hlsl"
+#include "Assets/Main/Math/FieldCalculations.hlsl"
 
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 RWStructuredBuffer<uint> _ParticleCounter;
 RWTexture2D<float> _SublimationDiagnosticEvents;
-float fr_threshold;
-float grad_threshold;
-float laplacian_threshold;
-float conversion_rate_multiplier;
-float push_z_multiplier;
-float splash_velocity_multiplier;
+float _FroudeThreshold;
+float _GradThreshold;
+float _LaplacianThreshold;
+float _ConversionRateMultiplier;
+float _PushZMultiplier;
+float _SplashVelocityMultiplier;
 
 // SWEからAPIC
 [numthreads(8, 8, 1)]
@@ -61,18 +61,20 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     float speed = sqrt(max(0, dot(smoothVel, smoothVel)));
     float fr = speed / sqrt(GRAVITY * safeH);
 
-    // 昇華(砕波)の判定条件
-    // 1. 水面の勾配が閾値以上
-    // 2. 波の尖り具合(ラプラシアン)がマイナスの閾値以下
-    // 3. フルード数が閾値以上
+    // 昇華の判定条件
+    // ・水面の勾配が閾値以上
+    // ・ラプラシアン(～波の尖り具合)が閾値以上
+    // ・フルード数(～流れの激しさ)が閾値以上
+    
+    // 閾値をすべて「以上」で判定するためラプラシアンはマイナスを付ける
     bool isBreaking = false;
-    if (grad_mag > grad_threshold) isBreaking = true;
-    if (laplacian_Eta < laplacian_threshold) isBreaking = true; // laplacian_h から変更
-    if (fr > fr_threshold) isBreaking = true;
+    if (grad_mag > _GradThreshold) isBreaking = true;
+    if (-laplacian_Eta > _LaplacianThreshold) isBreaking = true;
+    if (fr > _FroudeThreshold) isBreaking = true;
 
     if (isBreaking)
     {
-        float conversion_rate = 1.0f - exp(-conversion_rate_multiplier * _dtSwe); 
+        float conversion_rate = 1.0f - exp(-_ConversionRateMultiplier * _dtSwe); 
         float delta_h = (current.U.h - h_min) * conversion_rate;
         if (delta_h < 0.05f) {
             StoreSwe(id.xy, current);
@@ -115,10 +117,10 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             // 連続の式を援用して鉛直速度を計算
             float c_wave = sqrt(9.81f * safeH);
             float curl_boost = c_wave * 0.8f; 
-            float push_z = clamp(max(0, -laplacian_Eta) * push_z_multiplier, 0, c_wave);
+            float push_z = clamp(max(0, -laplacian_Eta) * _PushZMultiplier, 0, c_wave);
 
             p.velocity.xy = smoothVel + flowDir * curl_boost + (random.xy - 0.5) * 2 * _dxSwe;
-            p.velocity.z = push_z + (random.z * splash_velocity_multiplier) * c_wave; 
+            p.velocity.z = push_z + (random.z * _SplashVelocityMultiplier) * c_wave; 
             p.c1 = 0;
             p.c2 = 0;
             p.c3 = 0;

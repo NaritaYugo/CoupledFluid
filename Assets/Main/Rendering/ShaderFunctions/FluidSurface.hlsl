@@ -7,8 +7,8 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 #include "Assets/Main/Math/Noise.hlsl"
-#include "Assets/Main/ShaderFunctions/Caustics.hlsl"
-#include "Assets/Main/ShaderFunctions/WaterOptics.hlsl"
+#include "Assets/Main/Rendering/ShaderFunctions/Caustics.hlsl"
+#include "Assets/Main/Rendering/ShaderFunctions/WaterOptics.hlsl"
 
 float _FoamIntensity;
 float _FoamNoiseScale;

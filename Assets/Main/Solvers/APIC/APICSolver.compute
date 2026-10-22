@@ -13,8 +13,8 @@
 #pragma kernel G2P
 #pragma kernel Condense
 
-#include "../Shared/CSCommon.hlsl"
-#include "../../Math/FieldCalculations.hlsl"
+#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
+#include "Assets/Main/Math/FieldCalculations.hlsl"
 
 RWStructuredBuffer<ApicParticle> _ApicParticle;
 StructuredBuffer<ApicParticle> _ApicParticleRead;
@@ -188,7 +188,7 @@ void Advect (uint3 id : SV_DispatchThreadID) {
     _ApicParticle[particleId] = p;
 }
 
-#include "../Coupling/ApicCondensation.hlsl"
+#include "Assets/Main/Solvers/Coupling/ApicCondensation.hlsl"
 
 [numthreads(64, 1, 1)]
 void P2G (uint3 id : SV_DispatchThreadID) {
@@ -302,4 +302,4 @@ void G2P (uint3 id : SV_DispatchThreadID) {
     _ApicParticle[particleId] = p;
 }
 
-#include "ApicPressureSystem.hlsl"
+#include "Assets/Main/Solvers/Apic/ApicPressureSystem.hlsl"

@@ -6,10 +6,9 @@
 #pragma kernel InteractSwe
 #pragma kernel ShiftSweGrid
 
-#include "../Shared/CSCommon.hlsl"
-#include "../../Math/MathConstants.hlsl"
-#include "../../Math/FieldCalculations.hlsl"
-#include "../../Math/MinModLimiter.hlsl"
+#include "Assets/Main/Solvers/Shared/CSCommon.hlsl"
+#include "Assets/Main/Math/MathConstants.hlsl"
+#include "Assets/Main/Math/FieldCalculations.hlsl"
 
 Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;
@@ -119,20 +118,51 @@ inline SweConserved HllFlux(SweConserved UL, SweConserved UR) {
     else return MakeU(0, float2(0, 0));
 }
 
+// -2, -1, 0, 1, 2 の値を取得
+
+//  (-2, -1, 0) から -1
+//  (-1, 0, 1) から 0
+//  (0, 1, 2) から 1
+// を得る
+
+// -1から-0.5の面を再構成
+// 0から-0.5の面を再構成
+// 0から+0.5の面を再構成
+// +1から+0.5の面を再構成
+
+// negFace：-0.5の面
+// posFace：+0.5の面
+// fromOuter：-1または+1からの再構成
+// fromInner：0からの再構成
+
+struct SweFaceHeights {
+    float fromOuter;
+    float fromInner;
+};
+
+struct SweAxisFaceHeights {
+    SweFaceHeights negFace;
+    SweFaceHeights posFace;
+};
+
+struct SweFaceStates {
+    SweConserved fromOuter;
+    SweConserved fromInner;
+};
+
+struct SweAxisFaces {
+    SweFaceStates negFace;
+    SweFaceStates posFace;
+};
+
 // 1次元軸方向のフラックスとソースタームを計算する汎用関数
 inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
     out SweConserved_1x5 flux, out float sourceTerm)
 {
-    SweConserved_1x5 gradU = (SweConserved_1x5)0;
-    gradU.Set(-1, MinMod(U.diff(-1, -2), U.diff(0, -1)));
-    gradU.Set( 0, MinMod(U.diff( 0, -1), U.diff(1,  0)));
-    gradU.Set( 1, MinMod(U.diff( 1,  0), U.diff(2,  1)));
-
-    Float2_1x5 gradV = (Float2_1x5)0;
-    gradV.Set(-1, _MinMod(V.Get(-1) - V.Get(-2), V.Get(0) - V.Get(-1)));
-    gradV.Set( 0, _MinMod(V.Get( 0) - V.Get(-1), V.Get(1) - V.Get( 0)));
-    gradV.Set( 1, _MinMod(V.Get( 1) - V.Get( 0), V.Get(2) - V.Get( 1)));
-
+    // (-2, -1, 0, 1, 2) -> (不使用, -1, 0, 1, 不使用)
+    SweConserved_1x5 gradU = U.MinModGradient();
+    Float2_1x5 gradV = V.MinModGradient();
+    
     // 水深が浅い場合の勾配制限
     if (U.Get(0).h < 0.01f) {
         gradU.Set(0, MakeU(0, gradU.Get(0).mom));
@@ -141,53 +171,56 @@ inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
         gradV.Set(0, float2(0, 0));
     }
 
-    // ここからの添字は元のセル位置ではなく、界面上の4状態を表す。
-    // -2: 左界面の左側、-1: 左界面の右側、1: 右界面の左側、2: 右界面の右側。
-    Float_1x5 eta = (Float_1x5)0;
-    eta.Set(-2, U.Get(-1).h + 0.5f * gradU.Get(-1).h + bedH.Get(-1));
-    eta.Set(-1, U.Get( 0).h - 0.5f * gradU.Get( 0).h + bedH.Get( 0));
-    eta.Set( 1, U.Get( 0).h + 0.5f * gradU.Get( 0).h + bedH.Get( 0));
-    eta.Set( 2, U.Get( 1).h - 0.5f * gradU.Get( 1).h + bedH.Get( 1));
-
-    Float_1x5 bedHMax = (Float_1x5)0;
-    bedHMax.Set(1, max(bedH.Get(0), bedH.Get(1)));
-    bedHMax.Set(-1, max(bedH.Get(0), bedH.Get(-1)));
+    SweAxisFaceHeights eta;
+    eta.negFace.fromOuter = U.Get(-1).h + 0.5f * gradU.Get(-1).h + bedH.Get(-1);
+    eta.negFace.fromInner = U.Get( 0).h - 0.5f * gradU.Get( 0).h + bedH.Get( 0);
+    eta.posFace.fromInner = U.Get( 0).h + 0.5f * gradU.Get( 0).h + bedH.Get( 0);
+    eta.posFace.fromOuter = U.Get( 1).h - 0.5f * gradU.Get( 1).h + bedH.Get( 1);
 
     // 静水圧再構築
-    SweConserved_1x5 reconU = (SweConserved_1x5)0;
+    SweAxisFaces faces = (SweAxisFaces)0;
     [unroll] for (int side = -1; side <= 1; side += 2) {
-        float innerH = max(0, eta.Get(side) - bedHMax.Get(side));
-        float outerH = max(0, eta.Get(2 * side) - bedHMax.Get(side));
+        SweFaceHeights faceEta;
+
+        if (side == -1) faceEta = eta.negFace;
+        else faceEta = eta.posFace;
+
+        float bedMax = max(bedH.Get(0), bedH.Get(side));
+        float innerH = max(0, faceEta.fromInner - bedMax);
+        float outerH = max(0, faceEta.fromOuter - bedMax);
         float2 innerV = V.Get(0) + side * 0.5f * gradV.Get(0);
         float2 outerV = V.Get(side) - side * 0.5f * gradV.Get(side);
-        
-        reconU.Set(side, MakeU(innerH, innerH * innerV));
-        reconU.Set(2 * side, MakeU(outerH, outerH * outerV));
+
+        SweFaceStates reconU;
+        reconU.fromInner = MakeU(innerH, innerH * innerV);
+        reconU.fromOuter = MakeU(outerH, outerH * outerV);
+        if (side == -1) faces.negFace = reconU;
+        else faces.posFace = reconU;
     }
 
     flux = (SweConserved_1x5)0;
-    flux.Set(-1, HllFlux(reconU.Get(-2), reconU.Get(-1)));
-    flux.Set(1, HllFlux(reconU.Get(1), reconU.Get(2)));
+    flux.Set(-1, HllFlux(faces.negFace.fromOuter, faces.negFace.fromInner));
+    flux.Set( 1, HllFlux(faces.posFace.fromInner, faces.posFace.fromOuter));
 
     Float_1x5 etaCutOff = (Float_1x5)0;
     etaCutOff.Set(-1, U.Get(-1).h + bedH.Get(-1));
-    etaCutOff.Set(0, U.Get(0).h + bedH.Get(0));
-    etaCutOff.Set(1, U.Get(1).h + bedH.Get(1));
+    etaCutOff.Set( 0, U.Get( 0).h + bedH.Get( 0));
+    etaCutOff.Set( 1, U.Get( 1).h + bedH.Get( 1));
 
-    if (flux.Get(-1).h > 0 && etaCutOff.Get(-1) <= bedH.Get(0)) flux.Set(-1, (SweConserved)0);
-    if (flux.Get(-1).h < 0 && etaCutOff.Get(0) <= bedH.Get(-1)) flux.Set(-1, (SweConserved)0);
-    if (flux.Get(1).h > 0 && etaCutOff.Get(0) <= bedH.Get(1)) flux.Set(1, (SweConserved)0);
-    if (flux.Get(1).h < 0 && etaCutOff.Get(1) <= bedH.Get(0)) flux.Set(1, (SweConserved)0);
+    if (flux.Get(-1).h > 0 && etaCutOff.Get(-1) <= bedH.Get( 0)) flux.Set(-1, (SweConserved)0);
+    if (flux.Get(-1).h < 0 && etaCutOff.Get( 0) <= bedH.Get(-1)) flux.Set(-1, (SweConserved)0);
+    if (flux.Get( 1).h > 0 && etaCutOff.Get( 0) <= bedH.Get( 1)) flux.Set( 1, (SweConserved)0);
+    if (flux.Get( 1).h < 0 && etaCutOff.Get( 1) <= bedH.Get( 0)) flux.Set( 1, (SweConserved)0);
 
-    Float_1x5 h0 = (Float_1x5)0;
-    h0.Set(-1, max(0, eta.Get(-1) - bedH.Get(0)));
-    h0.Set(1,  max(0, eta.Get(1) - bedH.Get(0)));
+    float h0Negative = max(0, eta.negFace.fromInner - bedH.Get(0));
+    float h0Positive = max(0, eta.posFace.fromInner - bedH.Get(0));
 
-    sourceTerm = 0.5f * GRAVITY * (reconU.Get(1).h * reconU.Get(1).h - reconU.Get(-1).h * reconU.Get(-1).h)
-                - 0.5f * GRAVITY * (h0.Get(1) * h0.Get(1) - h0.Get(-1) * h0.Get(-1));
+    sourceTerm = 0.5f * GRAVITY * (faces.posFace.fromInner.h * faces.posFace.fromInner.h
+                               - faces.negFace.fromInner.h * faces.negFace.fromInner.h)
+                - 0.5f * GRAVITY * (h0Positive * h0Positive - h0Negative * h0Negative);
 }
 
-#include "SweFoam.hlsl"
+#include "Assets/Main/Solvers/Swe/SweFoam.hlsl"
 
 // ==========================================
 // カーネル
@@ -242,13 +275,13 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         SweConserved_1x5 flux5;
         ComputeAxisFlux(U, bedH, V, flux5, source[axis]);
         if (axis == 1) {
-            flux5.Set(1, SwapSweAxes(flux5.Get(1)));
+            flux5.Set( 1, SwapSweAxes(flux5.Get( 1)));
             flux5.Set(-1, SwapSweAxes(flux5.Get(-1)));
         }
-        flux.Set(I2[axis], flux5.Get(1));
+        flux.Set( I2[axis], flux5.Get( 1));
         flux.Set(-I2[axis], flux5.Get(-1));
 
-        surfaceH.Set(I2[axis], U.Get(1).h + bedH.Get(1));
+        surfaceH.Set( I2[axis], U.Get( 1).h + bedH.Get( 1));
         surfaceH.Set(-I2[axis], U.Get(-1).h + bedH.Get(-1));
     }
 
@@ -385,5 +418,5 @@ void ClearIntermediates (uint3 id : SV_DispatchThreadID) {
     _DeltaHvInt[id.xy] = 0;
 }
 
-#include "../Coupling/SWESublimation.hlsl"
-#include "SWEFFTTracking.hlsl"
+#include "Assets/Main/Solvers/Coupling/SWESublimation.hlsl"
+#include "Assets/Main/Solvers/Swe/SweFftTracking.hlsl"

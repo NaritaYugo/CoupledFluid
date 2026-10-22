@@ -105,7 +105,7 @@ namespace FluidSimulation
     {
         public float FroudeThreshold = 1f;
         public float GradientThreshold = 1.5f;
-        public float LaplacianThreshold = -2.5f;
+        public float LaplacianThreshold = 2.5f;
         public float SublimationRate = 20f;
         public float VerticalVelocityMultiplier = 1f;
         public float SplashVelocityMultiplier = 1f;

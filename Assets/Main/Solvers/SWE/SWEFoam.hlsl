@@ -1,7 +1,7 @@
 #ifndef SWE_FOAM_INCLUDED
 #define SWE_FOAM_INCLUDED
 
-#include "../../Math/LinearSampler.hlsl"
+#include "Assets/Main/Math/LinearSampler.hlsl"
 
 float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     float oldH, float newH, float speed, float2 vel, float alpha)

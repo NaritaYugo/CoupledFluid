@@ -1,7 +1,7 @@
 #ifndef REIMU_MATH_NOISE_INCLUDED
 #define REIMU_MATH_NOISE_INCLUDED
 
-#include "Hash.hlsl"
+#include "Assets/Main/Math/Hash.hlsl"
 
 float2 NoiseGradient2D(int2 cell) {
     uint h = GridHash2D(cell);

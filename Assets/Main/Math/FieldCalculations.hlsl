@@ -1,8 +1,8 @@
 #ifndef REIMU_APIC_GRID_FIELDS_INCLUDED
 #define REIMU_APIC_GRID_FIELDS_INCLUDED
 
-#include "MathConstants.hlsl"
-#include "LinearSampler.hlsl"
+#include "Assets/Main/Math/MathConstants.hlsl"
+#include "Assets/Main/Math/LinearSampler.hlsl"
 
 // relPosは中心を(0, 0)とする-1〜1の相対座標
 struct Float_3x3 {
@@ -91,6 +91,22 @@ struct SweConserved_3x3 {
     }
 };
 
+// =============================================================================
+inline float _MinMod(float a, float b) {
+    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
+
+inline float2 _MinMod(float2 a, float2 b) {
+    return 0.5f * (sign(a) + sign(b)) * min(abs(a), abs(b));
+}
+
+inline SweConserved MinMod(SweConserved a, SweConserved b) {
+    SweConserved res;
+    res.h = _MinMod(a.h, b.h);
+    res.mom = _MinMod(a.mom, b.mom);
+    return res;
+}
+
 struct SweConserved_1x5 {
     SweConserved val[5];
 
@@ -107,6 +123,14 @@ struct SweConserved_1x5 {
         SweConserved U2 = Get(id2);
         SweConserved res = {U1.h - U2.h, U1.mom - U2.mom};
         return res;
+    }
+    
+    SweConserved_1x5 MinModGradient() {
+        SweConserved_1x5 gradU = (SweConserved_1x5)0;
+        gradU.Set(-1, MinMod(diff(-1, -2), diff(0, -1)));
+        gradU.Set( 0, MinMod(diff( 0, -1), diff(1,  0)));
+        gradU.Set( 1, MinMod(diff( 1,  0), diff(2,  1)));
+        return gradU;
     }
 };
 
@@ -132,8 +156,17 @@ struct Float2_1x5 {
     float2 Get(int offset) {
         return val[offset + 2];
     }
+    
+    Float2_1x5 MinModGradient() {
+        Float2_1x5 gradV = (Float2_1x5)0;
+        gradV.Set(-1, _MinMod(Get(-1) - Get(-2), Get(0) - Get(-1)));
+        gradV.Set( 0, _MinMod(Get( 0) - Get(-1), Get(1) - Get( 0)));
+        gradV.Set( 1, _MinMod(Get( 1) - Get( 0), Get(2) - Get( 1)));
+        return gradV;
+    }
 };
 
+// =============================================================================
 
 // APICの格子座標はGetAPICOrigin()を原点とし、_dxApicを単位とする
 // セル中心は(i + 0.5, j + 0.5, k + 0.5)。各面の位置はオフセットだけが異なり、
