@@ -1,6 +1,9 @@
 using UnityEngine;
+using UnityEngine.Scripting.APIUpdating;
 
-public class FftTracker : MonoBehaviour
+// 旧コンポーネント名からの移行情報を残し、シーンの参照と設定を引き継ぐ。
+[MovedFrom(true, sourceNamespace: "", sourceAssembly: "Assembly-CSharp", sourceClassName: "FftTracker")]
+public class OceanGridTracker : MonoBehaviour
 {
     public Transform target;
     public float waterHeight = 0.0f;

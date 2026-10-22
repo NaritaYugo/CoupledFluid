@@ -6,7 +6,8 @@
 #pragma kernel IfftHorizontalStage
 #pragma kernel IfftVerticalStage
 
-// キーワードなしは8点。解像度ごとに必要な共有メモリだけを確保する。
+
+// キーワードなしは8点; 解像度ごとに必要な共有メモリだけを確保する
 #pragma multi_compile_local _ FFT_SIZE_16 FFT_SIZE_32 FFT_SIZE_64 FFT_SIZE_128 FFT_SIZE_256 FFT_SIZE_512
 
 #if defined(FFT_SIZE_512)
@@ -25,7 +26,7 @@
     #define IFFT_SIZE 8
 #endif
 
-// 小さい逆変換は複数行をまとめ、1グループを最低64スレッドにする。
+// 小さい逆変換は複数行をまとめ、1グループを最低64スレッドにする
 #if IFFT_SIZE < 64
     #define IFFT_LINES_PER_GROUP (64 / IFFT_SIZE)
 #else
@@ -43,23 +44,27 @@ float Gravity;
 float Time;
 
 
-// 複素数は float2(実部, 虚部) で保持する。
-float2 MultiplyComplex(float2 a, float2 b) {
+// 複素数は float2(実部, 虚部) で保持する
+float2 CompMul(float2 a, float2 b) {
     return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 
-float2 ConjugateComplex(float2 value) {
+// 複素共役
+float2 Conjugate(float2 value) {
     return float2(value.x, -value.y);
 }
 
+float RealPart(float2 v) {return v.x;}
+
 float2 GetWaveVector(uint2 id) {
-    // 波数ゼロをテクスチャ中央に置く。各ピクセルは位置ではなく波の成分を表す。
+    // 波数ゼロをテクスチャ中央に置く。各ピクセルは位置ではなく波の成分を表す
     int2 waveIndex = int2(id) - (int)(N / 2);
     return float2(waveIndex) * (2.0 * PI / Length);
 }
 
-// 1. 初期スペクトル H0(k) の生成。起動時に一度だけ実行する。
-RWTexture2D<float4> H0_Texture;
+// =============================================================================
+// 初期スペクトル H0(k) の生成; 起動時に一度だけ実行する
+RWTexture2D<float4> _H0;
 float WindSpeed;
 float WindDirection;
 float Fetch;
@@ -111,16 +116,17 @@ void InitJonswap(uint3 id : SV_DispatchThreadID) {
     
     float2 k = GetWaveVector(id.xy);
     
-    uint rngState = id.x + id.y * N + (uint)(Length * 1000.0);
-    float2 xi = NextGaussianPair(rngState);
+    uint randomSeed = id.x + id.y * N + (uint)(Length * 1000.0);
+    float2 rand = NextGaussianPair(randomSeed); // 平均0・分散1の正規乱数x2
+    // randomSeedはNextGaussianPair内で更新される
     
-    float amplitude = CalculateAmplitude(k);
-    float2 h0k = xi * amplitude;
+    float2 H0k = rand * CalculateAmplitude(k);
     
-    H0_Texture[id.xy] = float4(h0k.x, h0k.y, 0.0, 0.0);
+    _H0[id.xy] = float4(H0k.xy, 0, 0);
 }
 
-// 2. H0(k) と時刻から H(k, t) を求める。前フレームの状態は使わない。
+// =============================================================================
+// H0(k) と時刻から H(k, t) を求める。前フレームの状態は使わない。
 RWTexture2D<float2> _HSpectrumWrite;
 RWTexture2D<float2> _DxSpectrumWrite;
 RWTexture2D<float2> _DzSpectrumWrite;
@@ -133,7 +139,7 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
     float kLength = length(k);
 
     if (kLength < 0.0001) {
-        // 平均水位に相当する成分は動かさない。
+        // 平均水位に相当する成分は動かさない
         _HSpectrumWrite[id.xy] = 0;
         _DxSpectrumWrite[id.xy] = 0;
         _DzSpectrumWrite[id.xy] = 0;
@@ -142,10 +148,10 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
 
     uint2 minusKIndex = (N - id.xy) % N;
     
-    float2 h0k = H0_Texture[id.xy].xy;
-    float2 h0MinusK = H0_Texture[minusKIndex].xy;
+    float2 H0k = _H0[id.xy].xy;
+    float2 H0MinusK = _H0[minusKIndex].xy;
 
-    // 深水波の分散関係 omega^2 = g * |k|。
+    // 深水波の分散関係 ω^2 = g * |k|
     float omega = sqrt(Gravity * kLength);
     float phase = -omega * Time;
     float c = cos(phase);
@@ -153,23 +159,24 @@ void UpdateTimeSpectrum(uint3 id : SV_DispatchThreadID) {
     float2 expMinusIwt = float2(c, s);
     float2 expPlusIwt = float2(c, -s);
 
-    // H(k, t) = H0(k) * exp(-i*omega*t) + conj(H0(-k)) * exp(+i*omega*t)
-    // H(-k, t) = conj(H(k, t)) を満たし、逆変換後の高さが実数になる。
-    float2 h = MultiplyComplex(h0k, expMinusIwt)
-        + MultiplyComplex(ConjugateComplex(h0MinusK), expPlusIwt);
+    // H(k, t) = H0(k) * exp(-iωt) + conj(H0(-k)) * exp(+iωt)
+    // H(-k, t) = conj(H(k, t))
+    float2 H = CompMul(H0k, expMinusIwt) + CompMul(Conjugate(H0MinusK), expPlusIwt);
     
-    _HSpectrumWrite[id.xy] = h;
+    _HSpectrumWrite[id.xy] = H;
 
-    // i * H で位相を90度ずらす。Dx/Dzは傾きや速度ではなく、水平方向の変位。
+    // i * H で位相を90度ずらす
+    // Dx, Dzは水平方向の変位
     float invK = 1.0 / kLength;
-    float2 iH = float2(-h.y, h.x);
+    float2 iH = float2(-H.y, H.x);
 
     _DxSpectrumWrite[id.xy] = iH * (k.x * invK);
     _DzSpectrumWrite[id.xy] = iH * (k.y * invK);
 }
 
-// 3. 横・縦それぞれ log2(N) 段で逆変換する。
-// float4(回転子の実部, 回転子の虚部, 偶数側の入力位置, 奇数側の入力位置)。
+// =============================================================================
+// 横・縦それぞれ log2(N) 段で逆変換する
+// float4(回転子の実部, 回転子の虚部, 偶数側の入力位置, 奇数側の入力位置)
 Texture2D<float4> _ButterflyTex;
 uint Stage; 
 uint StageCount;
@@ -199,8 +206,7 @@ ButterflyEntry LoadButterfly(uint stage, uint outputIndex) {
     return entry;
 }
 
-// 共有メモリには、各行の入力・出力を2組用意する。
-// 最大512点では 512 * 2組 * 3成分 * sizeof(float2) = 24KiB。
+// 共有メモリには、各行の入力・出力を2組用意する
 groupshared float2 sharedH[2 * IFFT_SHARED_COUNT];
 groupshared float2 sharedDx[2 * IFFT_SHARED_COUNT];
 groupshared float2 sharedDz[2 * IFFT_SHARED_COUNT];
@@ -217,18 +223,20 @@ void RunSharedIfft(uint2 textureId, uint2 threadId) {
     uint readOffset = 0;
     uint writeOffset = IFFT_SHARED_COUNT;
 
-    // 全スレッドが全段の同期に参加する。途中でreturnしたり、同期を分岐させたりしない。
     [loop]
-    for (uint stage = 0; stage < StageCount; stage++) {
+    for (uint stage = 0; stage < StageCount; ++stage) {
         ButterflyEntry entry = LoadButterfly(stage, threadId.x);
+
+        // 偶数と奇数に分割
         uint evenIndex = readOffset + lineOffset + entry.evenIndex;
         uint oddIndex = readOffset + lineOffset + entry.oddIndex;
         uint outputIndex = writeOffset + valueIndex;
 
-        // E + W*O と E - W*O。引き算側はテーブルの W に負号を含めている。
-        sharedH[outputIndex] = sharedH[evenIndex] + MultiplyComplex(entry.twiddle, sharedH[oddIndex]);
-        sharedDx[outputIndex] = sharedDx[evenIndex] + MultiplyComplex(entry.twiddle, sharedDx[oddIndex]);
-        sharedDz[outputIndex] = sharedDz[evenIndex] + MultiplyComplex(entry.twiddle, sharedDz[oddIndex]);
+        // E + W*O と E - W*O
+        // W (twiddle) に負号を含めている
+        sharedH[outputIndex] = sharedH[evenIndex] + CompMul(entry.twiddle, sharedH[oddIndex]);
+        sharedDx[outputIndex] = sharedDx[evenIndex] + CompMul(entry.twiddle, sharedDx[oddIndex]);
+        sharedDz[outputIndex] = sharedDz[evenIndex] + CompMul(entry.twiddle, sharedDz[oddIndex]);
         GroupMemoryBarrierWithGroupSync();
 
         uint previousReadOffset = readOffset;
@@ -236,7 +244,6 @@ void RunSharedIfft(uint2 textureId, uint2 threadId) {
         writeOffset = previousReadOffset;
     }
 
-    // 中間結果は共有メモリ内に留め、完成した行・列だけを書き戻す。
     _HWrite[textureId] = sharedH[readOffset + valueIndex];
     _DxWrite[textureId] = sharedDx[readOffset + valueIndex];
     _DzWrite[textureId] = sharedDz[readOffset + valueIndex];
@@ -254,12 +261,11 @@ void IfftVertical(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
     RunSharedIfft(uint2(column, threadId.x), threadId.xy);
 }
 
-// 512点を超える設定では、従来どおり各段をテクスチャへ書き戻す。
+// 512点を超える場合
 void ApplyTextureButterfly(uint2 outputId, uint2 evenId, uint2 oddId, float2 twiddle) {
-    // E + W*O と E - W*O。引き算側はテーブルの W に負号を含めている。
-    _HWrite[outputId] = _HRead[evenId] + MultiplyComplex(twiddle, _HRead[oddId]);
-    _DxWrite[outputId] = _DxRead[evenId] + MultiplyComplex(twiddle, _DxRead[oddId]);
-    _DzWrite[outputId] = _DzRead[evenId] + MultiplyComplex(twiddle, _DzRead[oddId]);
+    _HWrite[outputId] = _HRead[evenId] + CompMul(twiddle, _HRead[oddId]);
+    _DxWrite[outputId] = _DxRead[evenId] + CompMul(twiddle, _DxRead[oddId]);
+    _DzWrite[outputId] = _DzRead[evenId] + CompMul(twiddle, _DzRead[oddId]);
 }
 
 [numthreads(8, 8, 1)]
@@ -280,13 +286,12 @@ void IfftVerticalStage(uint3 id : SV_DispatchThreadID) {
 
 [numthreads(8, 8, 1)]
 void IfftFinalize(uint3 id : SV_DispatchThreadID) {
-    // 波数ゼロを中央に置いた配置を (-1)^(x+y) で補正する。
-    float centeringSign = ((id.x + id.y) % 2 == 1) ? -1.0 : 1.0;
+    // 波数ゼロを中央に置いた配置を (-1)^(x+y) で補正する
+    float centeringSign = ((id.x + id.y) % 2 == 1) ? -1 : 1;
 
-    // 実部を取り出す。1/N^2では割らず、既存の波高スケールを維持する。
-    float h = _HRead[id.xy].x * centeringSign * LodAmplitude;
-    float dx = _DxRead[id.xy].x * centeringSign * LodAmplitude;
-    float dz = _DzRead[id.xy].x * centeringSign * LodAmplitude;
+    float H = RealPart(_HRead[id.xy]) * centeringSign * LodAmplitude;
+    float dx = RealPart(_DxRead[id.xy]) * centeringSign * LodAmplitude;
+    float dz = RealPart(_DzRead[id.xy]) * centeringSign * LodAmplitude;
 
-    DisplacementMap[id.xy] = float4(dx, h, dz, 1.0);
+    DisplacementMap[id.xy] = float4(dx, H, dz, 1.0);
 }

@@ -194,7 +194,7 @@ namespace FluidSimulation
         {
             for (int cascade = 0; cascade < settings.lodCount; cascade++)
             {
-                fftShader.SetTexture(kernelInit, "H0_Texture", h0Textures[cascade]);
+                fftShader.SetTexture(kernelInit, "_H0", h0Textures[cascade]);
                 fftShader.SetInt("N", settings.resolution);
                 fftShader.SetFloat("Length", settings.domainSizes[cascade]);
                 fftShader.SetFloat("Gravity", 9.81f);
@@ -211,7 +211,7 @@ namespace FluidSimulation
         private void UpdateTimeDependentSpectrum(int cascade, float time)
         {
             ComplexDisplacementTextures spectrum = spectrumTextures[cascade];
-            fftShader.SetTexture(kernelUpdate, "H0_Texture", h0Textures[cascade]);
+            fftShader.SetTexture(kernelUpdate, "_H0", h0Textures[cascade]);
             fftShader.SetTexture(kernelUpdate, "_HSpectrumWrite", spectrum.Height);
             fftShader.SetTexture(kernelUpdate, "_DxSpectrumWrite", spectrum.X);
             fftShader.SetTexture(kernelUpdate, "_DzSpectrumWrite", spectrum.Z);
