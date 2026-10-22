@@ -14,6 +14,7 @@ namespace FluidSimulation
         public readonly RenderTexture divergence, rawDivergence, pressure, pressureCellType;
         public RenderTexture sweStateRead, sweStateWrite;
         public readonly RenderTexture sweOptics;
+        public readonly RenderTexture sweSignalSpeedPartials;
         public readonly RenderTexture deltaH, deltaHu, deltaHv;
         public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
         public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
@@ -41,6 +42,8 @@ namespace FluidSimulation
                 // 傾き2成分・水面高さ・尾根側を正とした曲率。描画側で補間して使う
                 sweOptics = GpuTextureFactory.Create(sweSize, GraphicsFormat.R16G16B16A16_SFloat, "SWE surface optics");
                 sweOptics.filterMode = FilterMode.Bilinear;
+                var sweGroups = new Vector2Int((sweSize.x + 7) / 8, (sweSize.y + 7) / 8);
+                sweSignalSpeedPartials = GpuTextureFactory.Create(sweGroups, GraphicsFormat.R32_SFloat, "SWE signal speed partials");
                 deltaH = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE height transfer");
                 deltaHu = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE X momentum transfer");
                 deltaHv = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
@@ -63,6 +66,7 @@ namespace FluidSimulation
             Release(divergence); Release(rawDivergence); Release(pressure); Release(pressureCellType);
             Release(sweStateRead); Release(sweStateWrite);
             Release(sweOptics);
+            Release(sweSignalSpeedPartials);
             Release(deltaH); Release(deltaHu); Release(deltaHv);
             Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
         }

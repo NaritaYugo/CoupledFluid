@@ -52,16 +52,9 @@ namespace FluidSimulation
                 return;
             }
 
-            // 動的タイムステップの計算
+            // APICと連成の進行時間。SWEは波速に応じてさらに分割する。
             float dtApic = Mathf.Min(deltaTime, 0.0333f);
-            float expected_max_depth = 50.0f;
-            float expected_wave_speed = Mathf.Sqrt(9.81f * expected_max_depth);
-            float expected_max_velocity = 15.0f;
-
-            // 波の速度がセルを飛び越えない安全なSWEの最大タイムステップを算出
-            float dtSwe_max = 0.20f * state.dxSwe / (expected_wave_speed + expected_max_velocity);
-            int subSteps = Mathf.CeilToInt(dtApic / dtSwe_max);
-            float dtSwe = dtApic / subSteps;
+            int subSteps = swe.PrepareTimeStep(dtApic, interaction);
             diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps);
 
             // 追従・地形処理
@@ -70,7 +63,6 @@ namespace FluidSimulation
             ComputeShader[] shaders = { state.sweCS, state.apicCS };
             foreach (var cs in shaders)
             {
-                cs.SetFloat("_dtSwe", dtSwe);
                 cs.SetFloat("_dtApic", dtApic);
                 cs.SetVector("_WorldOffset", state.worldOffset);
             }
@@ -129,6 +121,7 @@ namespace FluidSimulation
             finally
             {
                 pressure?.Dispose();
+                swe?.Dispose();
                 renderer?.Dispose();
                 terrain?.Dispose();
                 state.Dispose();

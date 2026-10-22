@@ -4,6 +4,8 @@ namespace FluidSimulation
 {
     internal sealed class SimulationState : IDisposable
     {
+        internal const float MaxInitialWaterDepth = 5f;
+
         public readonly OceanSimulationSettings settings;
         public readonly ComputeShader sweCS, apicCS;
         public readonly SweKernels sweKernels;

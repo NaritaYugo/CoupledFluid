@@ -1,15 +1,29 @@
 using UnityEngine;
 namespace FluidSimulation
 {
-    internal sealed class SweSolver
+    internal sealed class SweSolver : System.IDisposable
     {
         private readonly SimulationState state;
+        private readonly SweTimeStep timeStep;
         public SweSolver(SimulationState state)
         {
             this.state = state;
+            timeStep = new SweTimeStep(state);
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHScaled", state.textures.deltaH);
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHuScaled", state.textures.deltaHu);
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvScaled", state.textures.deltaHv);
+        }
+
+        public int PrepareTimeStep(float frameDeltaTime, WaterInteraction interaction)
+        {
+            float inputVelocityIncrease = interaction.Active
+                ? interaction.Velocity.magnitude * Mathf.Abs(state.settings.Interaction.Force) * frameDeltaTime : 0;
+            int substeps = timeStep.GetSubsteps(frameDeltaTime, inputVelocityIncrease);
+            int referenceSubsteps = SweTimeStep.GetReferenceSubsteps(frameDeltaTime, state.dxSwe);
+            state.sweCS.SetFloat("_dtSwe", frameDeltaTime / substeps);
+            state.sweCS.SetFloat("_dtSublimation", frameDeltaTime / referenceSubsteps);
+            state.sweCS.SetFloat("_SweSpongeStepScale", (float)referenceSubsteps / substeps);
+            return substeps;
         }
 
         public void ClearTransfers(Vector2Int tgSwe)
@@ -38,7 +52,6 @@ namespace FluidSimulation
                 state.sweCS.Dispatch(state.sweKernels.InteractSwe, tgSwe.x, tgSwe.y, 1);
                 state.SwapSweBuffers();
             }
-
         }
 
         public void Advance(Vector2Int tgSwe, int subSteps)
@@ -78,7 +91,9 @@ namespace FluidSimulation
                 state.sweCS.Dispatch(state.sweKernels.UpdateSwe, tgSwe.x, tgSwe.y, 1);
                 state.SwapSweBuffers();
             }
-
+            timeStep.Measure(tgSwe);
         }
+
+        public void Dispose() => timeStep.Dispose();
     }
 }

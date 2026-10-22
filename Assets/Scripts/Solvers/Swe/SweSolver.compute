@@ -5,6 +5,8 @@
 #pragma kernel ApplyCondensation
 #pragma kernel InteractSwe
 #pragma kernel ShiftSweGrid
+#pragma kernel MeasureSweSignalSpeed
+#pragma kernel ReduceSweSignalSpeed
 
 #include "Assets/Scripts/Solvers/Shared/CSCommon.hlsl"
 #include "Assets/Scripts/Math/MathConstants.hlsl"
@@ -15,6 +17,7 @@ RWTexture2D<float4> _SweStateWrite;
 RWTexture2D<float4> _SweOpticsWrite;
 int _WriteSweOptics;
 int _HasFftOptics;
+float _SweSpongeStepScale;
 float GetOpticsFftHeight(float2 worldPos);
 RWTexture2D<int> _DeltaHScaled;
 RWTexture2D<int> _DeltaHuScaled;
@@ -327,7 +330,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         float beforeSponge = newU.h;
         newU.h += (rest_h - newU.h) * (1.0f - alpha) * _dtSwe * 2.0f;
         spongeDeltaH = newU.h - beforeSponge;
-        newU.mom *= (0.95f + 0.05f * alpha);
+        // 更新回数を減らしても、1フレーム分の境界減衰を維持する。
+        newU.mom *= pow(0.95f + 0.05f * alpha, _SweSpongeStepScale);
     }
 
     if (newU.h < 0.005f) {
@@ -419,3 +423,4 @@ void ClearIntermediates (uint3 id : SV_DispatchThreadID) {
 
 #include "Assets/Scripts/Solvers/Coupling/SWESublimation.hlsl"
 #include "Assets/Scripts/Solvers/Swe/SweFftTracking.hlsl"
+#include "Assets/Scripts/Solvers/Swe/SweTimeStep.hlsl"

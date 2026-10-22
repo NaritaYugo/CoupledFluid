@@ -86,7 +86,7 @@ namespace FluidSimulation
             float startZ = state.worldOffset.y + state.dxSwe * 0.5f;
 
             float waterSurfaceY = 0f;
-            float maxSimulationDepth = 5.0f;
+            float maxSimulationDepth = SimulationState.MaxInitialWaterDepth;
             float lowestSimulationBedY = waterSurfaceY - maxSimulationDepth;
 
             for (int y = 0; y < state.sweGridRes.y; y++)

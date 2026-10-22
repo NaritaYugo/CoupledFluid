@@ -11,6 +11,7 @@ namespace FluidSimulation
         public ComputeBuffer activeParticleCount;
         public ComputeBuffer particleDispatchArgs;
         public ComputeBuffer particleDrawArgs;
+        public ComputeBuffer sweSignalSpeed;
 
         public SimulationBuffers(int particleCapacity)
         {
@@ -25,6 +26,9 @@ namespace FluidSimulation
                 particleDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
                 particleDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
                 particleDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
+                // 格子データはテクスチャに置き、CPUへ返す最大波速1個だけをバッファにする。
+                sweSignalSpeed = new ComputeBuffer(1, sizeof(float));
+                sweSignalSpeed.SetData(new float[] { 0 });
             }
             catch { Dispose(); throw; }
         }
@@ -37,6 +41,7 @@ namespace FluidSimulation
             activeParticleCount?.Release(); activeParticleCount = null;
             particleDispatchArgs?.Release(); particleDispatchArgs = null;
             particleDrawArgs?.Release(); particleDrawArgs = null;
+            sweSignalSpeed?.Release(); sweSignalSpeed = null;
         }
     }
 }

@@ -5,6 +5,7 @@ namespace FluidSimulation
     internal sealed class SweKernels
     {
         public readonly int ClearIntermediates, InitSwe, UpdateSwe, Sublimate, ApplyCondensation, InteractSwe, ShiftSweGrid;
+        public readonly int MeasureSignalSpeed, ReduceSignalSpeed;
         public SweKernels(ComputeShader shader)
         {
             ClearIntermediates = RequiredKernel.Find(shader, "ClearIntermediates");
@@ -14,6 +15,8 @@ namespace FluidSimulation
             ApplyCondensation = RequiredKernel.Find(shader, "ApplyCondensation");
             InteractSwe = RequiredKernel.Find(shader, "InteractSwe");
             ShiftSweGrid = RequiredKernel.Find(shader, "ShiftSweGrid");
+            MeasureSignalSpeed = RequiredKernel.Find(shader, "MeasureSweSignalSpeed");
+            ReduceSignalSpeed = RequiredKernel.Find(shader, "ReduceSweSignalSpeed");
         }
     }
 }
