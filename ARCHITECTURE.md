@@ -4,23 +4,23 @@
 
 | フォルダ | 責務 |
 | --- | --- |
-| `Assets/Main/Core` | Unityの入口、連成の実行順、セッション内の共有状態 |
-| `Assets/Main/Core/Settings` | シミュレーション設定、共通プリセット |
-| `Assets/Main/Core/Gpu` | GPUリソースの生成・解放、共通のカーネル取得 |
-| `Assets/Main/Input` | 操作データと、マウスから操作データへの変換 |
-| `Assets/Main/Debugging` | ゲームビューのデバッグパネルと一時停止 |
-| `Assets/Main/Diagnostics` | 全体のCSV計測と非同期GPU読み戻し |
-| `Assets/Main/Environment` | 地形取得、FFTの実行管理、海面メッシュ |
-| `Assets/Main/Solvers/APIC` | APIC、圧力問題の組み立て、粒子型、カーネル一覧 |
-| `Assets/Main/Solvers/SWE` | SWE、カーネル一覧 |
-| `Assets/Main/Solvers/FFT` | FFTのCompute Shaderと定数 |
-| `Assets/Main/Solvers/Coupling` | APICとSWEの相互作用 |
-| `Assets/Main/Solvers/LinearAlgebra` | PCG、Jacobi、行列演算 |
-| `Assets/Main/Solvers/Shared` | Compute Shader間で共有する型・関数 |
-| `Assets/Main/Solvers/Math` | 状況設定に依存しない格子演算、ハッシュ、乱数、ノイズ |
-| `Assets/Main/Rendering` | SSFR、水面描画、実行用マテリアルへのバインド |
-| `Assets/Main/ShaderFunctions` / `Materials` | 水面のシェーダー関数と外観設定 |
-| `Assets/Main/Editor/Checks` | 明示的に実行する設定・GPU接続の回帰チェック |
+| `Assets/Scripts/Core` | Unityの入口、連成の実行順、セッション内の共有状態 |
+| `Assets/Scripts/Core/Settings` | シミュレーション設定、共通プリセット |
+| `Assets/Scripts/Core/Gpu` | GPUリソースの生成・解放、共通のカーネル取得 |
+| `Assets/Scripts/Input` | 操作データと、マウスから操作データへの変換 |
+| `Assets/Scripts/Debugging` | ゲームビューのデバッグパネルと一時停止 |
+| `Assets/Scripts/Diagnostics` | 全体のCSV計測と非同期GPU読み戻し |
+| `Assets/Scripts/Environment` | 地形取得、FFTの実行管理、海面メッシュ |
+| `Assets/Scripts/Solvers/APIC` | APIC、圧力問題の組み立て、粒子型、カーネル一覧 |
+| `Assets/Scripts/Solvers/SWE` | SWE、カーネル一覧 |
+| `Assets/Scripts/Solvers/FFT` | FFTのCompute Shaderと定数 |
+| `Assets/Scripts/Solvers/Coupling` | APICとSWEの相互作用 |
+| `Assets/Scripts/Solvers/LinearAlgebra` | PCG、Jacobi、行列演算 |
+| `Assets/Scripts/Solvers/Shared` | Compute Shader間で共有する型・関数 |
+| `Assets/Scripts/Solvers/Math` | 状況設定に依存しない格子演算、ハッシュ、乱数、ノイズ |
+| `Assets/Scripts/Rendering` | SSFR、水面描画、実行用マテリアルへのバインド |
+| `Assets/Scripts/ShaderFunctions` / `Materials` | 水面のシェーダー関数と外観設定 |
+| `Assets/Scripts/Editor/Checks` | 明示的に実行する設定・GPU接続の回帰チェック |
 | `Assets/Resources` | `Resources.Load`で読み込む計測・線形ソルバのCompute Shader |
 
 Core直下で読む順番は、`SimulationManager` → `OceanSimulation` → `SimulationState`。
@@ -138,7 +138,7 @@ FFTManager内の旧設定移行は、今回のCore整理とは別の機構とし
 SSFRの粒子数読み戻しは、粒子ゼロのとき描画を省くための実行処理なので残す。
 線形ソルバの内部スカラーを外へ公開する未使用の診断用プロパティは削除した。PCG計算に必要なバッファ自体は残す。
 
-回帰チェックは`Assets/Main/Editor/Checks`にまとめる。性能ベンチマークではない。
+回帰チェックは`Assets/Scripts/Editor/Checks`にまとめる。性能ベンチマークではない。
 設定の確認はUnityメニューの **REIMU → Check C# Settings** から実行できる。
 
 `SimulationChecks.RunBatch`は、設定コピー、小規模GPU計算、二つのセッション、追従、再有効化、繰り返し解放、

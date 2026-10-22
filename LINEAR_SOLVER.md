@@ -40,7 +40,7 @@ PCGの内部は、粒子、地形、SWE、座標軸、境界条件を知らな�
 | `ApicPressureSolver.cs` | 流体から線形問題を作り、汎用ソルバに渡すアダプター |
 | `ApicPressureSystem.hlsl` | セル分類と圧力行列の組み立て。APICSolver.computeからinclude |
 
-`Resources/LinearSolvers/PCG.compute` と `DotProduct.compute` は、Resources.Load用の入口。数式の実装は `Assets/Main/Solvers/LinearAlgebra` 側にあり、二重管理しない。新たなInspectorへのシェーダーのアタッチは不要。
+`Resources/LinearSolvers/PCG.compute` と `DotProduct.compute` は、Resources.Load用の入口。数式の実装は `Assets/Scripts/Solvers/LinearAlgebra` 側にあり、二重管理しない。新たなInspectorへのシェーダーのアタッチは不要。
 
 ## 数式と変数
 
@@ -144,7 +144,7 @@ CSVに `pressure_solver` と `pressure_iterations` を追加した。既存の `
 
 ## 検証
 
-`Assets/Main/Editor/Checks/LinearSolverChecks.cs` にGPU上の既知解テストを追加した。3、513、65,793未知数でPCG、Jacobi、非ゼロ初期値、ゼロ右辺、既に正解の初期値、真の残差、多段リダクションを確認する。2×2×2の閉領域で、流体側の対角・隣接係数もCPUで計算した期待値と照合する。
+`Assets/Scripts/Editor/Checks/LinearSolverChecks.cs` にGPU上の既知解テストを追加した。3、513、65,793未知数でPCG、Jacobi、非ゼロ初期値、ゼロ右辺、既に正解の初期値、真の残差、多段リダクションを確認する。2×2×2の閉領域で、流体側の対角・隣接係数もCPUで計算した期待値と照合する。
 
 Core整理時の再確認では、既知解テストは通過したが、圧力行列の対角成分で期待値3.01に対し6.01が返る不一致を確認した。この圧力チェックはセッションの接続・寿命チェックから分離して残している。今回、計算側のHLSLは変更していない。
 

@@ -1,0 +1,224 @@
+#ifndef SWE_FFT_FUNCTIONS_INCLUDED
+#define SWE_FFT_FUNCTIONS_INCLUDED
+
+#include "Assets/Scripts/Math/LinearSampler.hlsl"
+
+Texture2D<float4> FFT_DispLOD0; SamplerState samplerFFT_DispLOD0;
+Texture2D<float4> FFT_DispLOD1; SamplerState samplerFFT_DispLOD1;
+Texture2D<float4> FFT_DispLOD2; SamplerState samplerFFT_DispLOD2;
+
+Texture2D<float> TerrainHeightMap; SamplerState samplerTerrainHeightMap;
+
+Texture2D<float4> _SweStateRead;
+float _SweFftBlendWidth;
+
+// ==========================================================
+// 1. 深度計算 (DepthFunc)
+// ==========================================================
+void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, out float3 SeabedWorldPos, out float TrueWaterDepth) {
+    float2 ndc_xy = ScreenUV * 2.0 - 1.0;
+    
+    #if UNITY_UV_STARTS_AT_TOP
+    ndc_xy.y = -ndc_xy.y;
+    #endif
+
+    float4 ndc = float4(ndc_xy, RawDepth, 1.0);
+    float4 worldPos = mul(UNITY_MATRIX_I_VP, ndc);
+    SeabedWorldPos = worldPos.xyz / worldPos.w;
+
+    TrueWaterDepth = max(0.0, WaterSurfaceWorldPos.y - SeabedWorldPos.y);
+}
+
+// ==========================================================
+// 3. FFT・SWEの結合処理 (SWEFFTFunc)
+// ==========================================================
+void GetFFTDisplacement_float(
+    float3 WorldPos, 
+    float Size0, float Size1, float Size2, 
+    out float3 OutDisplacement)
+{
+    float2 uv0 = WorldPos.xz / Size0;
+    float2 uv1 = WorldPos.xz / Size1;
+    float2 uv2 = WorldPos.xz / Size2;
+
+    float dist = distance(_WorldSpaceCameraPos, WorldPos);
+
+    float4 d2 = FFT_DispLOD2.SampleLevel(samplerFFT_DispLOD2, uv2, 0);
+    float3 totalDisp = float3(d2.x, d2.y, d2.z);
+
+    float blend1 = 1.0 - saturate((dist - 400.0) / 100.0); 
+    if (blend1 > 0.0) {
+        float4 d1 = FFT_DispLOD1.SampleLevel(samplerFFT_DispLOD1, uv1, 0);
+        totalDisp += float3(d1.x, d1.y, d1.z) * blend1;
+    }
+
+    float blend0 = 1.0 - saturate((dist - 100.0) / 50.0);
+    if (blend0 > 0.0) {
+        float4 d0 = FFT_DispLOD0.SampleLevel(samplerFFT_DispLOD0, uv0, 0);
+        totalDisp += float3(d0.x, d0.y, d0.z) * blend0;
+    }
+
+    OutDisplacement = totalDisp;
+}
+
+void GetFFTNormal_float(
+    float3 WorldPos, 
+    float Size0, float Size1, float Size2, 
+    out float3 OutNormal)
+{
+    float delta = 0.1; 
+
+    float3 dispCenter, dispX, dispZ;
+    GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, dispCenter);
+    GetFFTDisplacement_float(WorldPos + float3(delta, 0, 0), Size0, Size1, Size2, dispX);
+    GetFFTDisplacement_float(WorldPos + float3(0, 0, delta), Size0, Size1, Size2, dispZ);
+
+    float3 pCenter = WorldPos + dispCenter;
+    float3 pRight = WorldPos + float3(delta, 0, 0) + dispX;
+    float3 pForward = WorldPos + float3(0, 0, delta) + dispZ;
+
+    float3 tangent = pRight - pCenter;
+    float3 bitangent = pForward - pCenter;
+
+    OutNormal = normalize(cross(bitangent, tangent));
+}
+
+void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, float CurrentGridSize, out float3 MorphedPos) {
+    float targetGridSize = CurrentGridSize * 4.0;
+    
+    float2 localXZ = WorldPos.xz - ObjectPos.xz;
+    float2 snappedLocalXZ = round(localXZ / targetGridSize) * targetGridSize;
+    
+    float3 targetPos = float3(ObjectPos.x + snappedLocalXZ.x, WorldPos.y, ObjectPos.z + snappedLocalXZ.y);
+    
+    float dist = max(abs(localXZ.x), abs(localXZ.y));
+    float morphStart = (MeshSize * 0.5) * 0.8; 
+    float morphAlpha = saturate((dist - morphStart) / ((MeshSize * 0.5) - morphStart));
+    
+    MorphedPos = lerp(WorldPos, targetPos, morphAlpha);
+}
+
+float GetSweFftBlendWeight(float2 localPos, float domainSize, float cellSize) {
+    // 矩形の内側を正とした符号付き距離。混合帯を境界の両側へ広げる。
+    float2 edge = abs(localPos - domainSize * 0.5f) - domainSize * 0.5f;
+    float insideDistance = -(length(max(edge, 0.0f)) + min(max(edge.x, edge.y), 0.0f));
+    float width = max(_SweFftBlendWidth, cellSize);
+    return smoothstep(-width, width, insideDistance);
+}
+
+float2 ClampSweSamplePosition(float2 localPos, float domainSize, float cellSize) {
+    // 端のセル中心で止め、領域外へSWE値を外挿しない。
+    return clamp(localPos, cellSize * 0.5f, domainSize - cellSize * 0.5f);
+}
+
+// --- 統合海洋の頂点位置を決定 ---
+void GetUnifiedOcean_float(
+    float3 WorldPos, float Size0, float Size1, float Size2,
+    float sweWidth_In, float dx_swe_In, float2 swe_world_offset_In, 
+    out float3 OutPosition)
+{
+    // FFT領域の波高
+    float3 fftDisp = float3(0.0f, 0.0f, 0.0f);
+    GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, fftDisp);
+    
+    float2 localPos = WorldPos.xz - swe_world_offset_In;
+    float sweTotalSize = sweWidth_In * dx_swe_In;
+    float3 fftPos = WorldPos + fftDisp;
+    float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
+    if (blendWeight <= 0.0f)
+    {
+        OutPosition = fftPos;
+        return;
+    }
+
+    float2 gridPos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
+    float2 texelPos = gridPos - 0.5;
+    
+    float sweDepth = SampleBilinear(_SweStateRead, texelPos, sweWidth_In).x;
+    float terrainY = SampleBilinear(TerrainHeightMap, texelPos, sweWidth_In).r;
+
+    float absoluteSweHeight = terrainY + sweDepth;
+
+    // 陸地との境界で水が不自然に盛り上がるのを防ぐため、浅瀬では地形を少し沈み込ませてごまかす。
+    float sink_offset = smoothstep(0.01f, 0.00f, sweDepth) * 0.05f;
+    absoluteSweHeight -= sink_offset;
+
+    float altitude_fade = 1.0f - smoothstep(0.0f, 1.0f, terrainY);
+    float fft_blend = smoothstep(0.01f, 0.1f, sweDepth) * altitude_fade;
+    absoluteSweHeight += fftDisp.y * fft_blend;
+
+    float3 swePos = float3(WorldPos.x + fftDisp.x * fft_blend,
+        absoluteSweHeight, WorldPos.z + fftDisp.z * fft_blend);
+    OutPosition = lerp(fftPos, swePos, blendWeight);
+}
+
+// --- 統合海洋の泡の量を決定 ---
+void GetUnifiedFoam_float(
+    float3 WorldPos, 
+    float Size0, float Size1, float Size2,
+    float sweWidth_In, float dx_swe_In, float2 swe_world_offset_In, 
+    out float OutFoam)
+{
+    float2 localPos = WorldPos.xz - swe_world_offset_In;
+    float sweTotalSize = sweWidth_In * dx_swe_In;
+    float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
+
+    // SWEの内側ではFFTの泡を重ねない。不要なFFTサンプルも省く。
+    float fft_foam = 0.0f;
+    if (blendWeight < 1.0f) {
+        float delta = 0.5f;
+        float3 dispX, dispZ, dispCenter;
+        GetFFTDisplacement_float(WorldPos + float3(delta, 0.0f, 0.0f), Size0, Size1, Size2, dispX);
+        GetFFTDisplacement_float(WorldPos + float3(0.0f, 0.0f, delta), Size0, Size1, Size2, dispZ);
+        GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, dispCenter);
+        float jacobian = (dispX.x - dispCenter.x + dispZ.z - dispCenter.z) / delta;
+        fft_foam = 1.0f - smoothstep(-0.8f, -0.3f, jacobian);
+    }
+
+    // SWE領域の泡
+    float terrainY = 0.0f;
+    float sweFoam = 0.0f;
+    float sweDepth = 0.0f;
+
+    if (blendWeight > 0.0f) {
+        float2 gridPos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
+        float2 texelPos = gridPos - 0.5;
+        
+        float4 sweState = SampleBilinear(_SweStateRead, texelPos, sweWidth_In);
+        terrainY = SampleBilinear(TerrainHeightMap, texelPos, sweWidth_In).r;
+
+        sweDepth = sweState.x;
+        sweFoam = sweState.w;
+    }
+
+    float base_foam = saturate(lerp(fft_foam, sweFoam, blendWeight));
+    float intersection_foam = 0.0f;
+    if (blendWeight > 0.0f) {
+        // 描画済みの水面位置を使い、FFT変位を二重に足さない。
+        // 岸の白い帯は浅い水深のごく狭い範囲に留める。
+        float waterDepth = WorldPos.y - terrainY;
+        float foamIn = smoothstep(0.015f, 0.04f, waterDepth);
+        float foamOut = 1.0f - smoothstep(0.06f, 0.25f, waterDepth);
+        intersection_foam = 0.65f * foamIn * foamOut * blendWeight;
+    }
+
+    float final_foam = max(base_foam, intersection_foam);
+
+    if (blendWeight > 0.0f) {
+        float dry_cutoff = smoothstep(0.001f, 0.005f, sweDepth);
+        final_foam *= lerp(1.0f, dry_cutoff, blendWeight);
+    }
+
+    OutFoam = final_foam;
+}
+
+void GetPanoramicUV_float(float3 ReflectionDir, out float2 PanoramicUV) {
+    float3 dir = normalize(ReflectionDir);
+    
+    float u = atan2(dir.x, dir.z) / (2.0 * PI) + 0.5;
+    float v = asin(dir.y) / PI + 0.5;
+    
+    PanoramicUV = float2(u, v);
+}
+
+#endif

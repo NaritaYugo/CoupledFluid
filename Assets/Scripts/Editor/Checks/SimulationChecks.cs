@@ -1,0 +1,210 @@
+using System;
+using System.Reflection;
+using FluidSimulation;
+using UnityEditor;
+using UnityEngine;
+
+// シリアライズと所有関係を確認する小規模な回帰チェック。性能測定には使わない。
+public static class SimulationChecks
+{
+    [MenuItem("REIMU/Check C# Settings")]
+    public static void CheckSettings()
+    {
+        var obj = new GameObject("Settings check");
+        obj.SetActive(false);
+        try
+        {
+            var manager = obj.AddComponent<SimulationManager>();
+            var settings = new OceanSimulationSettings();
+            settings.Domain.ParticleCapacity = 1234;
+            settings.Pressure.Iterations = 7;
+            settings.Surface.ParticleRadius = 0.37f;
+            settings.Diagnostics.Record = true;
+            Set(manager, "settings", settings);
+            Invoke(manager, "OnValidate");
+            Require(ReferenceEquals(Get<OceanSimulationSettings>(manager, "settings"), settings),
+                "Validation replaced the scene settings.");
+            settings.Pressure.Iterations = 9;
+            Invoke(manager, "OnValidate");
+            Require(Get<OceanSimulationSettings>(manager, "settings").Pressure.Iterations == 9,
+                "Validation overwrote existing settings.");
+            var copy = settings.Copy();
+            copy.Domain.ParticleCapacity = 88;
+            Require(settings.Domain.ParticleCapacity == 1234, "Settings snapshot shares mutable data.");
+            copy.Domain.SweCellsPerMeter = 0;
+            bool rejected = false;
+            try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
+            Require(rejected, "Invalid grid settings were accepted.");
+
+            // SWEだけの解像度変更がAPIC粒子容量の検証に影響しないことを確認する。
+            var resolution = new OceanSimulationSettings();
+            resolution.Domain.SweCellsPerMeter = 4;
+            resolution.Validate();
+            resolution.Domain.ApicCellsPerMeter = 2;
+            resolution.Validate();
+            resolution.Domain.ParticleCapacity = int.MaxValue;
+            string sizeError = null;
+            try { resolution.Validate(); } catch (ArgumentException error) { sizeError = error.Message; }
+            Require(sizeError != null && sizeError.Contains("APIC粒子バッファ"),
+                "Oversized APIC particle buffer did not identify the resource causing the failure.");
+
+            var fft = obj.AddComponent<FftManager>();
+            JsonUtility.FromJsonOverwrite("{\"settingsVersion\":0,\"resolution\":512,\"windSpeed\":17,\"domainSizes\":[12,48,192]}", fft);
+            Invoke(fft, "EnsureSettings");
+            var fftSettings = Get<FftOceanSettings>(fft, "settings");
+            Require(fftSettings.resolution == 512 && fftSettings.windSpeed == 17 && fftSettings.domainSizes[2] == 192,
+                "Legacy FFT settings did not migrate.");
+            var fftCopy = fftSettings.Copy();
+            fftCopy.domainSizes[0] = 999;
+            Require(fftSettings.domainSizes[0] == 12, "FFT snapshot shares its array.");
+            Debug.Log("REIMU settings, snapshot and FFT migration checks passed.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(obj); }
+    }
+
+    // 隔離したEditorプロジェクトで -executeMethod SimulationChecks.RunBatch を指定して実行する。
+    public static void RunBatch()
+    {
+        try { CheckSettings(); }
+        catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); return; }
+        SessionState.SetBool("REIMU.RefactorSmoke", true);
+        EditorApplication.EnterPlaymode();
+    }
+
+    [InitializeOnLoadMethod]
+    private static void Register() => EditorApplication.update += RunWhenPlaying;
+
+    private static void RunWhenPlaying()
+    {
+        if (!SessionState.GetBool("REIMU.RefactorSmoke", false) || !EditorApplication.isPlaying) return;
+        SessionState.SetBool("REIMU.RefactorSmoke", false);
+        int errors = 0;
+        Application.LogCallback onLog = (message, stack, type) =>
+        { if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) errors++; };
+        Application.logMessageReceived += onLog;
+        try
+        {
+            var settings = new OceanSimulationSettings();
+            settings.Domain.Length = new Vector3Int(8, 8, 16);
+            settings.Domain.SweCellsPerMeter = 1;
+            settings.Domain.ApicCellsPerMeter = 1;
+            settings.Domain.ParticleCapacity = 64;
+            settings.Pressure.Iterations = 2;
+            var swe = Load("SweSolver"); var apic = Load("ApicSolver");
+            CheckParticleDrawArgs(apic);
+            CheckComponentLifecycle(settings, swe, apic);
+            using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, Load("FFTSolver")))
+            {
+                // 二つのセッションはシェーダーアセットを共有するが、実行状態とバッファは別々に持つ
+                using (var first = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
+                using (var second = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.right * 50, null, null, null))
+                {
+                    first.Tick(0, 0, Vector3.zero, default);
+                    first.Tick(0.01f, 0.01f, Vector3.zero, default);
+                    uint[] idleDrawArgs = new uint[4];
+                    var stateObject = Get<object>(first, "state");
+                    var buffersObject = Get<object>(stateObject, "buffers");
+                    Get<ComputeBuffer>(buffersObject, "particleDrawArgs").GetData(idleDrawArgs);
+                    Require(idleDrawArgs[0] == 0 && idleDrawArgs[1] == 1,
+                        "An empty APIC region still submitted particles for SSFR.");
+                    second.Tick(0.01f, 0.01f, Vector3.right * 50, default);
+                    first.Tick(0.01f, 0.01f, Vector3.right, default);
+                    Require(first.WorldOffset != second.WorldOffset, "Sessions share their tracking state.");
+                    second.Dispose(); second.Dispose();
+                    first.Tick(0.01f, 0.01f, Vector3.right, default);
+                }
+                // 診断用の読み戻しを含むリソースを解放した後、再生成できることを確認する
+                settings.Diagnostics.Record = true;
+                settings.Diagnostics.Warmup = 0;
+                settings.Pressure.Method = LinearSolverMethod.Jacobi;
+                using (var recreated = new OceanSimulation(settings, swe, apic, fft, 0, Vector3.zero, null, null, null))
+                    recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
+            }
+            Require(errors == 0, "GPU smoke check logged errors.");
+            Debug.Log("REIMU runtime checks passed: rectangular domain, two sessions, scrolling, repeated disposal, recreation, diagnostic readback.");
+            EditorApplication.Exit(0);
+        }
+        catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); }
+        finally { Application.logMessageReceived -= onLog; }
+    }
+
+    private static void CheckParticleDrawArgs(ComputeShader asset)
+    {
+        var shader = UnityEngine.Object.Instantiate(asset);
+        using var dispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
+        using var drawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
+        try
+        {
+            int kernel = shader.FindKernel("SetupDispatchArgs");
+            shader.SetBuffer(kernel, "_ParticleDispatchArgs", dispatchArgs);
+            shader.SetBuffer(kernel, "_ParticleDrawArgs", drawArgs);
+            foreach (uint count in new uint[] { 0, 5 })
+            {
+                dispatchArgs.SetData(new uint[] { count, 1, 1 });
+                shader.Dispatch(kernel, 1, 1, 1);
+                var output = new uint[4];
+                drawArgs.GetData(output);
+                Require(output[0] == count * 6 && output[1] == 1 &&
+                    output[2] == 0 && output[3] == 0,
+                    "SSFR draw arguments did not follow the active particle count.");
+            }
+        }
+        finally { UnityEngine.Object.Destroy(shader); }
+    }
+
+    private static void CheckComponentLifecycle(OceanSimulationSettings settings, ComputeShader swe, ComputeShader apic)
+    {
+        var obj = new GameObject("Component lifecycle check");
+        obj.SetActive(false);
+        var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+        try
+        {
+            var grid = obj.AddComponent<OceanGridGenerator>();
+            grid.resolution = 8;
+            var fft = obj.AddComponent<FftManager>();
+            Set(fft, "settingsVersion", 1);
+            Set(fft, "settings", new FftOceanSettings { resolution = 8 });
+            Set(fft, "fftShader", Load("FFTSolver"));
+            var manager = obj.AddComponent<SimulationManager>();
+            Set(manager, "settings", settings);
+            Set(manager, "sweCS", swe); Set(manager, "apicCS", apic);
+            Set(manager, "oceanGrid", grid); Set(manager, "fftOceanMaterial", material);
+            manager.fftOcean = fft; manager.trackTarget = obj.transform;
+            obj.SetActive(true);
+            var renderers = obj.GetComponentsInChildren<MeshRenderer>();
+            Require(renderers.Length == 4 && renderers[0].sharedMaterial != material,
+                "Grid must use the session's material copy.");
+            var simulation = Get<OceanSimulation>(manager, "simulation");
+            simulation.SetWaterVisibility(true, false);
+            foreach (var renderer in renderers)
+                Require(!renderer.enabled, "A hidden SWE/FFT renderer is still enabled.");
+            simulation.SetWaterVisibility(true, true);
+            foreach (var renderer in renderers)
+                Require(renderer.enabled, "A SWE/FFT renderer did not restore its visibility.");
+            manager.enabled = false;
+            Require(!renderers[0].enabled, "Released buffers are still being rendered.");
+            manager.enabled = true;
+            Require(renderers[0].enabled && Get<OceanSimulation>(manager, "simulation") != null,
+                "Re-enabling the component did not recreate its session.");
+            obj.SetActive(false);
+        }
+        finally { UnityEngine.Object.Destroy(obj); UnityEngine.Object.Destroy(material); }
+    }
+
+    private static ComputeShader Load(string name)
+    {
+        string path = name switch
+        {
+            "ApicSolver" => "Assets/Scripts/Solvers/Apic/ApicSolver.compute",
+            "SweSolver" => "Assets/Scripts/Solvers/Swe/SweSolver.compute",
+            "FftSolver" => "Assets/Scripts/Solvers/Fft/FftSolver.compute",
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown compute shader")
+        };
+        return AssetDatabase.LoadAssetAtPath<ComputeShader>(path);
+    }
+    private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(target);
+    private static void Set(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
+    private static void Invoke(object target, string name) => target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, null);
+    private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+}
+

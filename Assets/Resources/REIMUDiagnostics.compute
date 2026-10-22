@@ -4,7 +4,7 @@
 #pragma kernel ClearEvents
 #pragma kernel SumProjectedGrid
 
-#include "Assets/Main/Solvers/Shared/CsCommon.hlsl"
+#include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 
 Texture2D<float4> _SweState;
 StructuredBuffer<ApicParticle> _Particles;
