@@ -12,6 +12,7 @@ namespace FluidSimulation
         public readonly ApicKernels apicKernels;
         public readonly SimulationBuffers buffers;
         public readonly SimulationTextures textures;
+        public readonly GpuGridWork apicWork;
         public readonly float dxSwe, dxApic;
         public readonly Vector2Int sweGridRes;
         public readonly Vector3Int apicGridRes;
@@ -38,8 +39,9 @@ namespace FluidSimulation
                 apicCS = UnityEngine.Object.Instantiate(apic);
                 sweKernels = new SweKernels(sweCS);
                 apicKernels = new ApicKernels(apicCS);
-                textures = new SimulationTextures(apicGridRes, sweGridRes);
+                textures = new SimulationTextures(apicGridRes, sweGridRes, settings.Domain.ParticleCapacity);
                 buffers = new SimulationBuffers(settings.Domain.ParticleCapacity);
+                apicWork = new GpuGridWork(new Vector3Int(apicGridRes.x, apicGridRes.z, apicGridRes.y));
                 BindGridConstants();
             }
             catch { Dispose(); throw; }
@@ -63,6 +65,7 @@ namespace FluidSimulation
             disposed = true;
             textures?.Dispose();
             buffers?.Dispose();
+            apicWork?.Dispose();
             UnityEngine.Object.Destroy(sweCS);
             UnityEngine.Object.Destroy(apicCS);
         }

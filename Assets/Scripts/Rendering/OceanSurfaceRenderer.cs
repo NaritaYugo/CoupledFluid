@@ -60,8 +60,23 @@ namespace FluidSimulation
             }
 
             UpdateScreenSpaceActivity(simulationAdvanced);
+            if (HasScreenSpaceParticles) PrepareSurfaceDensity();
             BindOceanMaterial();
             ActiveScreenSpace = this;
+        }
+
+        private void PrepareSurfaceDensity()
+        {
+            // 頂点6個×深度・厚みの2パスで繰り返していた質量の補間を、粒子ごとに一度だけ行う。
+            int kernel = state.apicKernels.PrepareSurfaceDensity;
+            var shader = state.apicCS;
+            shader.SetBuffer(kernel, "_ApicParticleRead", state.buffers.apicParticle);
+            shader.SetBuffer(kernel, "_ActiveParticleListRead", state.buffers.activeParticleList);
+            shader.SetBuffer(kernel, "_ActiveParticleCount", state.buffers.activeParticleCount);
+            shader.SetTexture(kernel, "_ApicCellMassRead", state.textures.cellMass);
+            shader.SetTexture(kernel, "_ApicSurfaceDensity", state.textures.apicSurfaceDensity);
+            shader.SetInt("_ApicSurfaceDensityWidth", state.textures.apicSurfaceDensity.width);
+            shader.DispatchIndirect(kernel, state.buffers.particleDispatchArgs);
         }
 
         private static void CopyAppearance(Material source, Material destination)

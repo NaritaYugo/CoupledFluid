@@ -1,27 +1,39 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace FluidSimulation
 {
-    // 最大波速を非同期で読み、次のフレームの更新回数を見積もる。
-    // 同期待ちは行わないため、未取得・古い結果には従来の見積もりを使う。
-    // 過去の観測からの予測なので、突発的な変化に対する厳密なCFL保証ではない。
+    // 非同期で得た波速から次の刻みを予測する。過去の観測なので厳密なCFL保証ではない。
     internal sealed class SweTimeStep : IDisposable
     {
         private const float Cfl = 0.2f;
         private const float SampleSafetyFactor = 1.5f;
-        private const int MaxSampleAgeFrames = 3;
-
-        // 既存の昇華量と境界減衰の換算にも使う基準。通常時のSWE刻みには固定しない。
-        private static readonly float ReferenceSignalSpeed = Mathf.Sqrt(9.81f * 50f) + 15f;
-        private static readonly float MinimumSignalSpeed = Mathf.Sqrt(9.81f * SimulationState.MaxInitialWaterDepth) + 15f;
+        private const float MaxSampleAgeSeconds = 0.5f;
+        private const float Gravity = 9.81f;
+        private static readonly float ReferenceSignalSpeed = Mathf.Sqrt(Gravity * 50f) + 15f;
+        private static readonly float MinimumWaveSpeed = Mathf.Sqrt(Gravity * SimulationState.MaxInitialWaterDepth);
 
         private readonly SimulationState state;
+        private readonly Queue<InputStep> unobservedInputs = new();
         private AsyncGPUReadbackRequest request;
         private bool pending, hasSample;
-        private int requestFrame, sampleFrame;
-        private float measuredSignalSpeed;
+        private double simulatedTime, requestTime, sampleTime;
+        private float measuredWaveSpeed, fallbackSignalSpeed;
+
+        public float MeasuredSignalSpeed { get; private set; }
+        public float PredictedSignalSpeed { get; private set; }
+        public float InputSpeedMargin { get; private set; }
+        public float SampleAge { get; private set; }
+
+        private readonly struct InputStep
+        {
+            public readonly double Time;
+            public readonly float Speed, Blend;
+            public InputStep(double time, float speed, float blend)
+            { Time = time; Speed = speed; Blend = blend; }
+        }
 
         public SweTimeStep(SimulationState state)
         {
@@ -32,28 +44,57 @@ namespace FluidSimulation
             shader.SetBuffer(state.sweKernels.ReduceSignalSpeed, "_SweSignalSpeed", state.buffers.sweSignalSpeed);
         }
 
-        public int GetSubsteps(float frameDeltaTime, float inputVelocityIncrease)
+        public int GetSubsteps(float frameDeltaTime, float inputTargetSpeed, float inputBlend)
         {
             if (pending && request.done)
             {
                 pending = false;
-                hasSample = !request.hasError;
-                if (hasSample)
+                if (!request.hasError)
                 {
-                    measuredSignalSpeed = request.GetData<float>()[0];
-                    sampleFrame = requestFrame;
-                    if (!float.IsFinite(measuredSignalSpeed))
+                    Vector2 measured = request.GetData<Vector2>()[0];
+                    if (!float.IsFinite(measured.x) || !float.IsFinite(measured.y))
                         throw new InvalidOperationException("SWEの水深・運動量に有限でない値が含まれています。");
+                    MeasuredSignalSpeed = measured.x;
+                    measuredWaveSpeed = measured.y;
+                    sampleTime = requestTime;
+                    hasSample = true;
+                    // 観測に含まれる入力は捨て、二重に見積もらない。
+                    while (unobservedInputs.Count > 0 && unobservedInputs.Peek().Time <= sampleTime)
+                        unobservedInputs.Dequeue();
                 }
             }
 
-            // 観測は過去の状態なので余裕を持たせる。マウスで今から加える速度も先に考慮する。
-            float speedBound = Mathf.Max(MinimumSignalSpeed, measuredSignalSpeed * SampleSafetyFactor);
-            if (!hasSample || Time.frameCount - sampleFrame > MaxSampleAgeFrames)
-                speedBound = Mathf.Max(speedBound, ReferenceSignalSpeed);
-            speedBound += Mathf.Max(0, inputVelocityIncrease) * SampleSafetyFactor;
-            return CountSubsteps(frameDeltaTime, state.dxSwe, speedBound);
+            SampleAge = hasSample ? (float)(simulatedTime - sampleTime) : 0;
+            float waveSpeed = Mathf.Max(MinimumWaveSpeed, measuredWaveSpeed);
+            float baseSpeed = Mathf.Max(MinimumWaveSpeed, MeasuredSignalSpeed);
+            float speed = baseSpeed;
+            simulatedTime += frameDeltaTime;
+            if (SystemInfo.supportsAsyncGPUReadback)
+            {
+                if (inputBlend > 0) unobservedInputs.Enqueue(new InputStep(simulatedTime, inputTargetSpeed, inputBlend));
+                foreach (var input in unobservedInputs)
+                    speed = AfterInput(speed, waveSpeed, input.Speed, input.Blend);
+            }
+            else
+            {
+                // 読み戻し非対応時は直前の予測を引き継ぐ。入力履歴は確保しない。
+                speed = AfterInput(Mathf.Max(speed, fallbackSignalSpeed), waveSpeed, inputTargetSpeed, inputBlend);
+                fallbackSignalSpeed = speed;
+            }
+
+            float fallback = !hasSample || SampleAge > MaxSampleAgeSeconds ? ReferenceSignalSpeed : 0;
+            // 重力による増速は予測の余裕であり、衝撃まで保証する上限ではない。
+            float ageMargin = Gravity * SampleAge;
+            float baseBound = Mathf.Max(baseSpeed * SampleSafetyFactor + ageMargin, fallback);
+            PredictedSignalSpeed = Mathf.Max(speed * SampleSafetyFactor + ageMargin, fallback);
+            InputSpeedMargin = Mathf.Max(0, PredictedSignalSpeed - baseBound);
+            return CountSubsteps(frameDeltaTime, state.dxSwe, PredictedSignalSpeed);
         }
+
+        // 操作範囲外の水は元の速度を保ち、範囲内はマウス速度との凸結合になる。
+        // そのため入力の上限も加算ではなく同じ補間で更新でき、目標速度以上へ積み上がらない。
+        private static float AfterInput(float signalSpeed, float waveSpeed, float targetSpeed, float blend)
+            => Mathf.Max(signalSpeed, Mathf.Lerp(signalSpeed, targetSpeed + waveSpeed, blend));
 
         public static int GetReferenceSubsteps(float frameDeltaTime, float cellSize)
             => CountSubsteps(frameDeltaTime, cellSize, ReferenceSignalSpeed);
@@ -74,7 +115,7 @@ namespace FluidSimulation
             shader.Dispatch(state.sweKernels.MeasureSignalSpeed, groups.x, groups.y, 1);
             shader.Dispatch(state.sweKernels.ReduceSignalSpeed, 1, 1, 1);
             request = AsyncGPUReadback.Request(state.buffers.sweSignalSpeed);
-            requestFrame = Time.frameCount;
+            requestTime = simulatedTime;
             pending = true;
         }
 

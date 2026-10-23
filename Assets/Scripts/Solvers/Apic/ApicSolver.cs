@@ -4,7 +4,28 @@ namespace FluidSimulation
     internal sealed class ApicSolver
     {
         private readonly SimulationState state;
-        public ApicSolver(SimulationState state) { this.state = state; }
+        private bool gridInitialized;
+        public ApicSolver(SimulationState state)
+        {
+            this.state = state;
+            var shader = state.apicCS;
+            var kernels = state.apicKernels;
+            var work = state.apicWork;
+            foreach (int kernel in new[] { kernels.ClearApicGrid, kernels.ClearApicVelocities,
+                kernels.ClearPressureGrid, kernels.NormalizeVel, kernels.Divergence,
+                kernels.ClassifyPressureCells, kernels.BuildPressureMatrix, kernels.ProjectFaces })
+                work.Bind(shader, kernel);
+            shader.SetInts("_GridTileSize", work.TileSize.x, work.TileSize.y, work.TileSize.z);
+            shader.SetTexture(kernels.P2G, "_GridTileMask", work.TileMask);
+            foreach (int kernel in new[] { kernels.ClearGridWork, kernels.CompactGridTiles })
+            {
+                shader.SetTexture(kernel, "_GridTileMask", work.TileMask);
+                shader.SetBuffer(kernel, "_GridTileCount", work.Counter);
+            }
+            shader.SetTexture(kernels.CompactGridTiles, "_GridTiles", work.Tiles);
+            shader.SetBuffer(kernels.FinishGridWork, "_GridWorkArgs", work.Arguments);
+            shader.SetBuffer(kernels.FinishGridWork, "_GridTileCount", work.Counter);
+        }
 
         public void BindWaves()
         {
@@ -34,14 +55,28 @@ namespace FluidSimulation
             state.apicCS.SetTexture(clearPressure, "_ApicDivergence", state.textures.divergence);
             state.apicCS.SetTexture(clearPressure, "_ApicRawDivergence", state.textures.rawDivergence);
             state.apicCS.SetTexture(clearPressure, "_ApicPressureWrite", state.textures.pressure);
-            state.apicCS.Dispatch(state.apicKernels.ClearApicGrid,
-                (state.apicGridRes.x + 8) / 8, (state.apicGridRes.z + 8) / 8,
-                (state.apicGridRes.y + 8) / 8);
-            state.apicCS.Dispatch(clearVelocity,
-                (state.apicGridRes.x + 8) / 8, (state.apicGridRes.z + 8) / 8,
-                (state.apicGridRes.y + 8) / 8);
-            state.apicCS.Dispatch(clearPressure, tgApic.x, tgApic.y, tgApic.z);
-
+            state.apicCS.SetTexture(clearPressure, "_PressureCellType", state.textures.pressureCellType);
+            if (!gridInitialized)
+            {
+                // 未使用領域も最初だけ明示的にゼロにする。以降は前回の活動タイルを消去する。
+                state.apicCS.DisableKeyword("GRID_WORK_ACTIVE");
+                state.apicCS.Dispatch(clearGrid, (state.apicGridRes.x + 8) / 8,
+                    (state.apicGridRes.z + 8) / 8, (state.apicGridRes.y + 8) / 8);
+                state.apicCS.Dispatch(clearVelocity, (state.apicGridRes.x + 8) / 8,
+                    (state.apicGridRes.z + 8) / 8, (state.apicGridRes.y + 8) / 8);
+                state.apicCS.Dispatch(clearPressure, tgApic.x, tgApic.y, tgApic.z);
+                state.apicCS.EnableKeyword("GRID_WORK_ACTIVE");
+                gridInitialized = true;
+            }
+            else
+            {
+                state.apicWork.Dispatch(state.apicCS, clearGrid);
+                state.apicWork.Dispatch(state.apicCS, clearVelocity);
+                state.apicWork.Dispatch(state.apicCS, clearPressure);
+            }
+            var tiles = state.apicWork.TileSize;
+            state.apicCS.Dispatch(state.apicKernels.ClearGridWork,
+                (tiles.x + 7) / 8, (tiles.y + 7) / 8, (tiles.z + 7) / 8);
         }
 
         public void Advect(int tgParticles)
@@ -80,14 +115,18 @@ namespace FluidSimulation
             state.apicCS.SetBuffer(state.apicKernels.P2G, "_ApicParticleRead", state.buffers.apicParticle);
             state.apicCS.DispatchIndirect(state.apicKernels.P2G, state.buffers.particleDispatchArgs);
 
+            // P2Gで印を付けたタイルを詰め、今フレームの格子・線形代数の間接引数を作る。
+            var tiles = state.apicWork.TileSize;
+            state.apicCS.Dispatch(state.apicKernels.CompactGridTiles,
+                (tiles.x + 7) / 8, (tiles.y + 7) / 8, (tiles.z + 7) / 8);
+            state.apicCS.Dispatch(state.apicKernels.FinishGridWork, 1, 1, 1);
+
             // 手順9: APIC速度の正規化と発散の計算
             // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
             BindAccumulationReads(state.apicKernels.NormalizeVel, false);
             BindVelocityTextures(state.apicKernels.NormalizeVel);
             state.apicCS.SetTexture(state.apicKernels.NormalizeVel, "TerrainHeightMap", state.terrainHeightMap);
-            state.apicCS.Dispatch(state.apicKernels.NormalizeVel,
-                (state.apicGridRes.x + 8) / 8, (state.apicGridRes.z + 8) / 8,
-                (state.apicGridRes.y + 8) / 8);
+            state.apicWork.Dispatch(state.apicCS, state.apicKernels.NormalizeVel);
 
             state.apicCS.SetTexture(state.apicKernels.Divergence, "TerrainHeightMap", state.terrainHeightMap);
             BindVelocityReads(state.apicKernels.Divergence);
@@ -95,7 +134,7 @@ namespace FluidSimulation
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
             state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweStateRead", state.textures.sweStateRead);
-            state.apicCS.Dispatch(state.apicKernels.Divergence, tgApic.x, tgApic.y, tgApic.z);
+            state.apicWork.Dispatch(state.apicCS, state.apicKernels.Divergence);
 
         }
 

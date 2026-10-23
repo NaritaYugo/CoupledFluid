@@ -117,6 +117,7 @@ namespace FluidSimulation
     public sealed class InteractionSettings
     {
         public float Radius = 3f;
+        [Tooltip("水の速度をマウス速度へ近づける速さ（1/秒）。負の値では逆向きに動かす。")]
         public float Force = 3f;
     }
 

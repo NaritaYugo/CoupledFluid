@@ -7,7 +7,8 @@ RWTexture3D<float4> _PressureCoefficients; // 対角成分と正のx・y・z方�
 float _PressureDiagonalShift;
 
 [numthreads(8, 8, 8)]
-void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
+void ClassifyPressureCells(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID) {
+    id = GridDispatchCell(id, group, local);
     if (any(id >= (uint3)_ApicGridRes)) return;
 
     if (IsObstacle(id)) {
@@ -20,7 +21,8 @@ void ClassifyPressureCells(uint3 id : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 8)]
-void BuildPressureMatrix(uint3 id : SV_DispatchThreadID) {
+void BuildPressureMatrix(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID) {
+    id = GridDispatchCell(id, group, local);
     if (any(id >= (uint3)_ApicGridRes)) return;
 
     if (_PressureCellTypeRead.Load(int4(id, 0)) != FLUID) {

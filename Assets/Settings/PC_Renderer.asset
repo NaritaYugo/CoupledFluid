@@ -96,3 +96,4 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   m_Active: 1
   screenSpaceShader: {fileID: 4800000, guid: a3c4bdb4f7ed49b69617e9be96073a45, type: 3}
+  screenTileShader: {fileID: 7200000, guid: da56a092249448d893418a40e2323936, type: 3}

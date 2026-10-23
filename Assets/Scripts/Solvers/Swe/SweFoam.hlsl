@@ -3,8 +3,11 @@
 
 #include "Assets/Scripts/Math/LinearSampler.hlsl"
 
-float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
-    float oldH, float newH, float speed, float2 vel, float alpha)
+Texture2D<float4> _SweFoamSourceRead;
+float _dtSweFoam;
+
+float SweFoamTarget(float2 gradient, float crestCurvature,
+    float rising, float newH, float speed, float alpha)
 {
     float dx = max(_dxSwe, 0.001f);
     
@@ -20,7 +23,6 @@ float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
         * smoothstep(0.15f, 0.7f, speed);
 
     // 浅く速い水を常時泡立てず、進んでいる波打ち際だけを発生源にする
-    float rising = max(0.0f, (newH - oldH) / max(_dtSwe, 1e-5f));
     float shoreForm = smoothstep(0.02f, 0.08f, newH)
         * (1.0f - smoothstep(0.18f, 0.4f, newH))
         * smoothstep(0.3f, 0.9f, speed)
@@ -30,28 +32,41 @@ float ComputeSweFoam(uint2 id, float2 gradient, float crestCurvature,
     crestForm *= sponge * sponge * wet;
     shoreForm *= alpha * wet;
 
-    float2 texelPos = float2(id) - vel * (_dtSwe / dx);
+    float formation = max(crestForm, shoreForm);
+    return 1.2f * smoothstep(0.1f, 0.55f, formation);
+}
+
+float ComputeSweFoam(uint2 id, float2 vel, float target, float shallowDecay, float newH, float dt)
+{
+    float dx = max(_dxSwe, 0.001f);
+    float2 texelPos = float2(id) - vel * (dt / dx);
     float advected = SampleBilinear(_SweStateRead, texelPos, _SweGridRes).w;
 
-    float formation = max(crestForm, shoreForm);
-    float coverage = smoothstep(0.1f, 0.55f, formation);
-
-    // 発生源から離れても即座に切らず、移流した泡を目標量へ徐々に近づける
-    // 目標量は加算しないので、波が続いても泡が無制限に積み上がらない
-    float target = 1.2f * coverage;
+    // 時間積算した発生量を使い、波打ち際の短い変化も取りこぼさない。
     float responseRate = 4.0f;
     if (target > advected) responseRate = 12.0f;
 
     // 薄い泡を先に消して、尾を引いた灰色の領域が広がらないようにする
     float decayRate = 0.65f + 1.2f * (1.0f - saturate(advected))
-        + 20.0f * (1.0f - smoothstep(0.0f, 0.05f, newH));
+        + shallowDecay;
 
     // dfoam/dt = responseRate * (target - foam) - decayRate * foam を解く
     float totalRate = responseRate + decayRate;
     float equilibrium = responseRate * target / totalRate;
-    float foam = lerp(equilibrium, advected, exp(-totalRate * _dtSwe));
-    if (newH < 0.01f) foam = max(0.0f, foam - _dtSwe * 5.0f);
+    float foam = lerp(equilibrium, advected, exp(-totalRate * dt));
+    if (newH < 0.01f) foam = max(0.0f, foam - dt * 5.0f);
     return foam;
+}
+
+// 流体本体とは別の刻みで更新する。水深と運動量はそのまま次の状態へ渡す。
+[numthreads(8, 8, 1)]
+void UpdateSweFoam(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= (uint2)_SweGridRes)) return;
+    SweCell cell = LoadSwe(id.xy);
+    // xy: 速度、z: 発生目標、w: 薄い水の減衰係数。それぞれの時間平均を使う。
+    float4 source = _SweFoamSourceRead.Load(int3(id.xy, 0)) / max(_dtSweFoam, 1e-6f);
+    cell.foam = ComputeSweFoam(id.xy, source.xy, source.z, source.w, cell.U.h, _dtSweFoam);
+    StoreSwe(id.xy, cell);
 }
 
 #endif

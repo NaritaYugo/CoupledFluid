@@ -4,6 +4,7 @@ namespace FluidSimulation
 {
     internal sealed class ApicKernels
     {
+        public readonly int PrepareSurfaceDensity, ClearGridWork, CompactGridTiles, FinishGridWork;
         public readonly int ClassifyPressureCells, BuildPressureMatrix, Advect, ClearApicGrid, ClearApicVelocities, ClearPressureGrid, P2G, NormalizeVel, Divergence, ProjectFaces, G2P, Condense, BuildActiveList, SetupDispatchArgs;
         public ApicKernels(ComputeShader shader)
         {
@@ -18,6 +19,10 @@ namespace FluidSimulation
             Divergence = RequiredKernel.Find(shader, "Divergence");
             ProjectFaces = RequiredKernel.Find(shader, "ProjectFaces");
             G2P = RequiredKernel.Find(shader, "G2P");
+            PrepareSurfaceDensity = RequiredKernel.Find(shader, "PrepareSurfaceDensity");
+            ClearGridWork = RequiredKernel.Find(shader, "ClearGridWork");
+            CompactGridTiles = RequiredKernel.Find(shader, "CompactGridTiles");
+            FinishGridWork = RequiredKernel.Find(shader, "FinishGridWork");
             Condense = RequiredKernel.Find(shader, "Condense");
 
             BuildActiveList = RequiredKernel.Find(shader, "BuildActiveList");

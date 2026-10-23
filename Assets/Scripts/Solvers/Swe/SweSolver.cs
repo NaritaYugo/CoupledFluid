@@ -3,8 +3,11 @@ namespace FluidSimulation
 {
     internal sealed class SweSolver : System.IDisposable
     {
+        private const int MaxFoamUpdatesPerFrame = 3;
         private readonly SimulationState state;
+        private float stepDeltaTime;
         private readonly SweTimeStep timeStep;
+        public SweTimeStep TimeStep => timeStep;
         public SweSolver(SimulationState state)
         {
             this.state = state;
@@ -14,13 +17,20 @@ namespace FluidSimulation
             state.sweCS.SetTexture(state.sweKernels.ClearIntermediates, "_DeltaHvScaled", state.textures.deltaHv);
         }
 
+        public WaterInteraction FilterInteraction(WaterInteraction interaction)
+            => state.settings.Interaction.Force != 0 && interaction.IntersectsGrid(state.worldOffset,
+                state.sweGridRes, state.dxSwe, state.settings.Interaction.Radius) ? interaction : default;
+
         public int PrepareTimeStep(float frameDeltaTime, WaterInteraction interaction)
         {
-            float inputVelocityIncrease = interaction.Active
-                ? interaction.Velocity.magnitude * Mathf.Abs(state.settings.Interaction.Force) * frameDeltaTime : 0;
-            int substeps = timeStep.GetSubsteps(frameDeltaTime, inputVelocityIncrease);
+            float inputBlend = interaction.Active
+                ? 1.0f - Mathf.Exp(-Mathf.Abs(state.settings.Interaction.Force) * frameDeltaTime) : 0;
+            float targetSpeed = interaction.Active ? interaction.Velocity.magnitude : 0;
+            state.sweCS.SetFloat("_MouseBlend", inputBlend);
+            int substeps = timeStep.GetSubsteps(frameDeltaTime, targetSpeed, inputBlend);
             int referenceSubsteps = SweTimeStep.GetReferenceSubsteps(frameDeltaTime, state.dxSwe);
-            state.sweCS.SetFloat("_dtSwe", frameDeltaTime / substeps);
+            stepDeltaTime = frameDeltaTime / substeps;
+            state.sweCS.SetFloat("_dtSwe", stepDeltaTime);
             state.sweCS.SetFloat("_dtSublimation", frameDeltaTime / referenceSubsteps);
             state.sweCS.SetFloat("_SweSpongeStepScale", (float)referenceSubsteps / substeps);
             return substeps;
@@ -61,6 +71,8 @@ namespace FluidSimulation
             state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "TerrainHeightMap", state.terrainHeightMap);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "TerrainHeightMap", state.terrainHeightMap);
             state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweOpticsWrite", state.textures.sweOptics);
+            state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweFoamSourceWrite", state.textures.sweFoamSource);
+            state.sweCS.SetTexture(state.sweKernels.UpdateFoam, "_SweFoamSourceRead", state.textures.sweFoamSource);
 
             bool hasFft = state.fftOcean != null && state.fftOcean.IsReady;
             state.sweCS.SetInt("_HasFftOptics", hasFft ? 1 : 0);
@@ -82,16 +94,34 @@ namespace FluidSimulation
                 state.sweCS.SetFloat("FFT_Size1", 1f);
                 state.sweCS.SetFloat("FFT_Size2", 1f);
             }
+            int foamUpdates = Mathf.Min(MaxFoamUpdatesPerFrame, subSteps);
+            int step = 0;
             state.sweCS.SetInt("_WriteSweOptics", 0);
-            for (int i = 0; i < subSteps; i++)
+            for (int foamStep = 0; foamStep < foamUpdates; foamStep++)
             {
-                if (i == subSteps - 1) state.sweCS.SetInt("_WriteSweOptics", 1);
-                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweStateRead", state.textures.sweStateRead);
-                state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweStateWrite", state.textures.sweStateWrite);
-                state.sweCS.Dispatch(state.sweKernels.UpdateSwe, tgSwe.x, tgSwe.y, 1);
-                state.SwapSweBuffers();
+                // 端数も含めて均等に区切り、泡の積分時間の合計を流体本体と一致させる。
+                int firstStep = step;
+                int endStep = (foamStep + 1) * subSteps / foamUpdates;
+                float foamDeltaTime = (endStep - step) * stepDeltaTime;
+                state.sweCS.SetInt("_ResetSweFoamSource", 1);
+                for (; step < endStep; step++)
+                {
+                    if (step == subSteps - 1) state.sweCS.SetInt("_WriteSweOptics", 1);
+                    if (step == firstStep + 1) state.sweCS.SetInt("_ResetSweFoamSource", 0);
+                    DispatchState(state.sweKernels.UpdateSwe, tgSwe);
+                }
+                state.sweCS.SetFloat("_dtSweFoam", foamDeltaTime);
+                DispatchState(state.sweKernels.UpdateFoam, tgSwe);
             }
             timeStep.Measure(tgSwe);
+        }
+
+        private void DispatchState(int kernel, Vector2Int groups)
+        {
+            state.sweCS.SetTexture(kernel, "_SweStateRead", state.textures.sweStateRead);
+            state.sweCS.SetTexture(kernel, "_SweStateWrite", state.textures.sweStateWrite);
+            state.sweCS.Dispatch(kernel, groups.x, groups.y, 1);
+            state.SwapSweBuffers();
         }
 
         public void Dispose() => timeStep.Dispose();

@@ -50,7 +50,8 @@ Shader "REIMU/SweFft"
         {
             Name "Forward"
             Tags { "LightMode"="UniversalForward" }
-            Blend SrcAlpha OneMinusSrcAlpha
+            // 背景との透過合成はシェーダー内で完了しており、出力アルファは常に1。
+            Blend Off
             // クリップマップの各リングは別Renderer。水面は不透明なので、近いリングの
             // 深度を書き、後から描くFFTリングが手前のSWEを覆わないようにする。
             ZWrite On

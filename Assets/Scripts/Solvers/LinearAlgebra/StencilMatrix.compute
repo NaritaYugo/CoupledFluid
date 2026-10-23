@@ -1,5 +1,8 @@
+#pragma multi_compile_local _ GRID_WORK_ACTIVE
+#include "Assets/Scripts/Solvers/Shared/GridWork.hlsl"
 #pragma kernel Multiply
 #pragma kernel ExtractDiagonal
+#pragma kernel ClearCoefficients
 
 #include "Assets/Scripts/Math/MathConstants.hlsl"
 
@@ -9,39 +12,46 @@ uint _Count;
 // 対称な7点ステンシル。対角成分と正のx・y・z方向の結合を保持する
 // 負の方向の結合は隣接セル側の行に保持する
 Texture3D<float4> _Coefficients;
+RWTexture3D<float4> _CoefficientsWrite;
 Texture3D<float> _Input;
 RWTexture3D<float> _Output;
 
-int3 Coordinate(uint i) {
-    uint xy = (uint)(_Size.x * _Size.y);
-    return int3(i % _Size.x, (i / _Size.x) % _Size.y, i / xy);
-}
-
 [numthreads(256, 1, 1)]
 void ExtractDiagonal(uint i : SV_DispatchThreadID) {
-    if (i < _Count) {
-        int3 cell = Coordinate(i);
+    int3 cell;
+    if (ValidGridVectorCell(i, _Count, _Size, cell)) {
         _Output[cell] = _Coefficients.Load(int4(cell, 0)).x;
     }
 }
 
 [numthreads(256, 1, 1)]
 void Multiply(uint i : SV_DispatchThreadID) {
-    if (i >= _Count) return;
-
-    int3 cell = Coordinate(i);
+    int3 cell;
+    if (!ValidGridVectorCell(i, _Count, _Size, cell)) return;
     float4 row = _Coefficients.Load(int4(cell, 0));
     float result = row.x * _Input.Load(int4(cell, 0));
 
-    if (cell.x + 1 < _Size.x) result += row.y * _Input.Load(int4(cell + I3x, 0));
-    if (cell.y + 1 < _Size.y) result += row.z * _Input.Load(int4(cell + I3y, 0));
-    if (cell.z + 1 < _Size.z) result += row.w * _Input.Load(int4(cell + I3z, 0));
+    if (row.y != 0 && cell.x + 1 < _Size.x) result += row.y * _Input.Load(int4(cell + I3x, 0));
+    if (row.z != 0 && cell.y + 1 < _Size.y) result += row.z * _Input.Load(int4(cell + I3y, 0));
+    if (row.w != 0 && cell.z + 1 < _Size.z) result += row.w * _Input.Load(int4(cell + I3z, 0));
     
-    if (cell.x > 0) result += _Coefficients.Load(int4(cell - I3x, 0)).y
-        * _Input.Load(int4(cell - I3x, 0));
-    if (cell.y > 0) result += _Coefficients.Load(int4(cell - I3y, 0)).z
-        * _Input.Load(int4(cell - I3y, 0));
-    if (cell.z > 0) result += _Coefficients.Load(int4(cell - I3z, 0)).w
-        * _Input.Load(int4(cell - I3z, 0));
+    if (cell.x > 0) {
+        float coefficient = _Coefficients.Load(int4(cell - I3x, 0)).y;
+        if (coefficient != 0) result += coefficient * _Input.Load(int4(cell - I3x, 0));
+    }
+    if (cell.y > 0) {
+        float coefficient = _Coefficients.Load(int4(cell - I3y, 0)).z;
+        if (coefficient != 0) result += coefficient * _Input.Load(int4(cell - I3y, 0));
+    }
+    if (cell.z > 0) {
+        float coefficient = _Coefficients.Load(int4(cell - I3z, 0)).w;
+        if (coefficient != 0) result += coefficient * _Input.Load(int4(cell - I3z, 0));
+    }
     _Output[cell] = result;
+}
+
+[numthreads(256, 1, 1)]
+void ClearCoefficients(uint i : SV_DispatchThreadID) {
+    int3 cell;
+    if (ValidGridVectorCell(i, _Count, _Size, cell)) _CoefficientsWrite[cell] = float4(1, 0, 0, 0);
 }

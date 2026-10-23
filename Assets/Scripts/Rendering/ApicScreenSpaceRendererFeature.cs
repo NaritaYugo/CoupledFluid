@@ -9,6 +9,7 @@ using UnityEngine.Rendering.Universal;
 public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 {
     [SerializeField] private Shader screenSpaceShader;
+    [SerializeField] private ComputeShader screenTileShader;
     private Material material;
     private ScreenSpacePass pass;
 
@@ -23,7 +24,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         if (screenSpaceShader == null) return;
 
         material = CoreUtils.CreateEngineMaterial(screenSpaceShader);
-        pass = new ScreenSpacePass(material)
+        pass = new ScreenSpacePass(material, screenTileShader)
         {
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing
         };
@@ -54,7 +55,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         private static readonly int ThicknessId = Shader.PropertyToID("_SSFRThickness");
         private static readonly int SceneDepthId = Shader.PropertyToID("_SSFRSceneDepth");
         private readonly Material material;
-        private RTHandle cellMassHandle;
+        private readonly ApicScreenSpaceTiles screenTiles;
+        private RTHandle surfaceDensityHandle;
 
         private sealed class ParticleData
         {
@@ -69,15 +71,22 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             internal TextureHandle source;
             internal TextureHandle sceneDepth;
             internal int shaderPass;
+            internal ApicScreenSpaceTiles.Work work;
+            internal bool copyBackground;
+            internal Vector4 outputTexelSize;
         }
 
-        internal ScreenSpacePass(Material material) => this.material = material;
+        internal ScreenSpacePass(Material material, ComputeShader tileShader)
+        {
+            this.material = material;
+            if (tileShader != null) screenTiles = new ApicScreenSpaceTiles(tileShader);
+        }
 
         internal void Dispose()
         {
-            // 質量テクスチャ本体はSimulationTexturesが所有する。参照用のハンドルだけを解放する。
-            cellMassHandle?.Release();
-            cellMassHandle = null;
+            // 密集度テクスチャ本体はSimulationTexturesが所有する。参照用のハンドルだけを解放する。
+            surfaceDensityHandle?.Release();
+            surfaceDensityHandle = null;
         }
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
@@ -97,12 +106,12 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 
             BindSurface(state, surface, width, height);
 
-            if (cellMassHandle == null || cellMassHandle.rt != state.textures.cellMass)
+            if (surfaceDensityHandle == null || surfaceDensityHandle.rt != state.textures.apicSurfaceDensity)
             {
-                cellMassHandle?.Release();
-                cellMassHandle = RTHandles.Alloc(state.textures.cellMass, transferOwnership: false);
+                surfaceDensityHandle?.Release();
+                surfaceDensityHandle = RTHandles.Alloc(state.textures.apicSurfaceDensity, transferOwnership: false);
             }
-            TextureHandle cellMass = renderGraph.ImportTexture(cellMassHandle);
+            TextureHandle surfaceDensity = renderGraph.ImportTexture(surfaceDensityHandle);
 
             var depthDesc = new TextureDesc(width, height)
             {
@@ -135,7 +144,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 data.material = material;
                 data.args = state.buffers.particleDrawArgs;
                 data.shaderPass = 0;
-                builder.UseTexture(cellMass);
+                builder.UseTexture(surfaceDensity);
                 builder.SetRenderAttachment(particleDepth, 0);
                 builder.SetRenderAttachmentDepth(nearest);
                 builder.AllowGlobalStateModification(true);
@@ -150,7 +159,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 data.material = material;
                 data.args = state.buffers.particleDrawArgs;
                 data.shaderPass = 1;
-                builder.UseTexture(cellMass);
+                builder.UseTexture(surfaceDensity);
                 builder.SetRenderAttachment(thickness, 0);
                 builder.AllowGlobalStateModification(true);
                 builder.SetGlobalTextureAfterPass(thickness, ThicknessId);
@@ -163,14 +172,20 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             {
                 colorFormat = GraphicsFormat.R32G32B32A32_SFloat,
                 filterMode = FilterMode.Bilinear,
-                clearBuffer = false,
+                // 未描画タイルも、次のブラーや輪郭の補間から参照される。
+                clearBuffer = true,
+                clearColor = Color.clear,
                 name = "APIC SSFR horizontal blur"
             };
             TextureHandle horizontal = renderGraph.CreateTexture(filteredDesc);
             filteredDesc.name = "APIC SSFR vertical blur";
             TextureHandle smoothed = renderGraph.CreateTexture(filteredDesc);
-            AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, 0, thickness);
-            AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, DepthId);
+            // 画面の配列化や動的解像度では従来の全画面パスを使用する。
+            bool tiled = screenTiles != null && camera.cameraTargetDescriptor.dimension == TextureDimension.Tex2D
+                && !camera.cameraTargetDescriptor.useDynamicScale;
+            var work = tiled ? screenTiles.Build(renderGraph, particleDepth, width, height) : default;
+            AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, work, 0, thickness);
+            AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, work, DepthId);
 
             TextureHandle cameraColor = resources.activeColorTexture;
             var colorDesc = renderGraph.GetTextureDesc(cameraColor);
@@ -186,19 +201,23 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 data.source = cameraColor;
                 data.sceneDepth = resources.activeDepthTexture;
                 data.shaderPass = 4;
+                data.work = work;
+                data.copyBackground = work.IsValid;
+                data.outputTexelSize = new Vector4(1f / camera.cameraTargetDescriptor.width,
+                    1f / camera.cameraTargetDescriptor.height, 0, 0);
                 builder.UseTexture(cameraColor);
                 builder.UseTexture(smoothed);
                 builder.UseTexture(particleDepth);
                 builder.UseTexture(thickness);
                 builder.UseTexture(data.sceneDepth);
+                UseTiles(builder, work);
                 builder.SetRenderAttachment(composite, 0);
                 builder.AllowGlobalStateModification(true);
                 builder.SetRenderFunc((BlitData d, RasterGraphContext context) =>
                 {
                     context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth,
                         RenderTextureSubElement.Depth);
-                    Blitter.BlitTexture(context.cmd, d.source, new Vector4(1, 1, 0, 0),
-                        d.material, d.shaderPass);
+                    DrawSurface(d, context);
                 });
             }
             resources.cameraColor = composite;
@@ -206,38 +225,65 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         }
 
         private void AddBlit(RenderGraph graph, string name, TextureHandle source,
-            TextureHandle destination, int shaderPass, int globalId = 0,
+            TextureHandle destination, int shaderPass, ApicScreenSpaceTiles.Work work, int globalId = 0,
             TextureHandle additionalSource = default)
         {
             using var builder = graph.AddRasterRenderPass<BlitData>(name, out var data);
             data.material = material;
             data.source = source;
             data.shaderPass = shaderPass;
+            data.work = work;
+            var size = graph.GetTextureDesc(destination);
+            data.outputTexelSize = new Vector4(1f / size.width, 1f / size.height, 0, 0);
             builder.UseTexture(source);
+            UseTiles(builder, work);
             if (additionalSource.IsValid()) builder.UseTexture(additionalSource);
             builder.SetRenderAttachment(destination, 0);
             if (globalId != 0)
             {
-                builder.AllowGlobalStateModification(true);
                 builder.SetGlobalTextureAfterPass(destination, globalId);
             }
-            builder.SetRenderFunc((BlitData d, RasterGraphContext context) =>
-                Blitter.BlitTexture(context.cmd, d.source, new Vector4(1, 1, 0, 0),
-                    d.material, d.shaderPass));
+            builder.AllowGlobalStateModification(true);
+            builder.SetRenderFunc((BlitData d, RasterGraphContext context) => DrawSurface(d, context));
+        }
+
+        private static void UseTiles(IRasterRenderGraphBuilder builder, ApicScreenSpaceTiles.Work work)
+        {
+            if (!work.IsValid) return;
+            builder.UseTexture(work.tiles);
+            builder.UseTexture(work.mask);
+            builder.UseBuffer(work.arguments);
+        }
+
+        private static void DrawSurface(BlitData data, RasterGraphContext context)
+        {
+            var cmd = context.cmd;
+            cmd.SetGlobalFloat("_SSFRUseTiles", data.work.IsValid ? 1f : 0f);
+            cmd.SetGlobalVector("_SSFROutputTexelSize", data.work.IsValid ? data.outputTexelSize : Vector4.zero);
+            if (!data.work.IsValid)
+            {
+                Blitter.BlitTexture(cmd, data.source, new Vector4(1, 1, 0, 0), data.material, data.shaderPass);
+                return;
+            }
+            cmd.SetGlobalTexture("_BlitTexture", data.source);
+            cmd.SetGlobalTexture("_SSFRScreenTiles", data.work.tiles);
+            // 対象外の画素にだけ背景をコピーし、活動タイルへの二重書き込みを避ける。
+            // 屈折は書き込み先と別の元画像から読む。
+            if (data.copyBackground)
+            {
+                cmd.SetGlobalTexture("_SSFRScreenTileMask", data.work.mask);
+                cmd.DrawProcedural(Matrix4x4.identity, data.material, 5, MeshTopology.Triangles, 3);
+            }
+            cmd.DrawProceduralIndirect(Matrix4x4.identity, data.material, data.shaderPass,
+                MeshTopology.Triangles, data.work.arguments);
         }
 
         private void BindSurface(SimulationState state, OceanSurfaceRenderer surface, int width, int height)
         {
             material.SetBuffer("_ApicParticle", state.buffers.apicParticle);
             material.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
-            material.SetTexture("_ApicCellMassRead", state.textures.cellMass);
-            // 粒子と3Dテクスチャは、ともに水平x・水平y・鉛直zの座標系を使う。
-            material.SetVector("_SSFRGridOrigin", new Vector4(state.worldOffset.x,
-                state.worldOffset.y, -state.apicGridRes.y * state.dxApic * 0.5f, 0));
-            material.SetVector("_SSFRGridSize", new Vector4(state.apicGridRes.x,
-                state.apicGridRes.z, state.apicGridRes.y, 0));
-            material.SetFloat("_SSFRCellSize", state.dxApic);
-            material.SetFloat("_SSFRInverseAtomicScale", 1f / 10000f);
+            material.SetTexture("_ApicSurfaceDensityRead", state.textures.apicSurfaceDensity);
+            material.SetInt("_ApicSurfaceDensityWidth", state.textures.apicSurfaceDensity.width);
             material.SetFloat("_SSFRParticleRadius", state.settings.Surface.ParticleRadius);
             material.SetFloat("_SSFRBlurRadius", state.settings.Surface.ScreenSpaceBlurRadius);
             material.SetFloat("_SSFRDepthEdgeScale", Mathf.Max(state.settings.Surface.ParticleRadius * 2f,

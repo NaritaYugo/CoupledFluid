@@ -9,6 +9,7 @@
 Texture2D<float4> _SweState;
 StructuredBuffer<ApicParticle> _Particles;
 Texture3D<int> _GridMass;
+StructuredBuffer<uint> _GridWorkArgsRead;
 Texture3D<float> _RawDivergence, _PressureRhs, _LinearResidual;
 RWTexture2D<float4> _SweEvents;
 RWTexture2D<float> _SublimationEvents;
@@ -119,6 +120,7 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
             value = float4(abs(div), abs(_LinearResidual.Load(int4(cell, 0))), 1.0, 0.0);
         }
     }
+    if (id.x == 0) value.w = (float)_GridWorkArgsRead[6];
     WriteGroupSum(value, lane, group.x);
 }
 

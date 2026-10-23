@@ -54,11 +54,11 @@ namespace FluidSimulation
 
             // APICと連成の進行時間。SWEは波速に応じてさらに分割する。
             float dtApic = Mathf.Min(deltaTime, 0.0333f);
-            int subSteps = swe.PrepareTimeStep(dtApic, interaction);
-            diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps);
-
-            // 追従・地形処理
+            // 追従後の領域で入力を判定し、その入力と同じ条件で刻みを決める。
             terrain.Update(targetPosition);
+            interaction = swe.FilterInteraction(interaction);
+            int subSteps = swe.PrepareTimeStep(dtApic, interaction);
+            diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps, swe.TimeStep);
 
             ComputeShader[] shaders = { state.sweCS, state.apicCS };
             foreach (var cs in shaders)
@@ -68,13 +68,12 @@ namespace FluidSimulation
             }
 
             Vector2 mousePosSwe = interaction.Position;
-            Vector2 mouseDirSwe = interaction.Velocity;
+            Vector2 mouseDirSwe = interaction.Velocity * Mathf.Sign(state.settings.Interaction.Force);
             int mouseActive = interaction.Active ? 1 : 0;
 
             state.sweCS.SetVector("_MousePos", mousePosSwe);
             state.sweCS.SetVector("_MouseDir", mouseDirSwe);
             state.sweCS.SetFloat("_MouseRadius", state.settings.Interaction.Radius);
-            state.sweCS.SetFloat("_MouseForce", state.settings.Interaction.Force);
             state.sweCS.SetInt("_MouseActive", mouseActive);
 
             // --- スレッドグループ数の計算 ---
@@ -86,6 +85,7 @@ namespace FluidSimulation
             // 元のCompute Shaderの前提を保つため、このタイミングの変更は別のアルゴリズム変更として扱う。
             apic.BindWaves();
             swe.ClearTransfers(tgSwe);
+            pressure.ClearGrid();
             apic.ClearGrid(tgApic);
             apic.Advect(tgParticles);
             coupling.Condense();
@@ -93,7 +93,7 @@ namespace FluidSimulation
             swe.Advance(tgSwe, subSteps);
             coupling.Sublimate(tgSwe);
             apic.BuildVelocityAndDivergence(tgApic);
-            pressure.Solve(tgApic);
+            pressure.Solve();
             apic.TransferToParticles();
 
             renderer.Render();

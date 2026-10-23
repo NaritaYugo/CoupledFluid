@@ -52,10 +52,10 @@ public class SimulationManager : MonoBehaviour
         {
             if (debugControls.Update(enableDebugControls))
                 simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
-            float dt = Mathf.Min(Time.deltaTime, 0.0333f);
             WaterInteraction interaction = default;
-            if (dt > 0 && !debugControls.BlocksWaterInteraction)
-                interaction = mouseInput.Sample(interactionCamera, dt);
+            if (Time.deltaTime > 0 && !debugControls.BlocksWaterInteraction)
+                // 入力速度は実際のフレーム時間で測る。物理側の時間上限で水増ししない。
+                interaction = mouseInput.Sample(interactionCamera, Time.unscaledDeltaTime);
             else
                 mouseInput.Reset();
             simulation.Tick(Time.deltaTime, Time.unscaledDeltaTime, trackTarget.position,

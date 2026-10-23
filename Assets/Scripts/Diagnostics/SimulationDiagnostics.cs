@@ -28,6 +28,7 @@ namespace FluidSimulation
         private bool m_DiagnosticEventsActive;
         private double m_DiagnosticsStartedAt;
         private double m_DiagnosticWallTime, m_DiagnosticSimTime, m_DiagnosticSubsteps;
+        private double m_SweMeasuredSpeed, m_SwePredictedSpeed, m_SweInputMargin, m_SweSampleAge;
         private readonly List<float> m_DiagnosticFrameTimes = new();
         private Vector2 m_ObservedWorldOffset;
         private bool m_GridShifted;
@@ -42,6 +43,7 @@ namespace FluidSimulation
             public int frame;
             public double meanFrameMs, p95FrameMs, maxFrameMs;
             public double simulationRate, meanSweSubsteps;
+            public double measuredSpeed, predictedSpeed, inputMargin, sampleAge;
             public Vector2 worldOffset;
             public bool gridShifted;
         }
@@ -79,6 +81,7 @@ namespace FluidSimulation
                 m_GridKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumApicGrid");
                 m_ClearEventsKernel = RequiredKernel.Find(m_DiagnosticsShader, "ClearEvents");
                 m_ProjectSumKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumProjectedGrid");
+                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_GridWorkArgsRead", state.apicWork.Arguments);
                 m_DiagnosticsShader.SetInts("_SweSize", state.sweGridRes.x, state.sweGridRes.y);
                 // APICの計算グリッドは x、水平z、鉛直y の順に並ぶ
                 m_DiagnosticsShader.SetInts("_ApicSize", state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y);
@@ -92,7 +95,7 @@ namespace FluidSimulation
                 string path = Path.Combine(directory,
                 "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv");
                 m_DiagnosticsWriter = new StreamWriter(path, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations");
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles");
                 m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
                 m_ObservedWorldOffset = state.worldOffset;
                 Debug.Log("REIMU baseline recording: " + path);
@@ -105,7 +108,7 @@ namespace FluidSimulation
             }
         }
 
-        public void RecordFrame(float wallSeconds, float simulatedSeconds, int sweSubsteps)
+        public void RecordFrame(float wallSeconds, float simulatedSeconds, int sweSubsteps, SweTimeStep timeStep)
         {
             if (m_DiagnosticsWriter == null ||
             Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt < state.settings.Diagnostics.Warmup)
@@ -136,6 +139,10 @@ namespace FluidSimulation
             m_DiagnosticWallTime += wallSeconds;
             m_DiagnosticSimTime += simulatedSeconds;
             m_DiagnosticSubsteps += sweSubsteps;
+            m_SweMeasuredSpeed += timeStep.MeasuredSignalSpeed;
+            m_SwePredictedSpeed += timeStep.PredictedSignalSpeed;
+            m_SweInputMargin += timeStep.InputSpeedMargin;
+            m_SweSampleAge += timeStep.SampleAge;
             m_DiagnosticFrameTimes.Add(wallSeconds * 1000.0f);
         }
 
@@ -183,6 +190,10 @@ namespace FluidSimulation
                     maxFrameMs = frames[frames.Length - 1],
                     simulationRate = m_DiagnosticSimTime / m_DiagnosticWallTime,
                     meanSweSubsteps = m_DiagnosticSubsteps / frames.Length,
+                    measuredSpeed = m_SweMeasuredSpeed / frames.Length,
+                    predictedSpeed = m_SwePredictedSpeed / frames.Length,
+                    inputMargin = m_SweInputMargin / frames.Length,
+                    sampleAge = m_SweSampleAge / frames.Length,
                     worldOffset = state.worldOffset,
                     gridShifted = m_GridShifted
                 };
@@ -219,6 +230,7 @@ namespace FluidSimulation
                 m_DiagnosticRequest = AsyncGPUReadback.Request(m_DiagnosticPartials);
                 m_DiagnosticReadbackPending = true;
                 m_DiagnosticWallTime = m_DiagnosticSimTime = m_DiagnosticSubsteps = 0.0;
+                m_SweMeasuredSpeed = m_SwePredictedSpeed = m_SweInputMargin = m_SweSampleAge = 0;
                 m_DiagnosticFrameTimes.Clear();
                 m_GridShifted = false;
             }
@@ -243,7 +255,7 @@ namespace FluidSimulation
             var partials = m_DiagnosticRequest.GetData<Vector4>();
             double sweVolume = 0.0, particleVolume = 0.0, particleCount = 0.0;
             double rawDivSum = 0.0, rhsSum = 0.0, occupiedCount = 0.0, rhsNonzeroCount = 0.0;
-            double projectedDivSum = 0.0, residualSum = 0.0;
+            double projectedDivSum = 0.0, residualSum = 0.0, activeTiles = 0.0;
             double sweSolverDelta = 0.0, sweSpongeDelta = 0.0, sweClampDelta = 0.0;
             double outflowLoss = 0.0, condensedParticle = 0.0, condensationSweGain = 0.0;
             double sublimatedSweLoss = 0.0;
@@ -280,6 +292,7 @@ namespace FluidSimulation
             {
                 projectedDivSum += partials[i].x;
                 residualSum += partials[i].y;
+                activeTiles += partials[i].w;
             }
 
             double totalVolume = sweVolume + particleVolume;
@@ -328,7 +341,13 @@ namespace FluidSimulation
                 CsvNumber(accountedChange),
                 unexplainedChange,
                 state.settings.Pressure.Method.ToString(),
-                state.settings.Pressure.Iterations.ToString(CultureInfo.InvariantCulture)
+                state.settings.Pressure.Iterations.ToString(CultureInfo.InvariantCulture),
+                CsvNumber(m_PendingWindow.measuredSpeed),
+                CsvNumber(m_PendingWindow.predictedSpeed),
+                CsvNumber(m_PendingWindow.inputMargin),
+                CsvNumber(m_PendingWindow.sampleAge),
+                CsvNumber(activeTiles),
+                CsvNumber(state.apicWork.TileSize.x * state.apicWork.TileSize.y * state.apicWork.TileSize.z)
             }));
         }
 

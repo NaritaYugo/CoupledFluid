@@ -26,9 +26,9 @@ namespace FluidSimulation
                 particleDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
                 particleDrawArgs = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
                 particleDrawArgs.SetData(new uint[] { 0, 1, 0, 0 });
-                // 格子データはテクスチャに置き、CPUへ返す最大波速1個だけをバッファにする。
-                sweSignalSpeed = new ComputeBuffer(1, sizeof(float));
-                sweSignalSpeed.SetData(new float[] { 0 });
+                // CPUへ返す最大特性速度と最大重力波速だけをバッファにする。
+                sweSignalSpeed = new ComputeBuffer(1, sizeof(float) * 2);
+                sweSignalSpeed.SetData(new Vector2[] { Vector2.zero });
             }
             catch { Dispose(); throw; }
         }

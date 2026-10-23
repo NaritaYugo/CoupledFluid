@@ -47,11 +47,8 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         float _SSFRDepthEdgeScale;
         float _SSFRSprayRadiusScale;
         float _SSFRDensityThreshold;
-        Texture3D<int> _ApicCellMassRead;
-        float3 _SSFRGridOrigin;
-        float3 _SSFRGridSize;
-        float _SSFRCellSize;
-        float _SSFRInverseAtomicScale;
+        Texture2D<float2> _ApicSurfaceDensityRead;
+        uint _ApicSurfaceDensityWidth;
         float _SSFROpacity;
         float _SSFRCoreTransmission;
         float _SSFRCoreThickness;
@@ -69,6 +66,38 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         TEXTURE2D_X_FLOAT(_SSFRParticleDepth);
         TEXTURE2D_X_FLOAT(_SSFRThickness);
         TEXTURE2D_X_FLOAT(_SSFRSceneDepth);
+        Texture2D<uint2> _SSFRScreenTiles;
+        Texture2D<uint> _SSFRScreenTileMask;
+        float _SSFRUseTiles;
+        float4 _SSFROutputTexelSize;
+
+        float2 ScreenUV(Varyings input)
+        {
+            // 三角形の大きさによるUV補間の丸め差を、法線の微分へ持ち込まない。
+            // 動的解像度などの従来経路ではBlitterのスケール・バイアスを保つ。
+            if (_SSFROutputTexelSize.x <= 0.0f) return input.texcoord;
+            return input.positionCS.xy * _SSFROutputTexelSize.xy;
+        }
+
+        Varyings ScreenVert(Attributes input, uint instanceID : SV_InstanceID)
+        {
+            if (_SSFRUseTiles == 0.0f) return Vert(input);
+            Varyings output = (Varyings)0;
+            UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+            uint columns = ((uint)_SSFRInvSize.z + 15) / 16;
+            uint2 origin = _SSFRScreenTiles.Load(int3(instanceID % columns, instanceID / columns, 0));
+            float2 corners[6] = {
+                float2(0, 0), float2(1, 0), float2(0, 1),
+                float2(0, 1), float2(1, 0), float2(1, 1)
+            };
+            float2 uv = min(origin + corners[input.vertexID] * 16.0f, _SSFRInvSize.zw) * _SSFRInvSize.xy;
+            output.positionCS = float4(uv * 2.0f - 1.0f, 0, 1);
+            #if UNITY_UV_STARTS_AT_TOP
+                output.positionCS.y = -output.positionCS.y;
+            #endif
+            output.texcoord = uv;
+            return output;
+        }
 
         struct ParticleVaryings
         {
@@ -79,41 +108,12 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             nointerpolation float density : TEXCOORD3;
         };
 
-        float ParticleDensity(ApicParticle particle)
+        float ParticleDensity(uint particleIndex)
         {
-            float3 gridPosition = (particle.position - _SSFRGridOrigin) / _SSFRCellSize;
-            float3 distanceToEdge = min(gridPosition, (float3)_SSFRGridSize - gridPosition);
-            float edgeDistance = min(distanceToEdge.x, min(distanceToEdge.y, distanceToEdge.z));
-            // 領域外の弾道粒子は小さな飛沫として描く。端の質量を領域外へ引き延ばさない。
-            if (edgeDistance <= 0.1f) return 0.0f;
-
-            float3 coordinate = gridPosition - 0.5f;
-            int3 baseIndex = (int3)floor(coordinate);
-            float3 fraction = frac(coordinate);
-            float mass = 0.0f;
-            [unroll] for (int z = 0; z <= 1; z++)
-            [unroll] for (int y = 0; y <= 1; y++)
-            [unroll] for (int x = 0; x <= 1; x++)
-            {
-                int3 corner = int3(x, y, z);
-                int3 index = clamp(baseIndex + corner, 0, (int3)_SSFRGridSize - 1);
-                mass += (float)_ApicCellMassRead.Load(int4(index, 0))
-                    * TrilinearWeight(fraction, corner) * _SSFRInverseAtomicScale;
-            }
-
-            // P2Gと同じ重みで読み、自分が書いた質量を除く。
-            // 境界で複数の重みが同じセルへ集まる場合は、その軸の重みの和が1になる。
-            float3 selfWeight = fraction * fraction + (1.0f - fraction) * (1.0f - fraction);
-            if (baseIndex.x < 0 || baseIndex.x >= _SSFRGridSize.x - 1) selfWeight.x = 1.0f;
-            if (baseIndex.y < 0 || baseIndex.y >= _SSFRGridSize.y - 1) selfWeight.y = 1.0f;
-            if (baseIndex.z < 0 || baseIndex.z >= _SSFRGridSize.z - 1) selfWeight.z = 1.0f;
-            float selfMass = particle.mass * selfWeight.x * selfWeight.y * selfWeight.z;
-            float cellVolume = _SSFRCellSize * _SSFRCellSize * _SSFRCellSize;
-            float density = max(mass - selfMass - _SSFRInverseAtomicScale, 0.0f)
-                / max(cellVolume, 1e-6f);
-            float connected = smoothstep(_SSFRDensityThreshold * 0.2f,
-                _SSFRDensityThreshold, density);
-            return connected * smoothstep(0.1f, 0.6f, edgeDistance);
+            uint2 texel = uint2(particleIndex % _ApicSurfaceDensityWidth,
+                particleIndex / _ApicSurfaceDensityWidth);
+            float2 cached = _ApicSurfaceDensityRead.Load(int3(texel, 0));
+            return smoothstep(_SSFRDensityThreshold * 0.2f, _SSFRDensityThreshold, cached.x) * cached.y;
         }
 
         float GetParticleRadius(float density)
@@ -132,7 +132,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
                 float2(-1, 1), float2(1, -1), float2(1, 1)
             };
             output.corner = corners[cornerIndex];
-            output.density = particle.mass > 0.0f ? ParticleDensity(particle) : 0.0f;
+            output.density = particle.mass > 0.0f ? ParticleDensity(particleIndex) : 0.0f;
             output.radius = GetParticleRadius(output.density);
             float3 worldPos = float3(particle.position.x, particle.position.z, particle.position.y);
             output.centerVS = TransformWorldToView(worldPos);
@@ -242,12 +242,12 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 
         float4 BlurHorizontal(Varyings input) : SV_Target
         {
-            return FilterDepth(input.texcoord, float2(_SSFRInvSize.x, 0), true);
+            return FilterDepth(ScreenUV(input), float2(_SSFRInvSize.x, 0), true);
         }
 
         float4 BlurVertical(Varyings input) : SV_Target
         {
-            return FilterDepth(input.texcoord, float2(0, _SSFRInvSize.y), false);
+            return FilterDepth(ScreenUV(input), float2(0, _SSFRInvSize.y), false);
         }
 
         float3 RefractBackground(float2 uv, float3 background, float sceneDeviceDepth,
@@ -290,7 +290,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 
         float4 Composite(Varyings input) : SV_Target
         {
-            float2 uv = input.texcoord;
+            float2 uv = ScreenUV(input);
             float4 background = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
             float4 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv);
             if (surface.x <= 0.0f || surface.y < 0.005f) return background;
@@ -400,6 +400,14 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float3 result = lerp(background.rgb, color, alpha);
             return float4(result, background.a);
         }
+
+        float4 CopyOutsideTiles(Varyings input) : SV_Target
+        {
+            float2 uv = ScreenUV(input);
+            uint2 tile = (uint2)(uv * _SSFRInvSize.zw) / 16;
+            if (_SSFRScreenTileMask.Load(int3(tile, 0)) != 0) discard;
+            return SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
+        }
         ENDHLSL
 
         Pass
@@ -432,9 +440,10 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             Name "BlurHorizontal"
             ZWrite Off
             ZTest Always
+            Cull Off
             HLSLPROGRAM
             #pragma target 5.0
-            #pragma vertex Vert
+            #pragma vertex ScreenVert
             #pragma fragment BlurHorizontal
             ENDHLSL
         }
@@ -443,9 +452,10 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             Name "BlurVertical"
             ZWrite Off
             ZTest Always
+            Cull Off
             HLSLPROGRAM
             #pragma target 5.0
-            #pragma vertex Vert
+            #pragma vertex ScreenVert
             #pragma fragment BlurVertical
             ENDHLSL
         }
@@ -454,10 +464,23 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             Name "Composite"
             ZWrite Off
             ZTest Always
+            Cull Off
+            HLSLPROGRAM
+            #pragma target 5.0
+            #pragma vertex ScreenVert
+            #pragma fragment Composite
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "CopyOutsideTiles"
+            ZWrite Off
+            ZTest Always
+            Cull Off
             HLSLPROGRAM
             #pragma target 5.0
             #pragma vertex Vert
-            #pragma fragment Composite
+            #pragma fragment CopyOutsideTiles
             ENDHLSL
         }
     }

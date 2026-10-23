@@ -1,7 +1,10 @@
+#pragma multi_compile_local _ GRID_WORK_ACTIVE
+#include "Assets/Scripts/Solvers/Shared/GridWork.hlsl"
 #pragma kernel DotPartials
 #pragma kernel ReducePartials
 
 uint _Count;
+uint _GridReductionLevel;
 int3 _Size;
 Texture3D<float> _A, _B;
 StructuredBuffer<float2> _PartialInput;
@@ -28,9 +31,8 @@ void Reduce(uint lane, uint group) {
 
 [numthreads(256, 1, 1)]
 void DotPartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
-    if (i < _Count) {
-        int3 cell = int3(i % _Size.x, (i / _Size.x) % _Size.y,
-            i / (uint)(_Size.x * _Size.y));
+    int3 cell;
+    if (ValidGridVectorCell(i, _Count, _Size, cell)) {
         float a = _A.Load(int4(cell, 0));
         float b = _B.Load(int4(cell, 0));
         sums[lane] = float2(a * b, a * a);
@@ -40,6 +42,12 @@ void DotPartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 
 
 [numthreads(256, 1, 1)]
 void ReducePartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
-    sums[lane] = i < _Count ? _PartialInput[i] : 0;
+    uint count = _Count;
+#if defined(GRID_WORK_ACTIVE)
+    // 未使用の部分和は読まない。活動タイルが減っても前回の値を混ぜない。
+    count = _GridWorkArgsRead[3];
+    for (uint level = 0; level < _GridReductionLevel; level++) count = (count + 255) / 256;
+#endif
+    sums[lane] = i < count ? _PartialInput[i] : 0;
     Reduce(lane, group.x);
 }

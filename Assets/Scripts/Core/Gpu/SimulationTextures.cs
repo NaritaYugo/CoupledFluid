@@ -14,10 +14,11 @@ namespace FluidSimulation
         public readonly RenderTexture divergence, rawDivergence, pressure, pressureCellType;
         public RenderTexture sweStateRead, sweStateWrite;
         public readonly RenderTexture sweOptics;
-        public readonly RenderTexture sweSignalSpeedPartials;
+        public readonly RenderTexture sweSignalSpeedPartials, sweFoamSource;
+        public readonly RenderTexture apicSurfaceDensity;
         public readonly RenderTexture deltaH, deltaHu, deltaHv;
         public readonly RenderTexture sweDiagnosticEvents, sublimationDiagnosticEvents;
-        public SimulationTextures(Vector3Int domain, Vector2Int sweSize)
+        public SimulationTextures(Vector3Int domain, Vector2Int sweSize, int particleCapacity)
         {
             // OceanSimulationから渡される領域はUnity座標系なので、ここでシェーダーの軸順に変換する
             var cells = new Vector3Int(domain.x, domain.z, domain.y);
@@ -43,7 +44,13 @@ namespace FluidSimulation
                 sweOptics = GpuTextureFactory.Create(sweSize, GraphicsFormat.R16G16B16A16_SFloat, "SWE surface optics");
                 sweOptics.filterMode = FilterMode.Bilinear;
                 var sweGroups = new Vector2Int((sweSize.x + 7) / 8, (sweSize.y + 7) / 8);
-                sweSignalSpeedPartials = GpuTextureFactory.Create(sweGroups, GraphicsFormat.R32_SFloat, "SWE signal speed partials");
+                sweSignalSpeedPartials = GpuTextureFactory.Create(sweGroups, GraphicsFormat.R32G32_SFloat, "SWE signal speed partials");
+                sweFoamSource = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32G32B32A32_SFloat, "SWE foam source");
+                // 粒子番号で参照する描画用キャッシュ。格子とは異なり、粒子容量に合わせて確保する。
+                int densityWidth = Mathf.Min(particleCapacity, Mathf.Max(1024,
+                    (particleCapacity + SystemInfo.maxTextureSize - 1) / SystemInfo.maxTextureSize));
+                var densitySize = new Vector2Int(densityWidth, (particleCapacity + densityWidth - 1) / densityWidth);
+                apicSurfaceDensity = GpuTextureFactory.Create(densitySize, GraphicsFormat.R32G32_SFloat, "APIC surface density and edge fade");
                 deltaH = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE height transfer");
                 deltaHu = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE X momentum transfer");
                 deltaHv = GpuTextureFactory.Create(sweSize, GraphicsFormat.R32_SInt, "SWE Y momentum transfer");
@@ -67,6 +74,7 @@ namespace FluidSimulation
             Release(sweStateRead); Release(sweStateWrite);
             Release(sweOptics);
             Release(sweSignalSpeedPartials);
+            Release(sweFoamSource); Release(apicSurfaceDensity);
             Release(deltaH); Release(deltaHu); Release(deltaHv);
             Release(sweDiagnosticEvents); Release(sublimationDiagnosticEvents);
         }

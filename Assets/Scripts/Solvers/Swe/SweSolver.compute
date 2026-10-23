@@ -1,6 +1,7 @@
 #pragma kernel ClearIntermediates
 #pragma kernel InitSwe
 #pragma kernel UpdateSwe
+#pragma kernel UpdateSweFoam
 #pragma kernel Sublimate
 #pragma kernel ApplyCondensation
 #pragma kernel InteractSwe
@@ -16,6 +17,8 @@ Texture2D<float4> _SweStateRead;
 RWTexture2D<float4> _SweStateWrite;
 RWTexture2D<float4> _SweOpticsWrite;
 int _WriteSweOptics;
+int _ResetSweFoamSource;
+RWTexture2D<float4> _SweFoamSourceWrite;
 int _HasFftOptics;
 float _SweSpongeStepScale;
 float GetOpticsFftHeight(float2 worldPos);
@@ -29,19 +32,22 @@ int _DiagnosticsEnabled;
 float2 _MousePos;
 float2 _MouseDir;
 float _MouseRadius;
-float _MouseForce;
+float _MouseBlend;
 int _MouseActive;
 
 // ==========================================
 // ヘルパー関数
 // ==========================================
-SweCell LoadSwe(int2 cell) {
-    float4 value = _SweStateRead.Load(int3(cell, 0));
+SweCell DecodeSwe(float4 value) {
     SweCell state;
     state.U.h = value.x;
     state.U.mom = value.yz;
     state.foam = value.w;
     return state;
+}
+
+SweCell LoadSwe(int2 cell) {
+    return DecodeSwe(_SweStateRead.Load(int3(cell, 0)));
 }
 
 void StoreSwe(uint2 cell, SweCell state) {
@@ -224,6 +230,7 @@ inline void ComputeAxisFlux(SweConserved_1x5 U, Float_1x5 bedH, Float2_1x5 V,
 }
 
 #include "Assets/Scripts/Solvers/Swe/SweFoam.hlsl"
+#include "Assets/Scripts/Solvers/Swe/SweTile.hlsl"
 
 // ==========================================
 // カーネル
@@ -244,12 +251,16 @@ void InitSwe(uint3 id : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 1)]
-void UpdateSwe (uint3 id : SV_DispatchThreadID) {
+void UpdateSwe (uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID,
+    uint3 localId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex) {
+    // 端のグループも全スレッドでロード・同期を済ませてから範囲外を除く。
+    LoadSweTile(int2(groupId.xy) * 8, groupIndex);
     if (any(id.xy >= (uint2)_SweGridRes)) return;
+    int2 tileId = int2(localId.xy) + 2;
 
-    SweCell current = LoadSwe(id.xy);
+    SweCell current = DecodeSwe(SweTileState(tileId));
     SweConserved currU = current.U;
-    float BC = GetBedElevation(id.xy);
+    float BC = SweTileBed(tileId);
 
     // フラックス、重力ソースの計算
     SweConserved_3x3 flux = (SweConserved_3x3)0;
@@ -262,17 +273,17 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         Float_1x5 bedH = (Float_1x5)0;
         Float2_1x5 V = (Float2_1x5)0;
         [unroll] for (int i = -2; i <= 2; ++i) {
-            int2 nextId = int2(id.xy) + I2[axis] * i;
+            int2 nextId = tileId + I2[axis] * i;
 
             SweConserved state;
             if (i == 0) state = current.U;
-            else state = GetSWEState(nextId);
+            else state = DecodeSwe(SweTileState(nextId)).U;
 
             // HLLはX方向として解くため、Y方向では運動量の成分を交換する
             if (axis == 1) state = SwapSweAxes(state);
             U.Set(i, state);
             if (i == 0) bedH.Set(i, BC);
-            else if (abs(i) == 1) bedH.Set(i, GetBedElevation(nextId));
+            else if (abs(i) == 1) bedH.Set(i, SweTileBed(nextId));
             V.Set(i, GetVelocity(state));
         }
         SweConserved_1x5 flux5;
@@ -338,12 +349,17 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
         newU.mom = float2(0, 0);
     }
 
-    // 泡の生成と移流
     float safeDx = max(_dxSwe, 0.001f);
     float2 surfaceGradient = surfaceH.Gradient(safeDx);
     float crestCurvature = -surfaceH.Laplacian(safeDx);
-    float new_foam = ComputeSweFoam(id.xy, surfaceGradient, crestCurvature,
-        current.U.h, newU.h, speed, vel, alpha);
+
+    // 発生源は軽い式だけを各ステップで時間積算し、移流と減衰は別パスにまとめる。
+    float rising = max(0, (newU.h - current.U.h) / max(_dtSwe, 1e-5f));
+    float target = SweFoamTarget(surfaceGradient, crestCurvature, rising, newU.h, speed, alpha);
+    float shallowDecay = 20.0f * (1.0f - smoothstep(0.0f, 0.05f, newU.h));
+    float4 foamSource = float4(vel, target, shallowDecay) * _dtSwe;
+    if (_ResetSweFoamSource == 0) foamSource += _SweFoamSourceWrite[id.xy];
+    _SweFoamSourceWrite[id.xy] = foamSource;
 
     [branch]
     if (_WriteSweOptics != 0) {
@@ -363,7 +379,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID) {
     SweCell nextState;
     nextState.U.h = max(newU.h, 0);
     nextState.U.mom = (nextState.U.h > H_MIN) ? newU.mom : float2(0, 0);
-    nextState.foam = new_foam;
+    nextState.foam = current.foam;
     StoreSwe(id.xy, nextState);
     if (_DiagnosticsEnabled != 0) {
         float cellArea = _dxSwe * _dxSwe;
@@ -401,10 +417,11 @@ void InteractSwe (uint3 id : SV_DispatchThreadID) {
     SweCell current = LoadSwe(id.xy);
 
     if (_MouseActive == 1) {
-        float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
+        float2 cellWorldPos = _WorldOffset + (float2(id.xy) + 0.5f) * _dxSwe;
         if (distance(cellWorldPos, _MousePos) < _MouseRadius) {
             if (current.U.h > 0.01f) {
-                current.U.mom += _MouseDir * _MouseForce * _dtApic * current.U.h;
+                // マウス速度へ追従させる。一定の操作で速度を加算し続けない。
+                current.U.mom = lerp(current.U.mom, _MouseDir * current.U.h, _MouseBlend);
             }
         }
     }

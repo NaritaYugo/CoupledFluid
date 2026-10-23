@@ -1,0 +1,51 @@
+#pragma kernel ResetTiles
+#pragma kernel FindTiles
+#pragma kernel FinishTiles
+
+Texture2D<float4> _ParticleDepth;
+RWTexture2D<uint2> _ScreenTiles;
+RWTexture2D<uint> _ScreenTileMask;
+RWStructuredBuffer<uint> _TileCounter;
+RWStructuredBuffer<uint> _TileDrawArgs;
+int2 _ScreenSize;
+int _TilesWidth;
+
+groupshared uint hasParticle;
+
+[numthreads(1, 1, 1)]
+void ResetTiles(uint3 id : SV_DispatchThreadID) {
+    _TileCounter[0] = 0;
+}
+
+// 16×16画素のタイル。ブラーは元の粒子がある画素だけに出力するため、
+// 合成時の双線形補間に必要な1画素の余白を含めて被覆率を調べる。
+[numthreads(8, 8, 1)]
+void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
+    if (index == 0) hasParticle = 0;
+    GroupMemoryBarrierWithGroupSync();
+    uint found = 0;
+    for (uint i = index; i < 18 * 18; i += 64) {
+        int2 pixel = int2(group.xy * 16) + int2(i % 18, i / 18) - 1;
+        pixel = clamp(pixel, 0, _ScreenSize - 1);
+        if (_ParticleDepth.Load(int3(pixel, 0)).y > 1e-5f) {
+            found = 1;
+            break;
+        }
+    }
+    if (found != 0) InterlockedOr(hasParticle, 1);
+    GroupMemoryBarrierWithGroupSync();
+    if (index == 0) _ScreenTileMask[group.xy] = hasParticle;
+    if (index == 0 && hasParticle != 0) {
+        uint tile;
+        InterlockedAdd(_TileCounter[0], 1, tile);
+        _ScreenTiles[uint2(tile % _TilesWidth, tile / _TilesWidth)] = group.xy * 16;
+    }
+}
+
+[numthreads(1, 1, 1)]
+void FinishTiles(uint3 id : SV_DispatchThreadID) {
+    _TileDrawArgs[0] = 6;
+    _TileDrawArgs[1] = _TileCounter[0];
+    _TileDrawArgs[2] = 0;
+    _TileDrawArgs[3] = 0;
+}
