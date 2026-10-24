@@ -14,7 +14,7 @@ float SampleBilinear(Texture2D<float> tex, float2 texelPos, int2 dimensions) {
     [unroll] for (int x = 0; x <= 1; ++x) {
         int2 corner = int2(x, y);
         int2 index = clamp(basePos + corner, 0, dimensions - 1);
-        value += tex[(uint2)index] * BilinearWeight(fraction, corner);
+        value += tex.Load(int3(index, 0)) * BilinearWeight(fraction, corner);
     }
 
     return value;
@@ -28,7 +28,7 @@ float4 SampleBilinear(Texture2D<float4> tex, float2 texelPos, int2 dimensions) {
     [unroll] for (int x = 0; x <= 1; ++x) {
         int2 corner = int2(x, y);
         int2 index = clamp(basePos + corner, 0, dimensions - 1);
-        value += tex[(uint2)index] * BilinearWeight(fraction, corner);
+        value += tex.Load(int3(index, 0)) * BilinearWeight(fraction, corner);
     }
 
     return value;
@@ -57,7 +57,7 @@ float SampleTrilinear(Texture3D<float> tex, float3 texelPos, int3 dimensions) {
     [unroll] for (int x = 0; x <= 1; ++x) {
         int3 corner = int3(x, y, z);
         int3 index = clamp(basePos + corner, 0, dimensions - 1);
-        value += tex[index] * TrilinearWeight(fraction, corner);
+        value += tex.Load(int4(index, 0)) * TrilinearWeight(fraction, corner);
     }
 
     return value;

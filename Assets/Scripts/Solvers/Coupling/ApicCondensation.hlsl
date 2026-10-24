@@ -81,7 +81,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
                 cellId = clamp(cellId, 0, _SweGridRes - 1);
 
-                float deltaMomMass = p.mass * p.velocity * weight * _HorizontalMomentumTransfer;
+                float2 deltaMomMass = p.mass * p.velocity * weight * _HorizontalMomentumTransfer;
                 float impactEnergy = _VerticalMomentumToWave * p.mass * abs(p.velocity.z) * weight;
                 float currentH = max(_SweStateRead.Load(int3(cellId, 0)).x, 0.01f);
 

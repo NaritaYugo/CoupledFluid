@@ -14,7 +14,6 @@ float _LaplacianThreshold;
 float _ConversionRateMultiplier;
 float _PushZMultiplier;
 float _SplashVelocityMultiplier;
-float _dtSublimation;
 
 // SWEからAPIC
 [numthreads(8, 8, 1)]
@@ -75,8 +74,8 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
     if (isBreaking)
     {
-        // 昇華は1フレームに1回。SWEの更新回数を変えても、既存設定の発生量を変えない。
-        float conversion_rate = 1.0f - exp(-_ConversionRateMultiplier * _dtSublimation);
+        // 昇華は連成の1更新につき1回。SWEのサブステップ数によらず、連成が進める時間で変換する。
+        float conversion_rate = 1.0f - exp(-_ConversionRateMultiplier * _dtApic);
         float delta_h = (current.U.h - h_min) * conversion_rate;
         if (delta_h < 0.05f) {
             StoreSwe(id.xy, current);

@@ -617,7 +617,7 @@ MonoBehaviour:
       FroudeThreshold: 1
       GradientThreshold: 1.5
       LaplacianThreshold: 2.5
-      SublimationRate: 100
+      SublimationRate: 2
       VerticalVelocityMultiplier: 1
       SplashVelocityMultiplier: 1
       HorizontalMomentumTransfer: 0.3

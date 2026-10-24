@@ -438,6 +438,6 @@ void ClearIntermediates (uint3 id : SV_DispatchThreadID) {
     _DeltaHvScaled[id.xy] = 0;
 }
 
-#include "Assets/Scripts/Solvers/Coupling/SWESublimation.hlsl"
+#include "Assets/Scripts/Solvers/Coupling/SweSublimation.hlsl"
 #include "Assets/Scripts/Solvers/Swe/SweFftTracking.hlsl"
 #include "Assets/Scripts/Solvers/Swe/SweTimeStep.hlsl"
