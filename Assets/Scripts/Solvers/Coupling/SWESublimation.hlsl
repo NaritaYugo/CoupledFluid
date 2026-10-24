@@ -12,8 +12,39 @@ float _FroudeThreshold;
 float _GradThreshold;
 float _LaplacianThreshold;
 float _ConversionRateMultiplier;
-float _PushZMultiplier;
-float _SplashVelocityMultiplier;
+
+float2 GetSublimationVelocity(float depth, float2 momentum, float2 fallback) {
+    // 乾いた隣接セルは中央の速度で外挿し、乾湿境界に偽の速度勾配を作らない。
+    if (depth <= H_MIN) return fallback;
+    return momentum / depth;
+}
+
+// SWEの深さ方向に一様な水平流を、局所的な3次元速度場へ再構成する。
+// 海底は平面、水平速度はアフィン場として近似する。
+struct SweColumnVelocity {
+    float2 horizontal;
+    float2 gradientX;
+    float2 gradientY;
+    float2 bedSlope;
+
+    void Apply(inout ApicParticle particle, float2 offsetFromCentroid,
+        float heightAboveBed) {
+        float divergence = gradientX.x + gradientY.y;
+        particle.velocity.xy = horizontal
+            + gradientX * offsetFromCentroid.x + gradientY * offsetFromCentroid.y;
+
+        // ∂w/∂z = -div(u)、海底で w = u・grad(B)。鉛直運動量の保存ではなく運動学的な再構成。
+        particle.velocity.z = dot(particle.velocity.xy, bedSlope)
+            - heightAboveBed * divergence;
+
+        // P2Gは格子単位の位置差を使うため、物理座標の速度勾配にdxを掛ける。
+        // 海底と水平速度の局所近似を微分した行列で、対角成分の和は0になる。
+        particle.c1 = float3(gradientX.x, gradientY.x, 0) * _dxApic;
+        particle.c2 = float3(gradientX.y, gradientY.y, 0) * _dxApic;
+        particle.c3 = float3(dot(gradientX, bedSlope) + bedSlope.x * divergence,
+            dot(gradientY, bedSlope) + bedSlope.y * divergence, -divergence) * _dxApic;
+    }
+};
 
 // SWEからAPIC
 [numthreads(8, 8, 1)]
@@ -88,14 +119,29 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
         float mass_per_particle = sublimated_mass / max(1.0f, (float)count);
 
+        // 判定用の平滑化速度とは分け、移す運動量には昇華元セルの速度を使う。
+        SweColumnVelocity column;
+        column.horizontal = current.U.mom / current.U.h;
+        float2 velocityL = GetSublimationVelocity(waterDepth.Get(-I2x), momentum.Get(-I2x), column.horizontal);
+        float2 velocityR = GetSublimationVelocity(waterDepth.Get( I2x), momentum.Get( I2x), column.horizontal);
+        float2 velocityB = GetSublimationVelocity(waterDepth.Get(-I2y), momentum.Get(-I2y), column.horizontal);
+        float2 velocityT = GetSublimationVelocity(waterDepth.Get( I2y), momentum.Get( I2y), column.horizontal);
+        // 衝撃波付近の過大な速度勾配を抑えるため、SWEと同じminmod制限を使う。
+        column.gradientX = _MinMod(column.horizontal - velocityL, velocityR - column.horizontal) / safeDx;
+        column.gradientY = _MinMod(column.horizontal - velocityB, velocityT - column.horizontal) / safeDx;
+        column.bedSlope = surfaceH.Gradient(safeDx) - waterDepth.Gradient(safeDx);
+        float bedHeight = surfaceH.Get(int2(0, 0)) - current.U.h;
+
         uint p_len, p_stride;
         _ApicParticle.GetDimensions(p_len, p_stride);
         
         uint start_idx;
         InterlockedAdd(_ParticleCounter[0], count, start_idx);
         uint spawned_count = 0;
+        uint2 spawnedMask = 0;
+        float2 offsetSum = 0;
 
-        // 質量保存を満たすように生成すべき粒子数を逆算
+        // 空いていた粒子枠だけを記録する。最大50個なので32ビットのマスク2本で足りる。
         for (uint i = 0; i < count; i++) {
             uint p_idx = (start_idx + i) % p_len;
             if (_ApicParticle[p_idx].mass > 0.001f) continue; 
@@ -106,37 +152,44 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
 
             float3 random = SineHash33(int3(id.xy, i));
 
-            p.position.xy = _WorldOffset.xy + ((float2)id.xy + random.xy) * _dxSwe;
-            float spawn_base_z = GetBedElevation(id.xy) + current.U.h - delta_h;
-            p.position.z = spawn_base_z + random.z * delta_h;
-
-            float2 flowDir = smoothVel;
-            float flow_speed = length(flowDir);
-            if (flow_speed > 0.001f) flowDir /= flow_speed;
-            else flowDir = float2(0, 0);
-
-            // 連続の式を援用して鉛直速度を計算
-            float c_wave = sqrt(9.81f * safeH);
-            float curl_boost = c_wave * 0.8f; 
-            float push_z = clamp(max(0, -laplacian_Eta) * _PushZMultiplier, 0, c_wave);
-
-            p.velocity.xy = smoothVel + flowDir * curl_boost + (random.xy - 0.5) * 2 * _dxSwe;
-            p.velocity.z = push_z + (random.z * _SplashVelocityMultiplier) * c_wave; 
-            p.c1 = 0;
-            p.c2 = 0;
-            p.c3 = 0;
-
             _ApicParticle[p_idx] = p;
+            uint bit = 1u << (i & 31u);
+            if (i < 32) spawnedMask.x |= bit;
+            else spawnedMask.y |= bit;
+            offsetSum += (random.xy - 0.5f) * _dxSwe;
             spawned_count++;
         }
 
         float actual_sublimated_mass = mass_per_particle * (float)spawned_count;
         float actual_delta_h = actual_sublimated_mass / (safeDx * safeDx);
+        float2 spawnCenterOffset = offsetSum / max(1.0f, (float)spawned_count);
+        float2 transferredMomentum = 0;
+
+        for (uint j = 0; j < count; j++) {
+            uint mask = (j < 32) ? spawnedMask.x : spawnedMask.y;
+            if ((mask & (1u << (j & 31u))) == 0) continue;
+
+            uint p_idx = (start_idx + j) % p_len;
+            ApicParticle p = _ApicParticle[p_idx];
+            float3 random = SineHash33(int3(id.xy, j));
+            float2 offset = (random.xy - 0.5f) * _dxSwe;
+            float localBed = bedHeight + dot(column.bedSlope, offset);
+
+            // 枠不足でも、実際に取り除いた層の中に生成する。
+            float heightAboveBed = current.U.h - actual_delta_h + random.z * actual_delta_h;
+            p.position.xy = _WorldOffset.xy + ((float2)id.xy + random.xy) * _dxSwe;
+            p.position.z = localBed + heightAboveBed;
+            // 同じセルで生まれる粒子は等質量。重心からのずれを使うと、
+            // 速度勾配を持たせても粒子群の平均水平速度は元セルの速度と一致する。
+            column.Apply(p, offset - spawnCenterOffset, heightAboveBed);
+            transferredMomentum += p.mass * p.velocity.xy;
+            _ApicParticle[p_idx] = p;
+        }
+
         if (_DiagnosticsEnabled != 0)
             _SublimationDiagnosticEvents[id.xy] += actual_sublimated_mass;
         current.U.h -= actual_delta_h;
-        float remain_ratio = (current.U.h > 0.001f) ? (current.U.h / (current.U.h + actual_delta_h)) : 0;
-        current.U.mom *= remain_ratio;
+        current.U.mom -= transferredMomentum / (safeDx * safeDx);
     }
     StoreSwe(id.xy, current);
 }

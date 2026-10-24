@@ -29,7 +29,7 @@ namespace FluidSimulation
             Diagnostics.Interval < 0.25f || Diagnostics.Warmup < 0)
                 throw new ArgumentException("Invalid interaction, surface or recording settings.");
             RequireFinite(Coupling.FroudeThreshold, Coupling.GradientThreshold, Coupling.LaplacianThreshold,
-                Coupling.SublimationRate, Coupling.VerticalVelocityMultiplier, Coupling.SplashVelocityMultiplier,
+                Coupling.SublimationRate,
                 Coupling.HorizontalMomentumTransfer, Coupling.VerticalMomentumTransfer, Interaction.Radius,
                 Interaction.Force, Surface.ParticleRadius,
                 Surface.ScreenSpaceBlurRadius,
@@ -108,8 +108,6 @@ namespace FluidSimulation
         public float LaplacianThreshold = 2.5f;
         [Tooltip("昇華の速さ（1/秒）。大きいほどSWEの水をAPIC粒子へ速く変換する。")]
         public float SublimationRate = 20f;
-        public float VerticalVelocityMultiplier = 1f;
-        public float SplashVelocityMultiplier = 1f;
         public float HorizontalMomentumTransfer = 0.3f;
         public float VerticalMomentumTransfer = 0.1f;
     }
