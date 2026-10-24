@@ -12,6 +12,7 @@ float _FroudeThreshold;
 float _GradThreshold;
 float _LaplacianThreshold;
 float _ConversionRateMultiplier;
+float _TargetParticleVolume;
 
 float2 GetSublimationVelocity(float depth, float2 momentum, float2 fallback) {
     // 乾いた隣接セルは中央の速度で外挿し、乾湿境界に偽の速度勾配を作らない。
@@ -59,8 +60,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    float h_min = _dxSwe * 0.5f;
-    if (current.U.h <= h_min + 0.1f) {
+    if (current.U.h <= H_MIN) {
         StoreSwe(id.xy, current);
         return;
     }
@@ -82,7 +82,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     float2 smoothMom = momentum.GetSmoothedVal();
 
     float safeDx = max(_dxSwe, 0.001f);
-    float safeH = max(smoothH, 0.001f);
+    float safeH = max(smoothH, H_MIN);
 
     float2 smoothVel = smoothMom / safeH;
 
@@ -107,17 +107,29 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     {
         // 昇華は連成の1更新につき1回。SWEのサブステップ数によらず、連成が進める時間で変換する。
         float conversion_rate = 1.0f - exp(-_ConversionRateMultiplier * _dtApic);
-        float delta_h = (current.U.h - h_min) * conversion_rate;
-        if (delta_h < 0.05f) {
+        float delta_h = (current.U.h - H_MIN) * conversion_rate;
+        if (delta_h <= 0) {
             StoreSwe(id.xy, current);
             return;
         }
 
-        float sublimated_mass = delta_h * safeDx * safeDx; 
-        uint count = (uint)max(1.0f, sublimated_mass);
-        count = min(count, 50);
+        // 質量は密度1として体積で表している。目標体積から生成数を決める。
+        // 上限に達しても粒子を重くせず、移しきれない水はSWEに残す。
+        float targetVolume = max(_TargetParticleVolume, 0.001f);
+        float requestedVolume = delta_h * safeDx * safeDx;
+        float transferVolume = min(requestedVolume, 50.0f * targetVolume);
+        uint count = (uint)clamp(floor(transferVolume / targetVolume + 0.5f), 1.0f, 50.0f);
 
-        float mass_per_particle = sublimated_mass / max(1.0f, (float)count);
+        // 粒子数は整数なので、端数を均等に分けて目標に近い体積にする。
+        // 目標より少量しか昇華しない場合も、小さい粒子として移す。
+        float mass_per_particle = transferVolume / (float)count;
+        // P2Gは8点へ固定小数点で分配する。均等分配時に1点1単位になる体積を下限とし、
+        // 丸めですべて0になり得る極小粒子を増やさない。移さない体積はSWEに残す。
+        float minParticleVolume = 8.0f / ATOMIC_SCALE;
+        if (mass_per_particle < minParticleVolume) {
+            StoreSwe(id.xy, current);
+            return;
+        }
 
         // 判定用の平滑化速度とは分け、移す運動量には昇華元セルの速度を使う。
         SweColumnVelocity column;
@@ -144,7 +156,7 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         // 空いていた粒子枠だけを記録する。最大50個なので32ビットのマスク2本で足りる。
         for (uint i = 0; i < count; i++) {
             uint p_idx = (start_idx + i) % p_len;
-            if (_ApicParticle[p_idx].mass > 0.001f) continue; 
+            if (_ApicParticle[p_idx].mass > 0) continue;
 
             ApicParticle p = (ApicParticle)0;
             p.mass = mass_per_particle;

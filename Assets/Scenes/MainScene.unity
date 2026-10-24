@@ -618,6 +618,7 @@ MonoBehaviour:
       GradientThreshold: 1.5
       LaplacianThreshold: 2.5
       SublimationRate: 3
+      TargetParticleVolume: 0.02
       HorizontalMomentumTransfer: 0.3
       VerticalMomentumTransfer: 0.2
     Interaction:

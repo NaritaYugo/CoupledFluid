@@ -32,6 +32,7 @@ namespace FluidSimulation
             state.sweCS.SetFloat("_GradThreshold", state.settings.Coupling.GradientThreshold);
             state.sweCS.SetFloat("_LaplacianThreshold", state.settings.Coupling.LaplacianThreshold);
             state.sweCS.SetFloat("_ConversionRateMultiplier", state.settings.Coupling.SublimationRate);
+            state.sweCS.SetFloat("_TargetParticleVolume", state.settings.Coupling.TargetParticleVolume);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateRead", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateWrite", state.textures.sweStateWrite);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ApicParticle", state.buffers.apicParticle);

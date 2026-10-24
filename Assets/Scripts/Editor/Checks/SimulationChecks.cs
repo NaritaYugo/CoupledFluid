@@ -36,6 +36,17 @@ public static class SimulationChecks
             try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
             Require(rejected, "Invalid grid settings were accepted.");
 
+            // 目標体積の初期値を確認し、不正な値は実行前に拒否する。
+            var coupling = new OceanSimulationSettings();
+            Require(coupling.Coupling.TargetParticleVolume == 0.02f, "粒子の目標体積の初期値が不正です。");
+            foreach (float volume in new[] { 0, -1, 0.0001f, float.NaN, float.PositiveInfinity })
+            {
+                coupling.Coupling.TargetParticleVolume = volume;
+                rejected = false;
+                try { coupling.Validate(); } catch (ArgumentException) { rejected = true; }
+                Require(rejected, "不正な粒子の目標体積が受理されました。");
+            }
+
             // SWEだけの解像度変更がAPIC粒子容量の検証に影響しないことを確認する。
             var resolution = new OceanSimulationSettings();
             resolution.Domain.SweCellsPerMeter = 4;
