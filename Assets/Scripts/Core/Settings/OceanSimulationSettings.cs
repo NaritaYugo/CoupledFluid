@@ -30,12 +30,13 @@ namespace FluidSimulation
                 throw new ArgumentException("Invalid interaction, surface or recording settings.");
             RequireFinite(Coupling.FroudeThreshold, Coupling.GradientThreshold, Coupling.LaplacianThreshold,
                 Coupling.SublimationRate, Coupling.TargetParticleVolume,
-                Coupling.HorizontalMomentumTransfer, Coupling.VerticalMomentumTransfer, Interaction.Radius,
-                Interaction.Force, Surface.ParticleRadius,
+                Interaction.Radius, Interaction.Force, Surface.ParticleRadius,
                 Surface.ScreenSpaceBlurRadius,
                 Diagnostics.Interval, Diagnostics.Warmup);
             if (Coupling.TargetParticleVolume < 0.001f)
                 throw new ArgumentException("粒子の目標体積は0.001 m³以上にしてください。");
+            if (Coupling.MaxSublimationParticlesPerCell < 1)
+                throw new ArgumentException("1セル・1更新あたりの昇華粒子数の上限は1以上にしてください。");
             if (!Enum.IsDefined(typeof(LinearSolverMethod), Pressure.Method) ||
                 !float.IsFinite(Pressure.DiagonalShift) || Pressure.DiagonalShift < 1e-5f ||
                 !float.IsFinite(Pressure.RelativeTolerance) || Pressure.RelativeTolerance < 0 ||
@@ -110,10 +111,10 @@ namespace FluidSimulation
         public float LaplacianThreshold = 2.5f;
         [Tooltip("昇華の速さ（1/秒）。大きいほどSWEの水をAPIC粒子へ速く変換する。")]
         public float SublimationRate = 20f;
-        [Tooltip("粒子1個あたりの目標体積（m³）。小さいほど生成数が増える。端数は均等に分配し、50個で移せない分はSWEに残す。描画半径とは独立。")]
+        [Tooltip("粒子1個あたりの目標体積（m³）。小さいほど生成数が増える。端数は均等に分配し、生成上限で移せない分はSWEに残す。描画半径とは独立。")]
         [Min(0.001f)] public float TargetParticleVolume = 0.02f;
-        public float HorizontalMomentumTransfer = 0.3f;
-        public float VerticalMomentumTransfer = 0.1f;
+        [Tooltip("SWEの1セル・1更新あたりに生成する粒子数の上限。全セルの合計ではない。上げると生成数と計算負荷が増える。")]
+        [Min(1)] public int MaxSublimationParticlesPerCell = 50;
     }
 
     [Serializable]

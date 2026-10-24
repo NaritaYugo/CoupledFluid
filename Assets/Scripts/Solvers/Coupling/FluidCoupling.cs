@@ -9,7 +9,7 @@ namespace FluidSimulation
         public void Condense()
         {
             // 手順4: APIC → SWE 凝縮
-            // 水面に落下したAPIC粒子を消滅させ、運動量をSWEの中間バッファに書き込む
+            // 水面に戻ったAPIC粒子の体積と水平運動量をSWEへ全量移す
             state.apicCS.SetTexture(state.apicKernels.Condense, "TerrainHeightMap", state.terrainHeightMap);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleCount", state.buffers.activeParticleCount);
@@ -18,8 +18,6 @@ namespace FluidSimulation
             state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHuScaled", state.textures.deltaHu);
             state.apicCS.SetTexture(state.apicKernels.Condense, "_DeltaHvScaled", state.textures.deltaHv);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ApicParticle", state.buffers.apicParticle);
-            state.apicCS.SetFloat("_HorizontalMomentumTransfer", state.settings.Coupling.HorizontalMomentumTransfer);
-            state.apicCS.SetFloat("_VerticalMomentumToWave", state.settings.Coupling.VerticalMomentumTransfer);
             state.apicCS.DispatchIndirect(state.apicKernels.Condense, state.buffers.particleDispatchArgs);
 
         }
@@ -33,6 +31,7 @@ namespace FluidSimulation
             state.sweCS.SetFloat("_LaplacianThreshold", state.settings.Coupling.LaplacianThreshold);
             state.sweCS.SetFloat("_ConversionRateMultiplier", state.settings.Coupling.SublimationRate);
             state.sweCS.SetFloat("_TargetParticleVolume", state.settings.Coupling.TargetParticleVolume);
+            state.sweCS.SetInt("_MaxSublimationParticlesPerCell", state.settings.Coupling.MaxSublimationParticlesPerCell);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateRead", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SweStateWrite", state.textures.sweStateWrite);
             state.sweCS.SetBuffer(state.sweKernels.Sublimate, "_ApicParticle", state.buffers.apicParticle);

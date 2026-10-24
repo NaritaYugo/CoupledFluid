@@ -44,18 +44,18 @@ Material:
     m_Ints: []
     m_Floats:
     - _APICFoamIntensity: 0.1
-    - _ApicFoamIntensity: 0.4
-    - _FoamBrightness: 0.9
+    - _ApicFoamIntensity: 0.9
+    - _FoamBrightness: 0.7
     - _FoamInteriorContrast: 0.021
     - _FoamNoiseScale: 8
     - _FoamNoiseStrength: 0.2
     - _ReflectionStrength: 0.6
     - _SSFRCoreThickness: 4
-    - _SSFRCoreTransmission: 0.934
-    - _SSFRDensityThreshold: 0.928
-    - _SSFROpacity: 0.657
-    - _SSFRRefractionStrength: 1
-    - _SSFRSprayRadiusScale: 0.01
+    - _SSFRCoreTransmission: 0
+    - _SSFRDensityThreshold: 0.345
+    - _SSFROpacity: 1
+    - _SSFRRefractionStrength: 2
+    - _SSFRSprayRadiusScale: 0.131
     - _SkyReflectionRotation: 95
     m_Colors:
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}

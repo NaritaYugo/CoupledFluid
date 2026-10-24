@@ -94,8 +94,8 @@ Material:
     - _Density: 0.04
     - _DistortionStrength: 1.06
     - _Float: 1.47
-    - _FoamBrightness: 0.8
-    - _FoamIntensity: 0.825
+    - _FoamBrightness: 0.7
+    - _FoamIntensity: 0.957
     - _FoamInteriorContrast: 0.139
     - _FoamMulti: 1.4
     - _FoamNoiseScale: 7.99
