@@ -2,17 +2,17 @@ Shader "REIMU/SweFft"
 {
     Properties
     {
-        _Size0 ("FFT Near Size", Float) = 20
-        _Size1 ("FFT Middle Size", Float) = 80
-        _Size2 ("FFT Far Size", Float) = 320
-        _MeshSize ("Clipmap Mesh Size", Float) = 150
-        _CurrentGridSize ("Clipmap Cell Size", Float) = 0.78125
-        _SweWidth ("SWE Width", Float) = 128
-        _dxSwe ("SWE Cell Size", Float) = 0.5
-        _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Size0 ("FFT Near Size", Float) = 20
+        [HideInInspector] _Size1 ("FFT Middle Size", Float) = 80
+        [HideInInspector] _Size2 ("FFT Far Size", Float) = 320
+        [HideInInspector] _MeshSize ("Clipmap Mesh Size", Float) = 150
+        [HideInInspector] _CurrentGridSize ("Clipmap Cell Size", Float) = 0.78125
+        [HideInInspector] _SweWidth ("SWE Width", Float) = 128
+        [HideInInspector] _dxSwe ("SWE Cell Size", Float) = 0.5
+        [HideInInspector] _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)
 
         _CausticsTexture ("Caustics Texture", 2D) = "white" {}
-        _WaterColor ("水の色（散乱光）", Color) = (0.31, 0.82, 0.79, 1)
+        _WaterColor ("水の色（APICの水平視）", Color) = (0.31, 0.82, 0.79, 1)
         _AbsorptionColor ("吸収する色（赤を上げると赤い光が減る）", Color) = (1, 0.25, 0.08, 1)
         _Density ("吸収の強さ", Float) = 0.04
         _FoamIntensity ("Foam Threshold", Range(0, 1)) = 0.5
@@ -30,7 +30,6 @@ Shader "REIMU/SweFft"
         _CausticsAttenuation ("コースティクス：水中での減衰", Range(0, 1)) = 0.12
         _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
-        _SkyReflectionRotation ("Sky Reflection Rotation", Range(0, 360)) = 95
         _FullQualityDistance ("Full Detail Distance (m)", Float) = 90
         _LodBlendDistance ("Detail Blend Distance (m)", Float) = 30
         _NormalSampleDistance ("Smooth Normal Sample Distance (m)", Range(0.1, 2)) = 0.5
@@ -73,9 +72,6 @@ Shader "REIMU/SweFft"
             float _MeshSize, _CurrentGridSize;
             float _SweWidth, _dxSwe;
             float4 _WorldOffset;
-            TEXTURE2D(_SkyReflectionTex);
-            SAMPLER(sampler_SkyReflectionTex);
-            float _SkyReflectionRotation;
             float _FullQualityDistance, _LodBlendDistance;
             float _NormalSampleDistance;
             float _WaveFadeStart, _WaveFadeEnd, _StaticHorizon;
@@ -148,17 +144,9 @@ Shader "REIMU/SweFft"
                 if (dot(normalWS, viewDir) < 0.0)
                     normalWS = -normalWS;
                 float3 reflectionDir = reflect(-viewDir, normalWS);
-                float s, c;
-                sincos(radians(_SkyReflectionRotation), s, c);
-                reflectionDir.xz = float2(c * reflectionDir.x - s * reflectionDir.z,
-                    s * reflectionDir.x + c * reflectionDir.z);
-                float2 skyUV;
-                GetPanoramicUV_float(reflectionDir, skyUV);
-                float3 sky = SAMPLE_TEXTURE2D(_SkyReflectionTex, sampler_SkyReflectionTex, skyUV).rgb;
-                float NoV = saturate(dot(normalWS, viewDir));
-                float fresnel = pow(1.0 - NoV, 3.0);
-                float reflectionAmount = saturate(_ReflectionStrength * (0.25 + 0.65 * fresnel)
-                    * (1.0 - saturate(foamCoverage)));
+                float3 sky = SampleWaterSky(reflectionDir);
+                float reflectionAmount = WaterReflectionAmount(dot(normalWS, viewDir))
+                    * (1.0f - saturate(foamCoverage));
                 color.rgb = lerp(color.rgb, sky, reflectionAmount);
                 return color;
             }
@@ -175,8 +163,8 @@ Shader "REIMU/SweFft"
                     fog = smoothstep(_HorizonFogStart, _HorizonFogEnd, radius);
                     if (fog >= 1.0) return half4(_HorizonFogColor.rgb, 1.0);
                 }
-                float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
-                half4 water = half4(EvaluateDeepWaterScattering(viewDirection), 1.0);
+                // 海底が見えない遠景の透過光は吸収され、界面の反射だけが残る。
+                half4 water = half4(0, 0, 0, 1);
                 water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
                 water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
                 return water;
@@ -197,9 +185,8 @@ Shader "REIMU/SweFft"
                 GetUnifiedFoam_float(input.positionWS, _Size0, _Size1, _Size2,
                     _SweWidth, _dxSwe, _WorldOffset.xy, foamMask);
                 FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS, normalWS,
-                    input.positionCS, input.eyeDepth, foamMask, false);
-                half4 nearColor = ShadeFluidSurface(surface, input.positionWS, normalWS,
-                    input.positionCS, false);
+                    input.positionCS, input.eyeDepth, foamMask);
+                half4 nearColor = ShadeFluidSurface(surface);
                 nearColor = ApplySkyReflection(nearColor, input.positionWS, normalWS, surface.foamCoverage);
                 if (distantWeight > 0.0)
                     return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);

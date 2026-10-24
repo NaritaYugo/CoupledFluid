@@ -109,9 +109,9 @@ namespace FluidSimulation
                 oceanMaterial.SetTexture("FFT_DispLOD0", state.fftOcean.GetDisplacement(0));
                 oceanMaterial.SetTexture("FFT_DispLOD1", state.fftOcean.GetDisplacement(1));
                 oceanMaterial.SetTexture("FFT_DispLOD2", state.fftOcean.GetDisplacement(2));
-                oceanMaterial.SetFloat("FFT_Size0", state.fftOcean.GetDomainSize(0));
-                oceanMaterial.SetFloat("FFT_Size1", state.fftOcean.GetDomainSize(1));
-                oceanMaterial.SetFloat("FFT_Size2", state.fftOcean.GetDomainSize(2));
+                oceanMaterial.SetFloat("_Size0", state.fftOcean.GetDomainSize(0));
+                oceanMaterial.SetFloat("_Size1", state.fftOcean.GetDomainSize(1));
+                oceanMaterial.SetFloat("_Size2", state.fftOcean.GetDomainSize(2));
             }
             if (state.textures.sweStateRead != null)
             {
@@ -126,6 +126,35 @@ namespace FluidSimulation
             }
             if (state.terrainHeightMap != null)
                 oceanMaterial.SetTexture("TerrainHeightMap", state.terrainHeightMap);
+        }
+
+        internal static void BindEnvironment(Material target)
+        {
+            target.SetVector("_WaterEnvironmentRotation", Vector4.zero);
+            target.SetVector("_WaterEnvironmentScale", Vector4.one);
+            Material sky = RenderSettings.skybox;
+            // 現在のシーンの360度・経緯度・非ステレオのPanoramicに対応する。
+            // 別形式の空では、水面マテリアルの反射用パノラマへ戻す。
+            if (sky == null || sky.shader.name != "Skybox/Panoramic" ||
+                sky.GetFloat("_Mapping") != 1f || sky.GetFloat("_ImageType") != 0f ||
+                sky.GetFloat("_Layout") != 0f || sky.GetTexture("_MainTex") == null)
+                return;
+            Color tint = sky.GetColor("_Tint");
+            float exposure = sky.GetFloat("_Exposure");
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            if (linear)
+            {
+                tint = tint.linear;
+                exposure = Mathf.GammaToLinearSpace(exposure);
+            }
+            float colorSpaceDouble = linear ? Mathf.GammaToLinearSpace(2f) : 2f;
+            Color scale = tint * (exposure * colorSpaceDouble);
+            Texture panorama = sky.GetTexture("_MainTex");
+            target.SetTexture("_WaterEnvironmentTex", panorama);
+            target.SetVector("_WaterEnvironmentTex_TexelSize", new Vector4(1f / panorama.width,
+                1f / panorama.height, panorama.width, panorama.height));
+            target.SetVector("_WaterEnvironmentScale", new Vector4(scale.r, scale.g, scale.b, 1f));
+            target.SetVector("_WaterEnvironmentRotation", new Vector4(sky.GetFloat("_Rotation"), 1f, 0, 0));
         }
 
         public void Dispose()

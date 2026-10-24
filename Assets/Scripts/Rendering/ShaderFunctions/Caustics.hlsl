@@ -76,10 +76,17 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     if (_CausticsIntensity > 0) {
         float2 uv = entry * (max(_CausticsTexSize, 0) * 0.01f);
         float t = _Time.y;
-        float a = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
-            uv + t * float2(-0.05f, 0.1f)).r;
-        float b = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
-            RotateCausticsUV(uv) - t * float2(0.1f, 0.05f)).r;
+        #if defined(CAUSTICS_EXPLICIT_LOD)
+            float a = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
+                uv + t * float2(-0.05f, 0.1f), 0).r;
+            float b = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
+                RotateCausticsUV(uv) - t * float2(0.1f, 0.05f), 0).r;
+        #else
+            float a = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
+                uv + t * float2(-0.05f, 0.1f)).r;
+            float b = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
+                RotateCausticsUV(uv) - t * float2(0.1f, 0.05f)).r;
+        #endif
         // 最小ミップの平均輝度で正規化し、模様の明部と暗部を照明の増減として扱う。
         float mean = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
             float2(0.5, 0.5), 16).r;
