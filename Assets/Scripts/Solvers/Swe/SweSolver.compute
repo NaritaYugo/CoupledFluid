@@ -332,7 +332,7 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID,
     }
 
     float sponge_width = 12.0f; 
-    float2 distId = min((float)id, (float)(_SweGridRes - 1 - id.xy));
+    float2 distId = min((float2)id.xy, (float2)(_SweGridRes - 1 - id.xy));
     float alpha = smoothstep(0, 1.0f, min(distId.x, distId.y) / sponge_width);
 
     float spongeDeltaH = 0;
