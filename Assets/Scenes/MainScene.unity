@@ -25,7 +25,7 @@ RenderSettings:
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 0
-  m_SubtractiveShadowColor: {r: 0.47432533, g: 0.66632134, b: 0.81886786, a: 1}
+  m_SubtractiveShadowColor: {r: 0, g: 0.4192, b: 0.4943396, a: 1}
   m_SkyboxMaterial: {fileID: 2100000, guid: d3934742e9758cb479f572f9849b07ae, type: 2}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
@@ -285,7 +285,7 @@ Light:
   serializedVersion: 12
   m_Type: 1
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 1
+  m_Intensity: 1.65
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -619,13 +619,13 @@ MonoBehaviour:
       LaplacianThreshold: 2.5
       SublimationRate: 3
       TargetParticleVolume: 0.02
-      MaxSublimationParticlesPerCell: 1024
+      MaxSublimationParticlesPerCell: 50
     Interaction:
-      Radius: 3
+      Radius: 5
       Force: 3
     Surface:
       ParticleRadius: 0.4
-      ScreenSpaceBlurRadius: 10
+      ScreenSpaceBlurRadius: 3.06
     Diagnostics:
       Record: 0
       Interval: 1
@@ -641,55 +641,6 @@ MonoBehaviour:
   apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
   enableDebugControls: 1
---- !u!1 &832575517
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 832575519}
-  - component: {fileID: 832575518}
-  m_Layer: 0
-  m_Name: Global Volume
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &832575518
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 832575517}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  m_IsGlobal: 1
-  priority: 0
-  blendDistance: 0
-  weight: 1
-  sharedProfile: {fileID: 11400000, guid: 10fc4df2da32a41aaa32d77bc913491c, type: 2}
---- !u!4 &832575519
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 832575517}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &913403857
 GameObject:
   m_ObjectHideFlags: 0
@@ -1027,7 +978,6 @@ SceneRoots:
   m_Roots:
   - {fileID: 330585546}
   - {fileID: 410087041}
-  - {fileID: 832575519}
   - {fileID: 1023675587}
   - {fileID: 607178135}
   - {fileID: 1183562802}

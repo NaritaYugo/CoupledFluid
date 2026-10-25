@@ -1,6 +1,8 @@
 #ifndef REIMU_CAUSTICS_INCLUDED
 #define REIMU_CAUSTICS_INCLUDED
 
+#include "Assets/Scripts/Rendering/ShaderFunctions/OceanLighting.hlsl"
+
 TEXTURE2D(_CausticsTexture);
 SAMPLER(sampler_CausticsTexture);
 TEXTURE2D(_SweOptics);
@@ -32,7 +34,7 @@ float2 RotateCausticsUV(float2 uv) {
 float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     float3 waterPos, float3 waterNormal, float foamThreshold)
 {
-    Light sun = GetMainLight();
+    Light sun = GetOceanMainLight();
     if (sun.direction.y <= 0.001f || max(max(sun.color.r, sun.color.g), sun.color.b) <= 0)
         return background;
     if (_CausticsIntensity <= 0 && _CausticsFoamShadow <= 0) return background;
@@ -100,9 +102,16 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
         * _CausticsWaveFocus, 0.5, 2);
     float attenuation = exp(-max(_CausticsAttenuation, 0) * lightPath);
     float modulation = _CausticsIntensity * contrast * waveFocus * pattern;
-    modulation = modulation * (1 - foamShadow) - foamShadow;
+    modulation *= 1 - foamShadow;
     float3 gain = max(float3(0.1f, 0.1f, 0.1f), 1 + sun.color * (incidence * attenuation * modulation));
-    return background * gain;
+    // 海底は照明済みの画像なので、主光源が占める割合を見積もって遮光する。
+    // 環境光だけの海底に、太陽光を遮る泡の影を残さない。
+    float direct = Luminance(sun.color) * (sun.distanceAttenuation * incidence);
+    float ambient = Luminance(SampleWaterAmbient(float3(0, 1, 0)));
+    float directShare = direct / max(direct + ambient, 1e-5f);
+    float shadowAmount = foamShadow * attenuation * directShare;
+    float3 shadowTransmission = lerp(1.0f, saturate(_SubtractiveShadowColor.rgb), shadowAmount);
+    return background * gain * shadowTransmission;
 }
 
 #endif

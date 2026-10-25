@@ -21,6 +21,7 @@ namespace FluidSimulation
         private bool activeCountRequestPending;
         private bool hasScreenSpaceParticles = true;
         private bool apicVisible = true;
+        private static readonly Vector4[] ambientSH = new Vector4[7];
 
         public OceanSurfaceRenderer(SimulationState state, Material surface, Material ocean,
             OceanGridGenerator grid)
@@ -67,7 +68,7 @@ namespace FluidSimulation
 
         private void PrepareSurfaceDensity()
         {
-            // 頂点6個×深度・厚みの2パスで繰り返していた質量の補間を、粒子ごとに一度だけ行う。
+            // 水面・飛沫の描画で共用する密集度を、粒子ごとに一度だけ求める。
             int kernel = state.apicKernels.PrepareSurfaceDensity;
             var shader = state.apicCS;
             shader.SetBuffer(kernel, "_ApicParticleRead", state.buffers.apicParticle);
@@ -104,6 +105,7 @@ namespace FluidSimulation
         private void BindOceanMaterial()
         {
             if (oceanMaterial == null) return;
+            BindEnvironment(oceanMaterial);
             if (state.fftOcean != null && state.fftOcean.IsReady)
             {
                 oceanMaterial.SetTexture("FFT_DispLOD0", state.fftOcean.GetDisplacement(0));
@@ -130,6 +132,17 @@ namespace FluidSimulation
 
         internal static void BindEnvironment(Material target)
         {
+            // 全画面のSSFRではRenderer固有のSHが設定されないため、両方式へ明示的に渡す。
+            SphericalHarmonicsL2 probe = RenderSettings.ambientProbe;
+            for (int channel = 0; channel < 3; channel++)
+            {
+                ambientSH[channel] = new Vector4(probe[channel, 3], probe[channel, 1],
+                    probe[channel, 2], probe[channel, 0] - probe[channel, 6]);
+                ambientSH[channel + 3] = new Vector4(probe[channel, 4], probe[channel, 5],
+                    3f * probe[channel, 6], probe[channel, 7]);
+            }
+            ambientSH[6] = new Vector4(probe[0, 8], probe[1, 8], probe[2, 8], 1f);
+            target.SetVectorArray("_WaterAmbientSH", ambientSH);
             target.SetVector("_WaterEnvironmentRotation", Vector4.zero);
             target.SetVector("_WaterEnvironmentScale", Vector4.one);
             Material sky = RenderSettings.skybox;

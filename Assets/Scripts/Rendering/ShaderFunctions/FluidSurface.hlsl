@@ -16,6 +16,7 @@ float _FoamNoiseStrength;
 float _FoamInteriorContrast;
 float4 _FoamColor;
 float _FoamBrightness;
+float _FoamLightingStrength;
 
 struct FluidSurfaceData {
     float3 emission;
@@ -73,13 +74,14 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
     float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
     float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
     float verticalDepth = hasSeabed ? waterDepth : waterDistance * abs(viewDirection.y);
-    float3 transmittance = EvaluateOceanTransmittance(waterDistance, verticalDepth);
-    float maxTransmittance = max(transmittance.r,
-        max(transmittance.g, transmittance.b));
+    OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
+    float maxTransmittance = max(optics.bottomTransmission.r,
+        max(optics.bottomTransmission.g, optics.bottomTransmission.b));
     if (maxTransmittance * (1.0f - visibleFoam) > 0.005f && hasSeabed)
         background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
-    result.emission = (background * transmittance) * (1.0f - visibleFoam);
+    float3 bottomColor = hasSeabed ? background : 0.0f;
+    result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - visibleFoam);
     result.alpha = 1.0;
     result.foamCoverage = visibleFoam;
     // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない。
@@ -88,11 +90,18 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
     return result;
 }
 
-half4 ShadeFluidSurface(FluidSurfaceData fluid)
+half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 normalWS, float3 worldPos)
 {
-    // 水中の吸収はEvaluateOceanTransmittance、界面の反射はApplySkyReflectionで計算する。
+    // 水中の消散・散乱はEvaluateFluidSurface、界面の反射はApplySkyReflectionで計算する。
     // ここでさらにURP Litの鏡面反射を足すと、SWEだけ反射が二重になってしまう。
     float3 foam = _FoamColor.rgb * (_FoamBrightness * fluid.foamLightness);
+    if (fluid.foamCoverage > 0.001f && _FoamLightingStrength > 0.0f)
+    {
+        float visibility = GetOceanMainLightVisibility(worldPos);
+        // 内部ノイズの暗部も、無彩色の明度変化だけにせず指定した影色へ寄せる。
+        visibility *= saturate(fluid.foamLightness);
+        foam *= EvaluateOceanFoamLighting(normalWS, _FoamLightingStrength, visibility);
+    }
     return half4(fluid.emission + foam * saturate(fluid.foamCoverage), fluid.alpha);
 }
 

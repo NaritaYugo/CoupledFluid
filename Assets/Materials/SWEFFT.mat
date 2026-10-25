@@ -91,12 +91,13 @@ Material:
     - _CausticsWaveFocus: 0.75
     - _Causticspow: 6.2
     - _CurrentGridSize: 0.78125
-    - _Density: 0.04
+    - _Density: 0.1
     - _DistortionStrength: 1.06
     - _Float: 1.47
-    - _FoamBrightness: 0.8
+    - _FoamBrightness: 1.5
     - _FoamIntensity: 0.957
     - _FoamInteriorContrast: 0.139
+    - _FoamLightingStrength: 0.8
     - _FoamMulti: 1.4
     - _FoamNoiseScale: 7.99
     - _FoamNoiseStrength: 0.356
@@ -110,10 +111,12 @@ Material:
     - _NormalSampleDistance: 0.1
     - _QueueControl: 1
     - _QueueOffset: 0
-    - _ReflectionStrength: 0.6
+    - _ReflectionStrength: 1
     - _RelectionIntensity: -24.3
     - _SWE_ToralSize: 0
     - _SWE_TotalSize: 32
+    - _ScatteringAnisotropy: 0.81
+    - _SingleScattering: 0.1
     - _Size0: 20
     - _Size1: 80
     - _Size2: 320
@@ -139,14 +142,14 @@ Material:
     - _timeX: 0.01
     - _voronoiX: 28.27
     m_Colors:
-    - _AbsorptionColor: {r: 1, g: 0.24999997, b: 0.079999976, a: 1}
+    - _AbsorptionColor: {r: 1, g: 0.13506669, b: 0.07843137, a: 1}
     - _DeepWaterColor: {r: 0.27468133, g: 0.5590542, b: 0.6528301, a: 1}
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
     - _HorizonFogColor: {r: 0, g: 0.52704483, b: 0.93962264, a: 1}
     - _SWE_WorldOffset: {r: -34, g: 32, b: 0, a: 0}
     - _ShallowWaterColor: {r: 0.88113207, g: 1, b: 0.9787736, a: 1}
     - _SweWorldOffset: {r: -93.2, g: -14.599998, b: 0, a: 0}
-    - _WaterColor: {r: 0.075578414, g: 0.7283019, b: 0.7283019, a: 1}
+    - _WaterColor: {r: 0.07450978, g: 0.7294118, b: 0.5946554, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
     - _swe_world_offset: {r: -72.7, g: -26.599998, b: 0, a: 0}
   m_BuildTextureStacks: []

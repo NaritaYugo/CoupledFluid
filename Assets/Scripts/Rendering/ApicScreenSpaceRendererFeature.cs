@@ -84,6 +84,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             internal ComputeBuffer args;
             internal int shaderPass;
             internal TextureHandle sceneDepth;
+            internal Vector4 outputTexelSize;
         }
 
         private sealed class BlitData
@@ -148,11 +149,11 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 
             var depthDesc = new TextureDesc(width, height)
             {
-                colorFormat = GraphicsFormat.R32G32B32A32_SFloat,
+                colorFormat = GraphicsFormat.R32G32_SFloat,
                 filterMode = FilterMode.Bilinear,
                 clearBuffer = true,
                 clearColor = Color.clear,
-                name = "APIC SSFR depth, coverage, density and radius"
+                name = "APIC SSFR liquid depth and coverage"
             };
             var thicknessDesc = new TextureDesc(width, height)
             {
@@ -290,6 +291,62 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                     DrawSurface(d, context);
                 });
             }
+
+            var foamDesc = new TextureDesc(width, height)
+            {
+                // R: 泡密度、G: 密度で重み付けした深度。色の画像はぼかさない。
+                colorFormat = GraphicsFormat.R32G32_SFloat,
+                filterMode = FilterMode.Bilinear,
+                clearBuffer = true,
+                clearColor = Color.clear,
+                name = "APIC SSFR foam density"
+            };
+            TextureHandle foamField = renderGraph.CreateTexture(foamDesc);
+            // 低密集度の粒子だけを、密集度に応じた範囲へ滑らかに重ねる。
+            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR foam density", out var data))
+            {
+                data.material = material;
+                data.args = state.buffers.particleDrawArgs;
+                data.shaderPass = 6;
+                data.sceneDepth = resources.activeDepthTexture;
+                data.outputTexelSize = new Vector4(1f / width, 1f / height, 0, 0);
+                builder.UseTexture(surfaceDensity);
+                builder.UseTexture(smoothed);
+                builder.UseTexture(data.sceneDepth);
+                builder.SetRenderAttachment(foamField, 0);
+                builder.AllowGlobalStateModification(true);
+                builder.SetRenderFunc((ParticleData d, RasterGraphContext context) =>
+                {
+                    context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth, RenderTextureSubElement.Depth);
+                    context.cmd.SetGlobalVector("_SSFROutputTexelSize", d.outputTexelSize);
+                    context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, d.shaderPass,
+                        MeshTopology.Triangles, d.args);
+                });
+            }
+
+            // 泡だけの領域も描画する。水面用の活動タイルとは別に、泡密度のある範囲を求める。
+            var foamWork = tiled ? screenTiles.Build(renderGraph, foamField, width, height) : default;
+            using (var builder = renderGraph.AddRasterRenderPass<BlitData>("APIC SSFR foam composite", out var data))
+            {
+                data.material = material;
+                data.source = foamField;
+                data.sceneDepth = resources.activeDepthTexture;
+                data.shaderPass = 7;
+                data.work = foamWork;
+                data.outputTexelSize = new Vector4(1f / camera.cameraTargetDescriptor.width,
+                    1f / camera.cameraTargetDescriptor.height, 0, 0);
+                builder.UseTexture(foamField);
+                builder.UseTexture(smoothed);
+                builder.UseTexture(data.sceneDepth);
+                UseTiles(builder, foamWork);
+                builder.SetRenderAttachment(composite, 0, AccessFlags.ReadWrite);
+                builder.AllowGlobalStateModification(true);
+                builder.SetRenderFunc((BlitData d, RasterGraphContext context) =>
+                {
+                    context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth, RenderTextureSubElement.Depth);
+                    DrawSurface(d, context);
+                });
+            }
             resources.cameraColor = composite;
 
         }
@@ -379,6 +436,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetColor("_WaterColor", ocean.GetColor("_WaterColor"));
                 material.SetColor("_AbsorptionColor", ocean.GetColor("_AbsorptionColor"));
                 material.SetFloat("_Density", Mathf.Max(ocean.GetFloat("_Density"), 0f));
+                material.SetFloat("_SingleScattering", Mathf.Max(ocean.GetFloat("_SingleScattering"), 0f));
+                material.SetFloat("_ScatteringAnisotropy", ocean.GetFloat("_ScatteringAnisotropy"));
                 material.SetFloat("_ReflectionStrength", ocean.GetFloat("_ReflectionStrength"));
                 Texture reflectionSky = ocean.GetTexture("_SkyReflectionTex");
                 material.SetTexture("_SkyReflectionTex", reflectionSky);
@@ -392,16 +451,19 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetColor("_FoamColor", foam.GetColor("_FoamColor"));
                 material.SetFloat("_FoamBrightness", foam.GetFloat("_FoamBrightness"));
                 material.SetFloat("_SSFRSprayRadiusScale", foam.GetFloat("_SSFRSprayRadiusScale"));
+                material.SetFloat("_SSFRFoamConnectionScale", foam.GetFloat("_SSFRFoamConnectionScale"));
                 material.SetFloat("_SSFRDensityThreshold", foam.GetFloat("_SSFRDensityThreshold"));
                 material.SetFloat("_FoamNoiseScale", foam.GetFloat("_FoamNoiseScale"));
                 material.SetFloat("_FoamNoiseStrength", foam.GetFloat("_FoamNoiseStrength"));
                 material.SetFloat("_FoamInteriorContrast", foam.GetFloat("_FoamInteriorContrast"));
+                material.SetFloat("_SSFRFoamLightingStrength", foam.GetFloat("_SSFRFoamLightingStrength"));
                 material.SetFloat("_ApicFoamIntensity", foam.GetFloat("_ApicFoamIntensity"));
+                material.SetFloat("_SSFRReflectionScale", foam.GetFloat("_SSFRReflectionScale"));
+                material.SetColor("_SSFRReflectionColor", foam.GetColor("_SSFRReflectionColor"));
+                material.SetFloat("_SSFRScatteringScale", foam.GetFloat("_SSFRScatteringScale"));
                 material.SetFloat("_SSFRDebugView", foam.GetFloat("_SSFRDebugView"));
                 material.SetFloat("_SSFRSweFullAngle", foam.GetFloat("_SSFRSweFullAngle"));
                 material.SetFloat("_SSFRSweZeroAngle", foam.GetFloat("_SSFRSweZeroAngle"));
-                material.SetFloat("_SSFRSideWaterOpacity", foam.GetFloat("_SSFRSideWaterOpacity"));
-                material.SetFloat("_SSFRSkyBlendAngle", foam.GetFloat("_SSFRSkyBlendAngle"));
                 material.SetFloat("_SSFRSeamBlendWidth", foam.GetFloat("_SSFRSeamBlendWidth"));
             }
         }

@@ -1,11 +1,13 @@
 #ifndef REIMU_WATER_OPTICS_INCLUDED
 #define REIMU_WATER_OPTICS_INCLUDED
 
-#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+#include "Assets/Scripts/Rendering/ShaderFunctions/OceanLighting.hlsl"
 
 float4 _WaterColor;
 float4 _AbsorptionColor;
 float _Density;
+float _SingleScattering;
+float _ScatteringAnisotropy;
 float _ReflectionStrength;
 // 従来の反射用パノラマに合わせた固定の回転角。表示中の空の回転は別途C#から渡す。
 static const float WATER_SKY_REFLECTION_ROTATION = 95.0f;
@@ -33,11 +35,20 @@ float3 SampleWaterSky(float3 direction)
     return SAMPLE_TEXTURE2D_LOD(_SkyReflectionTex, sampler_SkyReflectionTex, uv, 0).rgb;
 }
 
+float WaterEntryFresnel(float cosine)
+{
+    // 空気と水の界面。正面の反射率は約2%、すれすれの角度では100%へ近づく。
+    float ci = saturate(cosine);
+    float ct = sqrt(1.0f - (1.0f - ci * ci) / (1.333f * 1.333f));
+    float rs = (ci - 1.333f * ct) / max(ci + 1.333f * ct, 1e-6f);
+    float rp = (1.333f * ci - ct) / max(1.333f * ci + ct, 1e-6f);
+    return 0.5f * (rs * rs + rp * rp);
+}
+
 float WaterReflectionAmount(float cosIncident)
 {
-    // 既存のSWEとAPICに共通の表面反射。水中の吸収とは独立して扱う。
-    float fresnel = pow(1.0f - saturate(cosIncident), 3.0f);
-    return saturate(_ReflectionStrength * (0.25f + 0.65f * fresnel));
+    // 1でフレネルの値。SWEとAPICで同じ界面として扱う。
+    return saturate(_ReflectionStrength * WaterEntryFresnel(cosIncident));
 }
 
 float3 SampleWaterEnvironment(float3 direction)
@@ -63,21 +74,30 @@ float3 SampleWaterEnvironment(float3 direction)
     return result;
 }
 
-float3 EvaluateWaterTransmittance(float waterDistance)
+float3 GetWaterScatteringCoefficient()
 {
-    // 吸収色の各成分は、1m進む間にその色の光を失う強さを表す。
-    float3 absorption = max(_AbsorptionColor.rgb, 0.0f) * max(_Density, 0.0f);
-    return exp(-absorption * max(waterDistance, 0.0f));
+    // RGB別の散乱係数。色を変えても、ここから吸収を追加しない。
+    return saturate(_WaterColor.rgb) * max(_SingleScattering, 0.0f);
 }
 
-float3 EvaluateOceanTransmittance(float waterDistance, float waterDepth)
+float3 GetWaterAbsorptionCoefficient()
 {
-    Light sun = GetMainLight();
-    float sunElevation = saturate(sun.direction.y);
-    float sunCosine = sqrt(1.0f - (1.0f - sunElevation * sunElevation) / (1.333f * 1.333f));
-    // 描画済みの地面を使うため、水面から海底への入射経路もここで減衰させる。
-    float opticalDistance = max(waterDistance, 0.0f) + max(waterDepth, 0.0f) / sunCosine;
-    return EvaluateWaterTransmittance(opticalDistance);
+    // 吸収色の各成分は、1m進む間にその色の光を失う強さを表す。
+    return max(_AbsorptionColor.rgb, 0.0f) * max(_Density, 0.0f);
 }
+
+float3 GetWaterExtinctionCoefficient()
+{
+    // 一度も散乱せずに届く背景には、吸収と全散乱を使う。
+    return GetWaterAbsorptionCoefficient() + GetWaterScatteringCoefficient();
+}
+
+float3 EvaluateWaterTransmittance(float waterDistance)
+{
+    return exp(-GetWaterExtinctionCoefficient() * max(waterDistance, 0.0f));
+}
+
+#include "Assets/Scripts/Rendering/ShaderFunctions/WaterScattering.hlsl"
+#include "Assets/Scripts/Rendering/ShaderFunctions/OceanWaterOptics.hlsl"
 
 #endif

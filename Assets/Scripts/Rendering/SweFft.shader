@@ -12,15 +12,18 @@ Shader "REIMU/SweFft"
         [HideInInspector] _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)
 
         _CausticsTexture ("Caustics Texture", 2D) = "white" {}
-        _WaterColor ("水の色（APICの水平視）", Color) = (0.31, 0.82, 0.79, 1)
+        _WaterColor ("散乱光の色（RGB係数比）", Color) = (0.31, 0.82, 0.79, 1)
         _AbsorptionColor ("吸収する色（赤を上げると赤い光が減る）", Color) = (1, 0.25, 0.08, 1)
-        _Density ("吸収の強さ", Float) = 0.04
+        _Density ("吸収の強さ", Float) = 0.25
+        _SingleScattering ("散乱係数（1/m、0で無効）", Range(0, 4)) = 0.35
+        _ScatteringAnisotropy ("太陽光の前方散乱（0で等方的）", Range(-0.9, 0.9)) = 0.6
         _FoamIntensity ("Foam Threshold", Range(0, 1)) = 0.5
         _FoamNoiseScale ("Foam Fractal Frequency", Range(0.5, 20)) = 3.5
         _FoamNoiseStrength ("Foam Coastline Irregularity", Range(0, 0.8)) = 0.35
         _FoamInteriorContrast ("Foam Interior Contrast", Range(0, 1)) = 0.65
         [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
+        _FoamLightingStrength ("泡の陰影の強さ", Range(0, 1)) = 0.8
         _CausticsIntensity ("Caustics Intensity", Float) = 2.29
         _CausticsTexSize ("Caustics Texture Scale", Float) = 3.47
         _CausticsDistortion ("コースティクス：波による歪み", Range(0, 2)) = 1
@@ -28,7 +31,7 @@ Shader "REIMU/SweFft"
         _CausticsWaveFocus ("コースティクス：SWEの集光変化", Range(0, 2)) = 0.75
         _CausticsFoamShadow ("コースティクス：泡の影", Range(0, 0.8)) = 0.25
         _CausticsAttenuation ("コースティクス：水中での減衰", Range(0, 1)) = 0.12
-        _ReflectionStrength ("Reflection Strength", Range(0, 2)) = 1
+        _ReflectionStrength ("表面反射倍率（1でフレネル反射）", Range(0, 2)) = 1
         _SkyReflectionTex ("Sky Reflection", 2D) = "black" {}
         _FullQualityDistance ("Full Detail Distance (m)", Float) = 90
         _LodBlendDistance ("Detail Blend Distance (m)", Float) = 30
@@ -64,6 +67,8 @@ Shader "REIMU/SweFft"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            // 影は不透明な背景の深度ではなく、水面自身のワールド位置で受ける。
+            #define _SURFACE_TYPE_TRANSPARENT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Assets/Scripts/Rendering/ShaderFunctions/SweFftFunctions.hlsl"
             #include "Assets/Scripts/Rendering/ShaderFunctions/FluidSurface.hlsl"
@@ -163,8 +168,9 @@ Shader "REIMU/SweFft"
                     fog = smoothstep(_HorizonFogStart, _HorizonFogEnd, radius);
                     if (fog >= 1.0) return half4(_HorizonFogColor.rgb, 1.0);
                 }
-                // 海底が見えない遠景の透過光は吸収され、界面の反射だけが残る。
-                half4 water = half4(0, 0, 0, 1);
+                // 海底が見えない遠景でも、水面近くで散乱して届く光は残る。
+                OceanWaterOptics optics = EvaluateOceanWaterOptics(100000.0f, 100000.0f);
+                half4 water = half4(optics.scattering, 1);
                 water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
                 water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
                 return water;
@@ -186,7 +192,7 @@ Shader "REIMU/SweFft"
                     _SweWidth, _dxSwe, _WorldOffset.xy, foamMask);
                 FluidSurfaceData surface = EvaluateFluidSurface(input.positionWS, normalWS,
                     input.positionCS, input.eyeDepth, foamMask);
-                half4 nearColor = ShadeFluidSurface(surface);
+                half4 nearColor = ShadeFluidSurface(surface, normalWS, input.positionWS);
                 nearColor = ApplySkyReflection(nearColor, input.positionWS, normalWS, surface.foamCoverage);
                 if (distantWeight > 0.0)
                     return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
