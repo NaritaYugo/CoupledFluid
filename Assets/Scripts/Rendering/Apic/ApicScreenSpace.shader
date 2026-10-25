@@ -28,32 +28,29 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         #include "Assets/Scripts/Rendering/Apic/ApicSurface.hlsl"
         #include "Assets/Scripts/Rendering/Apic/ApicScreenSpacePasses.hlsl"
 
-        float4 Composite(Varyings input) : SV_Target
-        {
-            ApicSurfaceData surface;
-            if (!GetApicSurfaceData(input, surface)) return surface.sceneColor;
+        float4 Composite(Varyings input) : SV_Target {
+            ApicSurfaceData s;
+            if (!GetApicSurfaceData(input, s)) return s.sceneColor;
 
-            // 屈折して届く背景を、水中の光路に応じて減衰させる。
-            float3 water = surface.waterBackground * surface.transmittance;
-            float3 color = water;
-            if (surface.foamCoverage > 0.001f)
-            {
-                float3 foam = _FoamColor.rgb * (_FoamBrightness * surface.foamLightness);
-                foam *= surface.foamLighting;
-                color = lerp(water, foam, surface.foamCoverage);
-            }
-            // 輪郭の被覆率と不透明度で背景へ合成し、界面の反射を足す。
-            float3 background = lerp(surface.sceneColor.rgb, water,
-                (1.0f - surface.foamCoverage) * surface.coverage * surface.visibility);
-            float3 result = lerp(background, color, surface.opacity);
-            if (surface.reflectionWeight > 0.001f)
-                result = lerp(result, _SSFRReflectionColor.rgb, surface.reflectionWeight);
-            result = lerp(surface.sceneColor.rgb, result, surface.seamVisibility);
-            return float4(result, surface.sceneColor.a);
+            // 屈折して届く背景を、水中の光路に応じて減衰させる
+            float3 water = s.waterBackground * s.transmittance;
+            float3 foam = _FoamColor.rgb * (_FoamBrightness * s.foamLightness);
+            foam *= s.foamLighting;
+            float3 color = lerp(water, foam, s.foamCoverage);
+            
+            // 輪郭の被覆率と不透明度で背景へ合成し、界面の反射を足す
+            float t = (1 - s.foamCoverage) * s.coverage * s.visibility;
+            float3 background = lerp(s.sceneColor.rgb, water, t);
+
+            float3 result = lerp(background, color, s.opacity);
+
+            result = lerp(result, _SSFRReflectionColor.rgb, s.reflectionWeight);
+                
+            result = lerp(s.sceneColor.rgb, result, s.seamVisibility);
+            return float4(result, s.sceneColor.a);
         }
 
-        float4 CompositeFoam(Varyings input) : SV_Target
-        {
+        float4 CompositeFoam(Varyings input) : SV_Target {
             ApicFoamData foam = GetApicFoamData(input);
             float3 color = _FoamColor.rgb * (_FoamBrightness * foam.lightness);
             return float4(color * foam.lighting, foam.opacity);

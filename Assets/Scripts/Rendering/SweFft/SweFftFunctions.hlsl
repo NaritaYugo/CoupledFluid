@@ -12,17 +12,15 @@ Texture2D<float> TerrainHeightMap; SamplerState samplerTerrainHeightMap;
 Texture2D<float4> _SweStateRead;
 float _SweFftBlendWidth;
 
-// ==========================================================
-// 1. 深度計算 (DepthFunc)
-// ==========================================================
-void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, out float3 SeabedWorldPos, out float TrueWaterDepth) {
+// 深度計算
+void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, 
+    out float3 SeabedWorldPos, out float TrueWaterDepth) 
+{
     SeabedWorldPos = ComputeWorldSpacePosition(ScreenUV, RawDepth, UNITY_MATRIX_I_VP);
     TrueWaterDepth = max(0.0, WaterSurfaceWorldPos.y - SeabedWorldPos.y);
 }
 
-// ==========================================================
-// 3. FFT・SWEの結合処理 (SWEFFTFunc)
-// ==========================================================
+// FFT・SWEの結合処理
 void GetFFTDisplacement_float(
     float3 WorldPos, 
     float Size0, float Size1, float Size2, 
@@ -68,19 +66,20 @@ void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, fl
 }
 
 float GetSweFftBlendWeight(float2 localPos, float domainSize, float cellSize) {
-    // 矩形の内側を正とした符号付き距離。混合帯を境界の両側へ広げる。
+    // 矩形の内側を正とした符号付き距離。混合帯を境界の両側へ広げる
     float2 edge = abs(localPos - domainSize * 0.5f) - domainSize * 0.5f;
     float insideDistance = -(length(max(edge, 0.0f)) + min(max(edge.x, edge.y), 0.0f));
+    // 最低1セル分を混ぜ、境界の段差とsmoothstepの幅0を避ける。
     float width = max(_SweFftBlendWidth, cellSize);
     return smoothstep(-width, width, insideDistance);
 }
 
 float2 ClampSweSamplePosition(float2 localPos, float domainSize, float cellSize) {
-    // 端のセル中心で止め、領域外へSWE値を外挿しない。
+    // 端のセル中心で止め、領域外へSWE値を外挿しない
     return clamp(localPos, cellSize * 0.5f, domainSize - cellSize * 0.5f);
 }
 
-// --- 統合海洋の頂点位置を決定 ---
+// 統合海洋の頂点位置を決定
 void GetUnifiedOcean_float(
     float3 WorldPos, float Size0, float Size1, float Size2,
     float sweWidth_In, float dx_swe_In, float2 swe_world_offset_In, 
@@ -121,7 +120,7 @@ void GetUnifiedOcean_float(
     OutPosition = lerp(fftPos, swePos, blendWeight);
 }
 
-// --- 統合海洋の泡の量を決定 ---
+// 統合海洋の泡の量を決定
 void GetUnifiedFoam_float(
     float3 WorldPos, 
     float Size0, float Size1, float Size2,
@@ -166,6 +165,7 @@ void GetUnifiedFoam_float(
         // 描画済みの水面位置を使い、FFT変位を二重に足さない。
         // 岸の白い帯は浅い水深のごく狭い範囲に留める。
         float waterDepth = WorldPos.y - terrainY;
+        // 岸の泡は水深1.5cmから立ち上げ、25cmまでに消す。薄膜全体を白くしないための形状設定。
         float foamIn = smoothstep(0.015f, 0.04f, waterDepth);
         float foamOut = 1.0f - smoothstep(0.06f, 0.25f, waterDepth);
         intersection_foam = 0.65f * foamIn * foamOut * blendWeight;
@@ -174,6 +174,7 @@ void GetUnifiedFoam_float(
     float final_foam = max(base_foam, intersection_foam);
 
     if (blendWeight > 0.0f) {
+        // 1mm～5mmの乾湿境界では泡も消し、乾いた地形に泡だけが残るのを防ぐ。
         float dry_cutoff = smoothstep(0.001f, 0.005f, sweDepth);
         final_foam *= lerp(1.0f, dry_cutoff, blendWeight);
     }

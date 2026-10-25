@@ -33,18 +33,20 @@ namespace FluidSimulation
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             Color water = linear ? waterColor.linear : waterColor;
             Color absorb = linear ? absorptionColor.linear : absorptionColor;
+            // 位相関数の極限g=±1を避ける。0付近は式を有理化し、近似への切り替えを不要にする。
             float g = Mathf.Clamp(settings.z, -0.9f, 0.9f);
-            float backFraction = Mathf.Abs(g) < 0.01f ? 0.5f - 0.75f * g
-                : Mathf.Clamp01((1f - g * g) / (2f * g)
-                    * (1f / Mathf.Sqrt(1f + g * g) - 1f / (1f + g)));
+            float root = Mathf.Sqrt(1f + g * g);
+            float backFraction = (1f - g) / (root * (1f + g + root));
             bool deepSaturated = true;
             for (int channel = 0; channel < 3; channel++)
             {
+                // 負の係数は減衰ではなく増幅になるため、マテリアルから取得する時点で除く。
                 absorption[channel] = Mathf.Max(absorb[channel], 0f) * Mathf.Max(settings.x, 0f);
                 scattering[channel] = Mathf.Clamp01(water[channel]) * Mathf.Max(settings.y, 0f);
                 float backscattering = scattering[channel] * backFraction;
                 float k = absorption[channel] + backscattering;
-                float u = Mathf.Clamp01(backscattering / Mathf.Max(k, 1e-6f));
+                // 完全に透明なチャンネルだけは0/0になる。k>0なら比は必ず0～1。
+                float u = k > 0f ? backscattering / k : 0f;
                 attenuation[channel] = k;
                 bottomFactor[channel] = 1f + 1.1f * (Mathf.Sqrt(1f + 4.9f * u) - 1f);
                 columnFactor[channel] = 1.2f * Mathf.Sqrt(1f + 2f * u);

@@ -138,6 +138,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             if (resources.isActiveTargetBackBuffer || !resources.activeDepthTexture.IsValid() ||
                 !resources.cameraOpaqueTexture.IsValid() || !resources.cameraDepthTexture.IsValid()) return;
             UniversalCameraData camera = frameData.Get<UniversalCameraData>();
+            // 半解像度でも最低1画素を確保し、テクスチャ作成と逆解像度の計算を成立させる。
             int width = Mathf.Max(1, camera.cameraTargetDescriptor.width / 2);
             int height = Mathf.Max(1, camera.cameraTargetDescriptor.height / 2);
 
@@ -420,10 +421,12 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             material.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
             material.SetTexture("_ApicSurfaceDensityRead", state.textures.apicSurfaceDensity);
             material.SetInt("_ApicSurfaceDensityWidth", state.textures.apicSurfaceDensity.width);
-            material.SetFloat("_SSFRParticleRadius", state.settings.Surface.ParticleRadius);
+            // 描画半径の下限はここで一度だけ適用する。各パスで同じ半径を使う。
+            material.SetFloat("_SSFRParticleRadius", Mathf.Max(state.settings.Surface.ParticleRadius, 0.001f));
             material.SetFloat("_SSFRBlurRadius", state.settings.Surface.ScreenSpaceBlurRadius);
-            material.SetFloat("_SSFRDepthEdgeScale", Mathf.Max(state.settings.Surface.ParticleRadius * 2f,
-                state.dxApic * 0.75f));
+            // 深度差の重みが極端に鋭くならない最小幅。シェーダー側での再制限は不要。
+            material.SetFloat("_SSFRDepthEdgeScale", Mathf.Max(0.01f,
+                Mathf.Max(state.settings.Surface.ParticleRadius * 2f, state.dxApic * 0.75f)));
             material.SetFloat("_SSFROpacity", surface.SurfaceMaterial != null &&
                 surface.SurfaceMaterial.HasProperty("_SSFROpacity")
                 ? surface.SurfaceMaterial.GetFloat("_SSFROpacity") : 0.85f);

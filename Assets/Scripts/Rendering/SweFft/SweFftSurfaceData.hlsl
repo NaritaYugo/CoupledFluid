@@ -33,19 +33,21 @@ FluidSurfaceData GetFluidSurfaceData(float3 worldPos, float3 worldNormal, float4
     float2 screenUV = GetNormalizedScreenSpaceUV(positionCS.xy);
     float2 worldUV = worldPos.xz;
 
-    // SWE/FFTの泡量を細かな境界へ変換する。明らかに水・泡の画素ではノイズを計算しない。
+    // SWE/FFTの泡量を細かな境界へ変換する。明らかに水・泡の画素ではノイズを計算しない
     float pixelSize = fwidth(worldUV.x) + fwidth(worldUV.y);
+    // 最小幅は水と泡の境界のちらつき防止。密度が平坦でもsmoothstepの両端を一致させない。
     float edgeWidth = max(0.5f * fwidth(foamMask)
         + 0.25f * _FoamNoiseStrength * _FoamNoiseScale * pixelSize, 0.015f);
     float thresholdLow = _FoamIntensity - _FoamNoiseStrength * 0.5f;
     float thresholdHigh = _FoamIntensity + _FoamNoiseStrength * 0.5f;
+
     float foam = 0.0f;
     float noise = 0.5f;
-    if (foamMask > thresholdLow - edgeWidth)
-    {
-        // 境界と泡の内部で同じノイズ値を使い、二度計算しない。
+    if (foamMask > thresholdLow - edgeWidth) {
+        // 境界と泡の内部で同じノイズ値を使い、二度計算しない
         noise = FractalRidgeNoise2D(worldUV * _FoamNoiseScale,
             pixelSize * _FoamNoiseScale);
+
         if (foamMask >= thresholdHigh + edgeWidth)
             foam = 1.0f;
         else {
@@ -55,20 +57,20 @@ FluidSurfaceData GetFluidSurfaceData(float3 worldPos, float3 worldNormal, float4
     }
 
     result.foamCoverage = foam;
-    // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない。
+    // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない
     float shade = smoothstep(0.25f, 0.75f, noise);
     result.foamLightness = lerp(1.0f, 0.65f + 0.6f * shade, _FoamInteriorContrast);
-    // 完全に泡で覆われる画素では、水中の色は最終的に0倍される。
+
+    // 完全に泡で覆われる画素では、水中の色は最終的に0倍される
     [branch]
-    if (foam < 1.0f)
-    {
-        // 海底の色と深度を同じ位置から取得し、コースティクスが海底の模様からずれないようにする。
+    if (foam < 1.0f) {
+        // 海底の色と深度を同じ位置から取得し、コースティクスが海底の模様からずれないようにする
         float2 sceneUV = saturate(screenUV + worldNormal.xz * 0.05f);
         float rawDepth = SampleSceneDepth(sceneUV);
         float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
-        if (sceneEyeDepth <= surfaceEyeDepth)
-        {
-            // 屈折先が水面より手前の人物や陸地なら、元の画素に戻す。
+
+        if (sceneEyeDepth <= surfaceEyeDepth){
+            // 屈折先が水面より手前の人物や陸地なら、元の画素に戻す
             sceneUV = screenUV;
             rawDepth = SampleSceneDepth(sceneUV);
             sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
@@ -79,22 +81,26 @@ FluidSurfaceData GetFluidSurfaceData(float3 worldPos, float3 worldNormal, float4
 
         float3 background = SampleSceneColor(sceneUV);
         bool hasSeabed = sceneEyeDepth < _ProjectionParams.z - 0.1f;
-        // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う。
+
+        // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う
         float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
         float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
         float verticalDepth = hasSeabed ? waterDepth : waterDistance * abs(viewDirection.y);
         OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
         float maxTransmittance = max(optics.bottomTransmission.r,
             max(optics.bottomTransmission.g, optics.bottomTransmission.b));
+        // 透過率と泡を含めた海底の寄与が0.5%以下なら、コースティクスの取得を省く。
         if (maxTransmittance * (1.0f - foam) > 0.005f && hasSeabed)
             background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
         result.bottomColor = hasSeabed ? background : 0.0f;
         result.optics = optics;
     }
+
     result.foamLighting = 1.0f;
-    if (result.foamCoverage > 0.001f && _FoamLightingStrength > 0.0f)
-    {
+
+    // 泡の寄与が0.1%以下なら、シャドウマップ参照と泡の照明を省く。
+    if (result.foamCoverage > 0.001f && _FoamLightingStrength > 0.0f) {
         float visibility = GetOceanMainLightVisibility(worldPos);
         visibility *= saturate(result.foamLightness);
         result.foamLighting = EvaluateOceanFoamLighting(worldNormal, _FoamLightingStrength, visibility);
