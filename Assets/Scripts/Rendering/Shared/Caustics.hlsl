@@ -26,13 +26,6 @@ float2 GetCausticsSweUV(float2 worldXZ) {
     return saturate((worldXZ - _SweOpticsDomain.xy) / _SweOpticsDomain.zw);
 }
 
-float2 RotateCausticsUV(float2 uv) {
-    // 2枚目だけを0.8ラジアン回転させ、同じ向きの繰り返しを抑える
-    uv -= 0.5;
-    return float2(0.6967067f * uv.x - 0.7173561f * uv.y,
-        0.7173561f * uv.x + 0.6967067f * uv.y) + 0.5;
-}
-
 float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     float3 waterPos, float3 waterNormal, float foamThreshold)
 {
@@ -83,17 +76,19 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     if (_CausticsIntensity > 0) {
         float2 uv = entry * (_CausticsTexSize * 0.01f);
         float t = _Time.y;
+        
         #if defined(CAUSTICS_EXPLICIT_LOD)
             float a = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
                 uv + t * float2(-0.05f, 0.1f), 0).r;
             float b = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
-                RotateCausticsUV(uv) - t * float2(0.1f, 0.05f), 0).r;
+                (rotate(uv - 0.5, 45) + 0.5) - t * float2(0.1f, 0.05f), 0).r;
         #else
             float a = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
                 uv + t * float2(-0.05f, 0.1f)).r;
             float b = SAMPLE_TEXTURE2D(_CausticsTexture, sampler_CausticsTexture,
-                RotateCausticsUV(uv) - t * float2(0.1f, 0.05f)).r;
+                (rotate(uv - 0.5, 45) + 0.5) - t * float2(0.1f, 0.05f)).r;
         #endif
+
         // 最小ミップの平均輝度で正規化し、模様の明部と暗部を照明の増減として扱う
         float mean = SAMPLE_TEXTURE2D_LOD(_CausticsTexture, sampler_CausticsTexture,
             float2(0.5, 0.5), 16).r;
@@ -102,7 +97,7 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     }
 
     // 細波の集光が育つ距離を表す。薄膜では明暗差が0に近づくが、泡の遮光は残る
-    // 最小の集光距離は1cm。0指定でも薄膜のコントラストが即座に最大にならないようにする。
+    // 最小の集光距離は1cm。0指定でも薄膜のコントラストが即座に最大にならないようにする
     float contrast = waterDepth / (waterDepth + max(_CausticsFocusDepth, 0.01f));
 
     // SWEは大きな波による集光・散光だけを担当し、細かな線はテクスチャに任せる
