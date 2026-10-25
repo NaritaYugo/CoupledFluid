@@ -178,7 +178,8 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     if (dot(normal, viewDirection) < 0.0f) normal = -normal;
     float2 opticalSurface = SAMPLE_TEXTURE2D_X(
         _SSFROpticalThickness, sampler_LinearClamp, uv).rg / surface.y;
-    // 別々に平滑化した前面と裏面が逆転して、負の厚みになるのを防ぐ。
+
+    // 別々に平滑化した前面と裏面が逆転して、負の厚みになるのを防ぐ
     float backEyeDepth = max(opticalSurface.y, surface.x);
     float4 backClip = mul(UNITY_MATRIX_P, float4(0, 0, -backEyeDepth, 1));
     float3 backPosition = ComputeWorldSpacePosition(uv, backClip.z / backClip.w, UNITY_MATRIX_I_VP);
@@ -192,15 +193,15 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     [branch]
     if (seamVisibility <= 0.0f) return false;
 
-    // 平滑化した輪郭が水面や地形の手前へにじんでも、元の粒子が
-    // その奥なら描画しない
+    // 平滑化した輪郭が水面や地形の手前へにじんでも、元の粒子がその奥なら描画しない
     float4 rawParticle = SAMPLE_TEXTURE2D_X(_SSFRParticleDepth, sampler_PointClamp, uv);
-    // 平滑化済みの画素に対応する元の画素が空のこともあるので、ここでは下限が要る。
-    float rawParticleDepth = rawParticle.r / max(rawParticle.g, 1e-5f);
+
+    float rawParticleDepth = divide(rawParticle.r, rawParticle.g);
     bool hasSceneSurface = sceneEyeDepth < _ProjectionParams.z - 0.1f;
     if ((rawParticleDepth <= 0.0f && hasSceneSurface) ||
         (rawParticleDepth > 0.0f && rawParticleDepth >= sceneEyeDepth - 0.02f))
         return false;
+
     if (surface.x >= sceneEyeDepth - 0.02f) return false;
 
     float thickness = SAMPLE_TEXTURE2D_X(_SSFRThickness, sampler_LinearClamp, uv).r;
@@ -214,18 +215,16 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     // 吸収に使う厚みは描画球の大きさから独立させる
     // ぼかした被覆率を先に掛けた形式なので、補間後に戻す
     float opticalEyeThickness = opticalSurface.x;
-    // 厚みは生成時から非負で、上の遮蔽判定を通った画素では背景までの距離も正。
     opticalEyeThickness = min(opticalEyeThickness, sceneEyeDepth - surface.x);
 
     // 深度方向の長さを視線に沿った距離へ変換し、SWEと同じメートル単位で吸収を評価する
     float viewCosine = abs(TransformWorldToViewDir(viewDirection, true).z);
-    // 視錐台内の復元位置へ向かう視線なので、カメラ前方成分は0にならない。
     float waterDistance = opticalEyeThickness / viewCosine;
 
-    // 被覆率から最低厚みを与え、輪郭の補間で水塊が過度に透明になるのを抑える。
+    // 被覆率から最低厚みを与え、輪郭の補間で水塊が過度に透明になるのを抑える
     float normalizedThickness = max(smoothThickness
         / (2.0f * particleRadius), coverage * 0.8f);
-    // 不透明度1でlog(0)を作らない。薄い輪郭で∞×0になるのも避ける。
+
     float opticalDepth = -log(max(1.0f - saturate(_SSFROpacity), 0.001f));
     float waterOpacity = 1.0f - exp(-opticalDepth * normalizedThickness);
 
@@ -237,7 +236,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float edgeFoam = 1.0f - coreInterior;
     float foam = saturate(max(thinFoam, edgeFoam) - _ApicFoamIntensity);
 
-    // 接触面のちらつきを抑える帯。小粒子でも最低5cmの終了位置を保つ。
+    // 接触面のちらつきを抑える帯。小粒子でも最低5cmの終了位置を保つ
     float surfaceVisibility = smoothstep(0.02f, max(particleRadius * 0.5f, 0.05f),
         sceneEyeDepth - surface.x);
 
@@ -255,7 +254,8 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     if (backEyeDepth <= surface.x + 0.001f || dot(backCross, backCross) <= 5e-13f)
         airExitWeight = 0.0f;
     bool hasAirExit = airExitWeight > 0.0f;
-    // ほぼ泡で覆われる画素では、高価な背景探索を省く。
+
+    // ほぼ泡で覆われる画素では、高価な背景探索を省く
     if (foam < 0.999f) {
         float3 connectedWater = 0.0f;
         if (airExitWeight < 1.0f)
@@ -270,7 +270,8 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     data.waterBackground = waterBackground;
     data.foamCoverage = foam;
     data.foamLighting = 1.0f;
-    // 泡の色にほぼ寄与しない画素では、泡用の照明を省く。
+    
+    // 泡の色にほぼ寄与しない画素では、泡用の照明を省く
     if (foam > 0.001f)
         data.foamLighting = EvaluateOceanFoamLighting(normal, _SSFRFoamLightingStrength);
     data.coverage = coverage;

@@ -2,6 +2,7 @@
 #define REIMU_CAUSTICS_INCLUDED
 
 #include "Assets/Scripts/Rendering/Shared/OceanLighting.hlsl"
+#include "Assets/Scripts/Math/BasicFunctions.hlsl"
 
 TEXTURE2D(_CausticsTexture);
 SAMPLER(sampler_CausticsTexture);
@@ -16,13 +17,12 @@ float _CausticsFoamShadow, _CausticsAttenuation;
 float GetCausticsSweWeight(float2 worldXZ) {
     float2 local = worldXZ - _SweOpticsDomain.xy;
     float2 edgeDistance = min(local, _SweOpticsDomain.zw - local);
-    // 境界の勾配が数セルで急変しないよう、最低2セル分を混ぜる。
+    // 境界の勾配が数セルで急変しないよう、最低2セル分を混ぜる
     float blendWidth = max(_SweFftBlendWidth, 2 * _SweOpticsCellSize);
     return smoothstep(0, blendWidth, min(edgeDistance.x, edgeDistance.y));
 }
 
 float2 GetCausticsSweUV(float2 worldXZ) {
-    // 領域サイズは検証済みの格子数×格子幅で、両成分とも正。
     return saturate((worldXZ - _SweOpticsDomain.xy) / _SweOpticsDomain.zw);
 }
 
@@ -50,7 +50,8 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
 
     float surfaceHeight = lerp(waterPos.y, optics.z, sweWeight);
     float waterDepth = surfaceHeight - seabedPos.y;
-    // 水深1mm以下では模様のコントラストがほぼ0なので、屈折とテクスチャ取得を省く。
+
+    // 水深1mm以下では模様のコントラストがほぼ0なので、屈折とテクスチャ取得を省く
     if (waterDepth <= 0.001f) return background;
 
     float3 sweNormal = normalize(float3(-optics.x, 1, -optics.y));
@@ -61,7 +62,8 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     // 太陽から水中へ入る光を一度だけ屈折させる。海底から逆にたどる近似なので反復は不要
     float3 refracted = refract(-sun.direction, normal, 1 / 1.333f);
     float3 flatRefracted = refract(-sun.direction, float3(0, 1, 0), 1 / 1.333f);
-    // 海底へ向かわない光線や、ほぼ水平で交点が遠方へ飛ぶ光線は集光の近似に使わない。
+
+    // 海底へ向かわない光線や、ほぼ水平で交点が遠方へ飛ぶ光線は集光の近似に使わない
     if (refracted.y >= -0.05f) return background;
     float lightPath = waterDepth / -refracted.y;
     float2 flatEntry = seabedPos.xz - flatRefracted.xz * (waterDepth / -flatRefracted.y);
@@ -102,22 +104,25 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
     // 細波の集光が育つ距離を表す。薄膜では明暗差が0に近づくが、泡の遮光は残る
     // 最小の集光距離は1cm。0指定でも薄膜のコントラストが即座に最大にならないようにする。
     float contrast = waterDepth / (waterDepth + max(_CausticsFocusDepth, 0.01f));
+
     // SWEは大きな波による集光・散光だけを担当し、細かな線はテクスチャに任せる
     float waveFocus = clamp(1 + 0.25f * waterDepth * optics.w * sweWeight
         * _CausticsWaveFocus, 0.5, 2);
-    // 負の減衰率による光の増幅を避ける。
+
+    // 負の減衰率による光の増幅を避ける
     float attenuation = exp(-max(_CausticsAttenuation, 0) * lightPath);
     float modulation = _CausticsIntensity * contrast * waveFocus * pattern;
     modulation *= 1 - foamShadow;
-    // 模様の暗部でも背景を完全な黒や負の色にせず、元の海底の明暗を残す。
+
+    // 模様の暗部でも背景を完全な黒や負の色にせず、元の海底の明暗を残す
     float3 gain = max(float3(0.1f, 0.1f, 0.1f), 1 + sun.color * (incidence * attenuation * modulation));
 
     // 海底は照明済みの画像なので、主光源が占める割合を見積もって遮光する
     // 環境光だけの海底に、太陽光を遮る泡の影を残さない
     float direct = Luminance(sun.color) * (sun.distanceAttenuation * incidence);
     float ambient = Luminance(SampleWaterAmbient(float3(0, 1, 0)));
-    // 入射角や環境光次第では両方0になるので、照明比の0/0を避ける。
-    float directShare = direct / max(direct + ambient, 1e-5f);
+
+    float directShare = divide(direct, direct + ambient);
     float shadowAmount = foamShadow * attenuation * directShare;
     float3 shadowTransmission = lerp(1.0f, saturate(_SubtractiveShadowColor.rgb), shadowAmount);
     return background * gain * shadowTransmission;

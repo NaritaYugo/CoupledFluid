@@ -3,11 +3,11 @@
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-// RenderSettings.ambientProbeをC#から渡す。全画面描画でも同じ環境照明を使う。
+// RenderSettings.ambientProbeをC#から渡す。全画面描画でも同じ環境照明を使う
 float4 _WaterAmbientSH[7];
 
 float3 SampleWaterAmbient(float3 normal) {
-    // SH近似は明暗差の大きい環境で負になることがあるため、光としての下限0を保つ。
+    // SH近似は明暗差の大きい環境で負になることがあるため、光としての下限0を保つ
     return max(SHEvalLinearL0L1(normal, _WaterAmbientSH[0], _WaterAmbientSH[1], _WaterAmbientSH[2])
         + SHEvalLinearL2(normal, _WaterAmbientSH[3], _WaterAmbientSH[4],
             _WaterAmbientSH[5], _WaterAmbientSH[6]), 0.0f);
@@ -34,7 +34,7 @@ float3 EvaluateOceanFoamLighting(float3 normal, float strength, float lightVisib
     float diffuse = saturate(dot(normal, sun.direction)) * saturate(lightVisibility);
 
     // URPがRealtime Shadow Colorを、色空間変換済みで渡している
-    // 影色も光の量として使うので、負のRGBを照明へ持ち込まない。
+    // 影色も光の量として使うので、負のRGBを照明へ持ち込まない
     float3 ambient = lerp(max(_SubtractiveShadowColor.rgb, 0.0f), SampleWaterAmbient(normal), diffuse);
     float3 lighting = ambient + sun.color * (sun.distanceAttenuation * diffuse);
     return lerp(1.0f, lighting, saturate(strength));

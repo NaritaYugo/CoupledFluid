@@ -89,7 +89,7 @@ FluidSurfaceData GetFluidSurfaceData(float3 worldPos, float3 worldNormal, float4
         OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
         float maxTransmittance = max(optics.bottomTransmission.r,
             max(optics.bottomTransmission.g, optics.bottomTransmission.b));
-        // 透過率と泡を含めた海底の寄与が0.5%以下なら、コースティクスの取得を省く。
+        // 透過率と泡を含めた海底の寄与が0.5%以下なら、コースティクスの取得を省く
         if (maxTransmittance * (1.0f - foam) > 0.005f && hasSeabed)
             background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 

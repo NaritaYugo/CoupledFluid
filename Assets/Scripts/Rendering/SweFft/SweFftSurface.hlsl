@@ -30,7 +30,7 @@ float3 GetSurfacePosition(float3 samplePos, float3 gridCenter) {
     float3 displacedPos;
     GetUnifiedOcean_float(samplePos, _Size0, _Size1, _Size2,
         _SweWidth, _dxSwe, _WorldOffset.xy, displacedPos);
-        
+
     if (_WaveFadeEnd > _WaveFadeStart) {
         float2 relativePos = samplePos.xz - gridCenter.xz;
         float radius = max(abs(relativePos.x), abs(relativePos.y));
@@ -54,8 +54,8 @@ Varyings Vert(Attributes input) {
     } else {
         output.positionWS = GetSurfacePosition(morphedPos, gridCenter);
 
-        // 同じ連続した波面の傾きを各頂点で求め、面内ではGPUに補間させる。
-        // 差分間隔が0だと外積も0になる。極端に狭い差分で法線が揺れるのも避ける。
+        // 同じ連続した波面の傾きを各頂点で求め、面内ではGPUに補間させる
+        // 差分間隔が0だと外積も0になる。極端に狭い差分で法線が揺れるのも避ける
         float sampleDistance = max(_NormalSampleDistance, 0.05);
         float3 positionX = GetSurfacePosition(morphedPos + float3(sampleDistance, 0, 0), gridCenter);
         float3 positionZ = GetSurfacePosition(morphedPos + float3(0, 0, sampleDistance), gridCenter);
@@ -110,7 +110,7 @@ DistantSurfaceData GetDistantSurfaceData(float3 worldPos, float3 normalWS) {
 
 float GetDistantWeight(float3 worldPos) {
     float cameraDistance = distance(_WorldSpaceCameraPos, worldPos);
-    // ブレンド距離0でも、LODの割合の計算で0除算を起こさない。
+    // ブレンド距離0でも、LODの割合の計算で0除算を起こさない
     float blendWidth = max(_LodBlendDistance, 0.001);
     return saturate((cameraDistance - _FullQualityDistance) / blendWidth);
 }

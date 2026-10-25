@@ -1,6 +1,8 @@
 #ifndef REIMU_OCEAN_WATER_OPTICS_INCLUDED
 #define REIMU_OCEAN_WATER_OPTICS_INCLUDED
 
+#include "Assets/Scripts/Math/BasicFunctions.hlsl"
+
 struct OceanWaterOptics
 {
     float3 bottomTransmission;
@@ -17,7 +19,7 @@ OceanWaterOptics EvaluateOceanWaterOptics(float waterDistance, float waterDepth)
     // Leeら(1998)の、海底反射と水柱の散乱を分ける半解析モデルをRGB用に近似する
     // 論文は主に上方からの観測を扱うため、斜めの視線には実際の視線距離を代入する
     OceanWaterOptics result = (OceanWaterOptics)0;
-    // 距離と水深は、背景を取得する側で非負にして渡す。
+    
     float distance = waterDistance;
     float depth = waterDepth;
     float3 attenuation = _OceanAttenuation;
@@ -34,9 +36,8 @@ OceanWaterOptics EvaluateOceanWaterOptics(float waterDistance, float waterDepth)
     float3 skyLighting = SampleWaterAmbient(float3(0, 1, 0));
 
     // 背景はすでに照明済みの海底色。材質を再描画せず、太陽・空の照明比で入射の減衰を掛ける
-    // 海底を水平な拡散面とする近似なので、鏡面反射や発光を分離するものではない。
-    // 太陽光と環境光が両方0のチャンネルでも、照明比が0/0にならないようにする。
-    float3 sunWeight = sunLighting / max(sunLighting + skyLighting, 1e-5f);
+    // 海底を水平な拡散面とする近似なので、鏡面反射や発光を分離するものではない
+    float3 sunWeight = divide(sunLighting, sunLighting + skyLighting);
     float3 downSun = exp(-attenuation * sunDistance);
     float3 downSky = exp(-attenuation * skyDistance);
     float3 returnBottom = exp(-attenuation * _OceanBottomFactor * distance);

@@ -107,7 +107,7 @@ void GetUnifiedOcean_float(
 
     float absoluteSweHeight = terrainY + sweDepth;
 
-    // 陸地との境界で水が不自然に盛り上がるのを防ぐため、浅瀬では地形を少し沈み込ませてごまかす。
+    // 陸地との境界で水が不自然に盛り上がるのを防ぐため、浅瀬では地形を少し沈み込ませてごまかす
     float sink_offset = smoothstep(0.01f, 0.00f, sweDepth) * 0.05f;
     absoluteSweHeight -= sink_offset;
 
@@ -131,7 +131,7 @@ void GetUnifiedFoam_float(
     float sweTotalSize = sweWidth_In * dx_swe_In;
     float blendWeight = GetSweFftBlendWeight(localPos, sweTotalSize, dx_swe_In);
 
-    // SWEの内側ではFFTの泡を重ねない。不要なFFTサンプルも省く。
+    // SWEの内側ではFFTの泡を重ねない。不要なFFTサンプルも省く
     float fft_foam = 0.0f;
     if (blendWeight < 1.0f) {
         float delta = 0.5f;
@@ -144,11 +144,11 @@ void GetUnifiedFoam_float(
     }
 
     // SWE領域の泡
-    float terrainY = 0.0f;
-    float sweFoam = 0.0f;
-    float sweDepth = 0.0f;
+    float terrainY = 0;
+    float sweFoam = 0;
+    float sweDepth = 0;
 
-    if (blendWeight > 0.0f) {
+    if (blendWeight > 0) {
         float2 gridPos = ClampSweSamplePosition(localPos, sweTotalSize, dx_swe_In) / dx_swe_In;
         float2 texelPos = gridPos - 0.5;
         
@@ -160,12 +160,12 @@ void GetUnifiedFoam_float(
     }
 
     float base_foam = saturate(lerp(fft_foam, sweFoam, blendWeight));
-    float intersection_foam = 0.0f;
-    if (blendWeight > 0.0f) {
-        // 描画済みの水面位置を使い、FFT変位を二重に足さない。
+    float intersection_foam = 0;
+    if (blendWeight > 0) {
+        // 描画済みの水面位置を使い、FFT変位を二重に足さない
         // 岸の白い帯は浅い水深のごく狭い範囲に留める。
         float waterDepth = WorldPos.y - terrainY;
-        // 岸の泡は水深1.5cmから立ち上げ、25cmまでに消す。薄膜全体を白くしないための形状設定。
+        // 岸の泡は水深1.5cmから立ち上げ、25cmまでに消す。薄膜全体を白くしないための形状設定
         float foamIn = smoothstep(0.015f, 0.04f, waterDepth);
         float foamOut = 1.0f - smoothstep(0.06f, 0.25f, waterDepth);
         intersection_foam = 0.65f * foamIn * foamOut * blendWeight;
@@ -173,7 +173,7 @@ void GetUnifiedFoam_float(
 
     float final_foam = max(base_foam, intersection_foam);
 
-    if (blendWeight > 0.0f) {
+    if (blendWeight > 0) {
         // 1mm～5mmの乾湿境界では泡も消し、乾いた地形に泡だけが残るのを防ぐ。
         float dry_cutoff = smoothstep(0.001f, 0.005f, sweDepth);
         final_foam *= lerp(1.0f, dry_cutoff, blendWeight);
