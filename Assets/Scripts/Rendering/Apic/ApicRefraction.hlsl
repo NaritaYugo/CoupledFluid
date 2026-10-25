@@ -2,12 +2,12 @@
 #define APIC_REFRACTION_INCLUDED
 
 #include "Assets/Scripts/Rendering/Apic/ApicScreenSpaceCommon.hlsl"
+#include "Assets/Scripts/Math/BasicFunctions.hlsl"
 
-// SWEとの接続、屈折先の背景と裏面の取得。
+// SWEとの接続、屈折先の背景と裏面の取得
 float GetSweBackgroundWeight(float3 viewDirectionWS) {
-    // 面の法線やカメラの向きではなく、水面からカメラへの視線で俯角を測る。
-    // asinを画素ごとに計算せず、角度のsinと視線の鉛直成分を比較する。
-    // 角度の大小が逆でも扱い、同じ角度でもsmoothstepの幅を0にしない。
+    // 面の法線やカメラの向きではなく、水面からカメラへの視線で俯角を測る
+    // asinを画素ごとに計算せず、角度のsinと視線の鉛直成分を比較する
     float fullAngle = clamp(min(_SSFRSweFullAngle, _SSFRSweZeroAngle), 0.0f, 89.9f);
     float zeroAngle = clamp(max(_SSFRSweFullAngle, _SSFRSweZeroAngle), fullAngle + 0.1f, 90.0f);
     float2 limits = sin(radians(float2(fullAngle, zeroAngle)));
@@ -17,24 +17,24 @@ float GetSweBackgroundWeight(float3 viewDirectionWS) {
 float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth) {
     if (_SSFRSeamBlendWidth <= 0.0f) return 1.0f;
     float2 localPosition = worldPosition.xz - _SweOpticsDomain.xy;
-    if (any(localPosition < 0.0f) || any(localPosition >= _SweOpticsDomain.zw)) return 1.0f;
+    if (any(localPosition < 0.0f) || any(localPosition >= _SweOpticsDomain.zw)) return 1;
 
-    // SWEが非表示のときや背景が陸地のときは、APICを薄くしない。
-    // シーン深度だけが不透明物より手前なら、描画済みの水面がある。
+    // SWEが非表示のときや背景が陸地のときは、APICを薄くしない
+    // シーン深度だけが不透明物より手前なら、描画済みの水面がある
     float opaqueEyeDepth = LinearEyeDepth(SampleOpaqueDepth(uv), _ZBufferParams);
-    // 同じ面の深度の丸め差を水面と誤認しないよう、1mmの比較幅を設ける。
-    if (sceneEyeDepth >= _ProjectionParams.z - 0.1f
-        || sceneEyeDepth + 0.001f >= opaqueEyeDepth) return 1.0f;
+    // 同じ面の深度の丸め差を水面と誤認しないよう、1mmの比較幅を設ける
+    if (sceneEyeDepth >= _ProjectionParams.z - 0.1 || sceneEyeDepth + 0.001 >= opaqueEyeDepth) return 1;
 
     float2 sweUV = GetCausticsSweUV(worldPosition.xz);
     float depth = _SweStateRead.SampleLevel(sampler_SweOptics, sweUV, 0).x;
-    // 1mm～1cmの薄膜では接続ブレンドを弱め、乾いた岸までAPICを消さない。
+
+    // 1mm～1cmの薄膜では接続ブレンドを弱め、乾いた岸までAPICを消さない
     float wet = smoothstep(0.001f, 0.01f, depth);
     float4 optics = SAMPLE_TEXTURE2D_LOD(_SweOptics, sampler_SweOptics, sweUV, 0);
-    // zにはFFT追従分を含む水面高さが入る。勾配で補正し、斜面でも
-    // 水面の法線方向に同じ幅を持つ接続帯として近似する。
-    float surfaceDistance = (worldPosition.y - optics.z)
-        * rsqrt(1.0f + dot(optics.xy, optics.xy));
+
+    // zにはFFT追従分を含む水面高さが入る。
+    // 勾配で補正し、斜面でも水面の法線方向に同じ幅を持つ接続帯として近似する
+    float surfaceDistance = (worldPosition.y - optics.z) * rsqrt(1.0f + sq(optics.xy));
     float visibility = smoothstep(0.0f, _SSFRSeamBlendWidth, surfaceDistance);
     return lerp(1.0f, visibility, wet);
 }
@@ -46,21 +46,22 @@ float3 SampleOpaqueWaterBackground(float2 sampleUV, float3 normalWS) {
     float sceneDeviceDepth = SAMPLE_TEXTURE2D_X_LOD(
         _SSFRSceneDepth, sampler_PointClamp, sampleUV, 0).r;
     float sceneEyeDepth = LinearEyeDepth(sceneDeviceDepth, _ZBufferParams);
-    // SWEが不透明物より手前にある場合、その下の水中区間も一度だけ吸収させる。
-    // SWEの表面色・反射・泡は参照せず、深度から水中の経路だけを求める。
-    // 水面と背景が接触する場所の深度誤差を水中区間として数えない。
+
+    // SWEが不透明物より手前にある場合、その下の水中区間も一度だけ吸収させる
+    // SWEの表面色・反射・泡は参照せず、深度から水中の経路だけを求める
+    // 水面と背景が接触する場所の深度誤差を水中区間として数えない
     bool hasUnderlyingWater = sceneEyeDepth + 0.02f < opaqueEyeDepth;
     bool hasReceiver = opaqueEyeDepth < _ProjectionParams.z - 0.1f;
 
-    float waterDistance = 0.0f;
-    float waterDepth = 0.0f;
-    float3 receiverWS = 0.0f;
-    float3 waterEntryWS = 0.0f;
+    float waterDistance = 0;
+    float waterDepth = 0;
+    float3 receiverWS = 0;
+    float3 waterEntryWS = 0;
     if (hasUnderlyingWater && hasReceiver) {
         receiverWS = ComputeWorldSpacePosition(sampleUV, opaqueDeviceDepth, UNITY_MATRIX_I_VP);
         waterEntryWS = ComputeWorldSpacePosition(sampleUV, sceneDeviceDepth, UNITY_MATRIX_I_VP);
         waterDistance = distance(waterEntryWS, receiverWS);
-        waterDepth = max(waterEntryWS.y - receiverWS.y, 0.0f);
+        waterDepth = max(waterEntryWS.y - receiverWS.y, 0);
     }
 
     float3 result = background;
@@ -71,27 +72,33 @@ float3 SampleOpaqueWaterBackground(float2 sampleUV, float3 normalWS) {
         OceanWaterOptics optics = EvaluateOceanWaterOptics(totalDistance, totalDepth);
         float maxTransmittance = max(optics.bottomTransmission.r,
             max(optics.bottomTransmission.g, optics.bottomTransmission.b));
-        // 透過光が0.5%以下なら、最終色への寄与が小さいコースティクスの取得を省く。
-        if (hasReceiver && maxTransmittance > 0.005f)
+
+        // 透過光が0.5%以下なら、最終色への寄与が小さいコースティクスの取得を省く
+        if (hasReceiver && maxTransmittance > 0.005)
             background = ApplyWaterCaustics(background, receiverWS, waterEntryWS, normalWS, _FoamIntensity);
-        if (!hasReceiver) background = 0.0f;
+
+        if (!hasReceiver) background = 0;
         result = ApplyOceanWaterOptics(background, optics);
     }
     return result;
 }
 
+
 float InternalWaterFresnel(float cosine) {
-    // 水から空気へ出る界面。臨界角を超える場合は全反射する
-    const float eta = 1.333f;
+    // 水から空気
     float ci = saturate(cosine);
-    float sinSquared = eta * eta * (1.0f - ci * ci);
-    if (sinSquared >= 1.0f) return 1.0f;
+    float sinSquared = sq(1.333) *  (1 - sq(ci));
+
+    //全反射
+    if (sinSquared >= 1.0f) return 1;
+
     float ct = sqrt(1.0f - sinSquared);
-    // 全反射は上で処理済み。残る角度ではciが正なので、分母の下限は不要。
-    float rs = (eta * ci - ct) / (eta * ci + ct);
-    float rp = (ci - eta * ct) / (ci + eta * ct);
-    return 0.5f * (rs * rs + rp * rp);
+
+    float rs = (1.333 * ci - ct) / (1.333 * ci + ct);
+    float rp = (ci - 1.333 * ct) / (ci + 1.333 * ct);
+    return 0.5f * (sq(rs) + sq(rp));
 }
+
 
 bool TrySampleExitBackground(float2 originalUV, float3 exitPosition,
     float3 direction, float3 frontNormal, float sweWeight, out float3 background)
@@ -180,13 +187,18 @@ float3 SampleWaterBackground(float2 uv, float3 surfaceWS, float3 normalWS,
 bool ReadBackPosition(float2 uv, out float3 position) {
     position = 0.0f;
     if (any(uv <= 0.0f) || any(uv >= 1.0f)) return false;
+
     float coverage = SAMPLE_TEXTURE2D_X_LOD(
         _SSFRFilteredDepth, sampler_LinearClamp, uv, 0).y;
-    // 輪郭の薄い裾では裏面位置を安定して復元できないため、交点探索に使わない。
+
+    // 輪郭の薄い裾では裏面位置を安定して復元できないため、交点探索に使わない
     if (coverage < 0.15f) return false;
+
     float eyeDepth = SAMPLE_TEXTURE2D_X_LOD(
         _SSFROpticalThickness, sampler_LinearClamp, uv, 0).g / coverage;
+
     if (eyeDepth <= 0.0f) return false;
+
     float4 clip = mul(UNITY_MATRIX_P, float4(0, 0, -eyeDepth, 1));
     position = ComputeWorldSpacePosition(uv, clip.z / clip.w, UNITY_MATRIX_I_VP);
     return true;
@@ -199,7 +211,8 @@ bool FindWaterExit(float3 frontPosition, float3 insideDirection, float3 backPosi
     exitNormal = 0.0f;
     float3 originVS = TransformWorldToView(frontPosition);
     float3 directionVS = TransformWorldToViewDir(insideDirection, true);
-    // 画面にほぼ平行だと、裏面の深度差の誤差が交点距離へ大きく増幅される。
+
+    // 画面にほぼ平行だと、裏面の深度差の誤差が交点距離へ大きく増幅される
     if (abs(directionVS.z) < 0.03f) return false;
     float2 uv = 0.0f;
     float rayDistance = (TransformWorldToView(backPosition).z - originVS.z) / directionVS.z;
@@ -208,8 +221,7 @@ bool FindWaterExit(float3 frontPosition, float3 insideDirection, float3 backPosi
 
     // 最初の出射面だけを探索する。曲面の縁で全反射を誤判定しないよう最大5回補正する
     [loop]
-    for (int i = 0; i < 5; i++)
-    {
+    for (int i = 0; i < 5; i++) {
         uv = ComputeNormalizedDeviceCoordinates(originVS + directionVS * rayDistance, UNITY_MATRIX_P);
         if (!ReadBackPosition(uv, backPosition)) return false;
         float previousDistance = rayDistance;
@@ -223,10 +235,13 @@ bool FindWaterExit(float3 frontPosition, float3 insideDirection, float3 backPosi
     float3 adjacentX, adjacentY;
     if (!ReadBackPosition(uv + float2(_SSFRInvSize.x, 0), adjacentX)
         || !ReadBackPosition(uv + float2(0, _SSFRInvSize.y), adjacentY)) return false;
+
     float3 crossNormal = cross(adjacentY - backPosition, adjacentX - backPosition);
     float lengthSquared = dot(crossNormal, crossNormal);
-    // 近傍の裏面位置がほぼ一致すると、外積から法線を正規化できない。
+
+    // 近傍の裏面位置がほぼ一致すると、外積から法線を正規化できない
     if (lengthSquared < 1e-12f) return false;
+    
     exitNormal = crossNormal * rsqrt(lengthSquared);
     if (dot(exitNormal, GetWorldSpaceNormalizeViewDir(backPosition)) > 0.0f)
         exitNormal = -exitNormal;
@@ -247,8 +262,9 @@ float3 SampleWaterVolumeBackground(float2 uv, float3 frontPosition, float3 front
         if (cosine > 0.0f) {
             internalReflection = InternalWaterFresnel(cosine);
             float3 exitDirection = refract(insideDirection, -exitNormal, 1.333f);
-            // refractは全反射時に0、それ以外は単位ベクトルを返す。
-            if (dot(exitDirection, exitDirection) > 0.0f) {
+
+            // refractは全反射時に0、それ以外は単位ベクトルを返す
+            if (sq(exitDirection) > 0) {
                 backgroundPosition = exitPosition;
                 backgroundDirection = normalize(exitDirection);
             }

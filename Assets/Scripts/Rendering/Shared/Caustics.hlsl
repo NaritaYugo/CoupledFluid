@@ -17,6 +17,7 @@ float _CausticsFoamShadow, _CausticsAttenuation;
 float GetCausticsSweWeight(float2 worldXZ) {
     float2 local = worldXZ - _SweOpticsDomain.xy;
     float2 edgeDistance = min(local, _SweOpticsDomain.zw - local);
+    
     // 境界の勾配が数セルで急変しないよう、最低2セル分を混ぜる
     float blendWidth = max(_SweFftBlendWidth, 2 * _SweOpticsCellSize);
     return smoothstep(0, blendWidth, min(edgeDistance.x, edgeDistance.y));
@@ -96,15 +97,13 @@ float3 ApplyWaterCaustics(float3 background, float3 seabedPos,
         pattern = clamp((a + b) * 0.5 / max(mean, 0.03f) - 1, -1, 4);
     }
 
-    // 細波の集光が育つ距離を表す。薄膜では明暗差が0に近づくが、泡の遮光は残る
-    // 最小の集光距離は1cm。0指定でも薄膜のコントラストが即座に最大にならないようにする
-    float contrast = waterDepth / (waterDepth + max(_CausticsFocusDepth, 0.01f));
+    // 細波の集光が育つ距離を表す
+    float contrast = waterDepth / (waterDepth + _CausticsFocusDepth);
 
     // SWEは大きな波による集光・散光だけを担当し、細かな線はテクスチャに任せる
     float waveFocus = clamp(1 + 0.25f * waterDepth * optics.w * sweWeight
         * _CausticsWaveFocus, 0.5, 2);
 
-    // 負の減衰率による光の増幅を避ける
     float attenuation = exp(-max(_CausticsAttenuation, 0) * lightPath);
     float modulation = _CausticsIntensity * contrast * waveFocus * pattern;
     modulation *= 1 - foamShadow;

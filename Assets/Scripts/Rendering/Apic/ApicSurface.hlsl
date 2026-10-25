@@ -33,19 +33,17 @@ float2 ReadFrontDepthForNormal(float2 uv, float centerDepth) {
     float depth = lerp(centerDepth, divide(sampleValue.x, sampleValue.y), valid);
 
     float difference = (depth - centerDepth) / _SSFRDepthEdgeScale;
-    float weight = valid * saturate(sampleValue.y) * exp(-0.5f * difference * difference);
+    float weight = valid * saturate(sampleValue.y) * exp(-0.5f * sq(difference));
 
     return float2(depth, weight);
 }
 
-// 各サンプルのxは深度、yは重み。読み取り元によらない差分計算だけを共通化する。
 float2 CalcSlope(float depth, float2 d, float2 L, float2 R, float2 T, float2 B) {
     float2 depthL = float2(L.x, T.x);
     float2 depthR = float2(R.x, B.x);
 
     float2 sumWeights = float2(L.y + R.y, T.y + B.y);
     float2 wL = divide(float2(L.y, T.y), sumWeights);
-    // 周囲が空なら重みの和が0になるので、divideでその軸の傾きを0にする。
     float2 wR = divide(float2(R.y, B.y), sumWeights);
 
     return ((depth - depthL) * wL + (depthR - depth) * wR) / d;
@@ -68,8 +66,8 @@ float3 ReconstructFrontNormal(float2 uv, float eyeDepth, float3 worldPosition) {
 float GetFoamShadingDepth(float2 field) {
     float eyeDepth = divide(field.y, field.x);
 
-    // 密度が高い部分を少し手前へ膨らませ、結合後の泡全体の凹凸を近似する。
-    // この深度は照明専用で、遮蔽や輪郭の位置は動かさない。
+    // 密度が高い部分を少し手前へ膨らませ、結合後の泡全体の凹凸を近似する
+    // この深度は照明専用で、遮蔽や輪郭の位置は動かさない
     float heightScale = _SSFRParticleRadius
         * max(_SSFRSprayRadiusScale, _SSFRFoamConnectionScale) * 0.35f;
     float height = heightScale * field.x / (1.0f + field.x);
@@ -93,7 +91,7 @@ float3 ReconstructFoamNormal(float2 uv, float2 field, float3 worldPosition) {
     float depth = GetFoamShadingDepth(field);
 
     // 半解像度の2画素間隔で読み、小さな粒子や画素ごとの法線の揺れを抑える
-    // 泡の中心と近傍を同じ泡密度場から求める。水塊の深度を混ぜない。
+    // 泡の中心と近傍を同じ泡密度場から求める。水塊の深度を混ぜない
     float2 d = _SSFRInvSize.xy * 2;
     float2 L = ReadFoamDepthForNormal(uv - float2(d.x, 0), depth);
     float2 R = ReadFoamDepthForNormal(uv + float2(d.x, 0), depth);
@@ -133,7 +131,7 @@ ApicFoamData GetApicFoamData(Varyings input) {
     // 下限は輪郭のちらつき防止、上限は泡の縁が白い膜のように広がるのを防ぐ幅
     float edgeWidth = clamp(fwidth(field.x) * 0.5, 0.005, 0.1);
 
-    // 密度0.5の等値線で形を作る。輪郭外は深度の除算・照明の前に捨てる。
+    // 密度0.5の等値線で形を作る。輪郭外は深度の除算・照明の前に捨てる
     float coverage = smoothstep(0.5f - edgeWidth, 0.5f + edgeWidth, field.x);
     clip(coverage - 0.001f);
     float eyeDepth = field.y / field.x;
@@ -164,8 +162,10 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     data.sceneColor = background;
     
     float4 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv);
-    // 空画素と被覆率の薄い裾を除き、深度の復元と以降の屈折計算を省く。
+
+    // 空画素と被覆率の薄い裾を除き、深度の復元と以降の屈折計算を省く
     if (surface.x <= 0.0f || surface.y < 0.005f) return false;
+
     surface.x /= surface.y;
     float particleRadius = _SSFRParticleRadius;
 
@@ -176,8 +176,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
     float3 normal = ReconstructFrontNormal(uv, surface.x, worldPos);
     if (dot(normal, viewDirection) < 0.0f) normal = -normal;
-    float2 opticalSurface = SAMPLE_TEXTURE2D_X(
-        _SSFROpticalThickness, sampler_LinearClamp, uv).rg / surface.y;
+    float2 opticalSurface = SAMPLE_TEXTURE2D_X(_SSFROpticalThickness, sampler_LinearClamp, uv).rg / surface.y;
 
     // 別々に平滑化した前面と裏面が逆転して、負の厚みになるのを防ぐ
     float backEyeDepth = max(opticalSurface.y, surface.x);
@@ -185,11 +184,12 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float3 backPosition = ComputeWorldSpacePosition(uv, backClip.z / backClip.w, UNITY_MATRIX_I_VP);
     float3 backCross = cross(ddy(backPosition), ddx(backPosition));
 
-    // 描画済みの水面も書き込まれた深度を使う。カメラ深度のコピーは
-    // 不透明物だけを含む場合があり、水中の粒子を隠せない
+    // 描画済みの水面も書き込まれた深度を使う
+    // カメラ深度のコピーは不透明物だけを含む場合があり、水中の粒子を隠せない
     float sceneDeviceDepth = SAMPLE_TEXTURE2D_X_LOD(_SSFRSceneDepth, sampler_PointClamp, uv, 0).r;
     float sceneEyeDepth = LinearEyeDepth(sceneDeviceDepth, _ZBufferParams);
     float seamVisibility = GetSweSeamVisibility(uv, worldPos, sceneEyeDepth);
+
     [branch]
     if (seamVisibility <= 0.0f) return false;
 
@@ -208,6 +208,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
 
     // 粒子半径で厚みを正規化し、粒子を小さくしても中心の濃さを保つ
     float coverage = smoothstep(0.015f, 0.15f, surface.y);
+
     // 内部は平滑化した厚みを使い、粒子の重なりによる濃さを球形の模様なしで残す
     float interior = smoothstep(0.6f, 0.95f, surface.y);
     float smoothThickness = lerp(thickness, surface.z, interior);
@@ -250,7 +251,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float exitBlendWidth = max(particleRadius * 0.5f, 0.05f);
     float airExitWeight = smoothstep(0.02f, 0.02f + exitBlendWidth, sceneEyeDepth - backEyeDepth);
 
-    // 厚み1mm以下や面積がほぼ0の裏面では、出射面の位置・法線を安定して求められない。
+    // 厚み1mm以下や面積がほぼ0の裏面では、出射面の位置・法線を安定して求められない
     if (backEyeDepth <= surface.x + 0.001f || dot(backCross, backCross) <= 5e-13f)
         airExitWeight = 0.0f;
     bool hasAirExit = airExitWeight > 0.0f;
@@ -270,7 +271,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     data.waterBackground = waterBackground;
     data.foamCoverage = foam;
     data.foamLighting = 1.0f;
-    
+
     // 泡の色にほぼ寄与しない画素では、泡用の照明を省く
     if (foam > 0.001f)
         data.foamLighting = EvaluateOceanFoamLighting(normal, _SSFRFoamLightingStrength);

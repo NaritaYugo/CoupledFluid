@@ -22,6 +22,10 @@ inline float sq(float2 v){
     return dot(v, v);
 }
 
+inline float sq(float3 v){
+    return dot(v, v);
+}
+
 
 inline float2 rotate(float2 v, float deg) {
     float s, c;

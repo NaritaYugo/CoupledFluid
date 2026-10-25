@@ -22,8 +22,7 @@ float2 ComputeSurfaceDensity(ApicParticle particle) {
     float mass = 0.0f;
     [unroll] for (int z = 0; z <= 1; z++)
     [unroll] for (int y = 0; y <= 1; y++)
-    [unroll] for (int x = 0; x <= 1; x++)
-    {
+    [unroll] for (int x = 0; x <= 1; x++) {
         int3 corner = int3(x, y, z);
         int3 index = clamp(baseIndex + corner, 0, (int3)_ApicGridRes - 1);
         mass += (float)_ApicCellMassRead.Load(int4(index, 0))
@@ -39,8 +38,8 @@ float2 ComputeSurfaceDensity(ApicParticle particle) {
     
     float selfMass = particle.mass * selfWeight.x * selfWeight.y * selfWeight.z;
     float cellVolume = _dxApic * _dxApic * _dxApic;
-    // 固定小数点の丸め誤差1単位を除き、自分だけで正の密集度が付くのを防ぐ。
-    // 格子幅は設定検証で正なので、体積に別の下限を加える必要はない。
+
+    // 固定小数点の丸め誤差1単位を除き、自分だけで正の密集度が付くのを防ぐ
     float density = max(mass - selfMass - (1.0f / ATOMIC_SCALE), 0.0f) / cellVolume;
     return float2(density, smoothstep(0.1f, 0.6f, edgeDistance));
 }
@@ -48,7 +47,7 @@ float2 ComputeSurfaceDensity(ApicParticle particle) {
 [numthreads(64, 1, 1)]
 void PrepareSurfaceDensity(uint3 id : SV_DispatchThreadID) {
     if (id.x >= _ActiveParticleCount.Load(0)) return;
-    
+
     uint particleId = _ActiveParticleListRead[id.x];
     ApicParticle particle = _ApicParticleRead[particleId];
     uint2 texel = uint2(particleId % _ApicSurfaceDensityWidth, particleId / _ApicSurfaceDensityWidth);
