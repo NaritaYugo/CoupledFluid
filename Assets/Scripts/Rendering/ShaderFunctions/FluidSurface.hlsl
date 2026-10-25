@@ -20,7 +20,6 @@ float _FoamLightingStrength;
 
 struct FluidSurfaceData {
     float3 emission;
-    float alpha;
     float foamCoverage;
     float foamLightness;
 };
@@ -52,7 +51,6 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         }
     }
 
-    result.alpha = 1.0f;
     result.foamCoverage = foam;
     // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない。
     float shade = smoothstep(0.25f, 0.75f, noise);
@@ -77,7 +75,6 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         GetSeabedData_float(sceneUV, rawDepth, worldPos, seabedPos, waterDepth);
 
         float3 background = SampleSceneColor(sceneUV);
-        float visibleFoam = foam;
         bool hasSeabed = sceneEyeDepth < _ProjectionParams.z - 0.1f;
         // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う。
         float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
@@ -86,11 +83,11 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
         float maxTransmittance = max(optics.bottomTransmission.r,
             max(optics.bottomTransmission.g, optics.bottomTransmission.b));
-        if (maxTransmittance * (1.0f - visibleFoam) > 0.005f && hasSeabed)
+        if (maxTransmittance * (1.0f - foam) > 0.005f && hasSeabed)
             background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
         float3 bottomColor = hasSeabed ? background : 0.0f;
-        result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - visibleFoam);
+        result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - foam);
     }
     return result;
 }
@@ -107,7 +104,7 @@ half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 normalWS, float3 worldPos
         visibility *= saturate(fluid.foamLightness);
         foam *= EvaluateOceanFoamLighting(normalWS, _FoamLightingStrength, visibility);
     }
-    return half4(fluid.emission + foam * saturate(fluid.foamCoverage), fluid.alpha);
+    return half4(fluid.emission + foam * saturate(fluid.foamCoverage), 1);
 }
 
 #endif

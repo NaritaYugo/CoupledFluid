@@ -16,16 +16,7 @@ float _SweFftBlendWidth;
 // 1. 深度計算 (DepthFunc)
 // ==========================================================
 void GetSeabedData_float(float2 ScreenUV, float RawDepth, float3 WaterSurfaceWorldPos, out float3 SeabedWorldPos, out float TrueWaterDepth) {
-    float2 ndc_xy = ScreenUV * 2.0 - 1.0;
-    
-    #if UNITY_UV_STARTS_AT_TOP
-    ndc_xy.y = -ndc_xy.y;
-    #endif
-
-    float4 ndc = float4(ndc_xy, RawDepth, 1.0);
-    float4 worldPos = mul(UNITY_MATRIX_I_VP, ndc);
-    SeabedWorldPos = worldPos.xyz / worldPos.w;
-
+    SeabedWorldPos = ComputeWorldSpacePosition(ScreenUV, RawDepth, UNITY_MATRIX_I_VP);
     TrueWaterDepth = max(0.0, WaterSurfaceWorldPos.y - SeabedWorldPos.y);
 }
 
@@ -59,28 +50,6 @@ void GetFFTDisplacement_float(
     }
 
     OutDisplacement = totalDisp;
-}
-
-void GetFFTNormal_float(
-    float3 WorldPos, 
-    float Size0, float Size1, float Size2, 
-    out float3 OutNormal)
-{
-    float delta = 0.1; 
-
-    float3 dispCenter, dispX, dispZ;
-    GetFFTDisplacement_float(WorldPos, Size0, Size1, Size2, dispCenter);
-    GetFFTDisplacement_float(WorldPos + float3(delta, 0, 0), Size0, Size1, Size2, dispX);
-    GetFFTDisplacement_float(WorldPos + float3(0, 0, delta), Size0, Size1, Size2, dispZ);
-
-    float3 pCenter = WorldPos + dispCenter;
-    float3 pRight = WorldPos + float3(delta, 0, 0) + dispX;
-    float3 pForward = WorldPos + float3(0, 0, delta) + dispZ;
-
-    float3 tangent = pRight - pCenter;
-    float3 bitangent = pForward - pCenter;
-
-    OutNormal = normalize(cross(bitangent, tangent));
 }
 
 void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, float CurrentGridSize, out float3 MorphedPos) {
@@ -210,15 +179,6 @@ void GetUnifiedFoam_float(
     }
 
     OutFoam = final_foam;
-}
-
-void GetPanoramicUV_float(float3 ReflectionDir, out float2 PanoramicUV) {
-    float3 dir = normalize(ReflectionDir);
-    
-    float u = atan2(dir.x, dir.z) / (2.0 * PI) + 0.5;
-    float v = asin(dir.y) / PI + 0.5;
-    
-    PanoramicUV = float2(u, v);
 }
 
 #endif

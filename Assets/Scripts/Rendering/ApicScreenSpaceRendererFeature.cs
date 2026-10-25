@@ -434,8 +434,6 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             if (ocean != null)
             {
                 surface.BindWaterOptics(material);
-                material.SetFloat("_SingleScattering", Mathf.Max(ocean.GetFloat("_SingleScattering"), 0f));
-                material.SetFloat("_ScatteringAnisotropy", ocean.GetFloat("_ScatteringAnisotropy"));
                 material.SetFloat("_ReflectionStrength", ocean.GetFloat("_ReflectionStrength"));
                 Texture reflectionSky = ocean.GetTexture("_SkyReflectionTex");
                 material.SetTexture("_SkyReflectionTex", reflectionSky);
@@ -458,8 +456,6 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetFloat("_ApicFoamIntensity", foam.GetFloat("_ApicFoamIntensity"));
                 material.SetFloat("_SSFRReflectionScale", foam.GetFloat("_SSFRReflectionScale"));
                 material.SetColor("_SSFRReflectionColor", foam.GetColor("_SSFRReflectionColor"));
-                material.SetFloat("_SSFRScatteringScale", foam.GetFloat("_SSFRScatteringScale"));
-                material.SetFloat("_SSFRDebugView", foam.GetFloat("_SSFRDebugView"));
                 material.SetFloat("_SSFRSweFullAngle", foam.GetFloat("_SSFRSweFullAngle"));
                 material.SetFloat("_SSFRSweZeroAngle", foam.GetFloat("_SSFRSweZeroAngle"));
                 material.SetFloat("_SSFRSeamBlendWidth", foam.GetFloat("_SSFRSeamBlendWidth"));

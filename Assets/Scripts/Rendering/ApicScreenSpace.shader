@@ -2,9 +2,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 {
     Properties
     {
-        // 色の型もSWEと揃える。値の編集はSWEFFTマテリアルで行う。
-        [HideInInspector] _WaterColor ("共通の水の色", Color) = (0.31, 0.82, 0.79, 1)
-        [HideInInspector] _AbsorptionColor ("共通の吸収色", Color) = (1, 0.25, 0.08, 1)
         _ApicFoamIntensity ("APIC Foam Threshold", Float) = 0.4
         [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
         _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
@@ -18,9 +15,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         _SSFROpacity ("SSFR Water Opacity", Range(0, 1)) = 0.85
         _SSFRReflectionScale ("APICの反射の強さ（表面・内部）", Range(0, 1)) = 1
         [HDR] _SSFRReflectionColor ("APICの反射色（空の平均色）", Color) = (0.48799, 0.676574, 0.905427, 1)
-        _SSFRScatteringScale ("APICの散乱光の明るさ", Range(0, 1)) = 1
-        [Enum(Off,0,Environment,1,Transmittance,2,BackNormal,3,AirExit,4,Scattering,5,AmbientLight,6)]
-        _SSFRDebugView ("SSFRの光学デバッグ表示", Float) = 0
         _SSFRSweFullAngle ("SWE背景を全面的に使う俯角（度）", Range(0, 90)) = 10
         _SSFRSweZeroAngle ("SWE背景を使わなくなる俯角（度）", Range(0, 90)) = 35
         _SSFRSeamBlendWidth ("SWEとの接続ぼかし幅（m、0で無効）", Range(0, 2)) = 0.4
@@ -68,8 +62,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         float _SSFROpacity;
         float _SSFRReflectionScale;
         float4 _SSFRReflectionColor;
-        float _SSFRScatteringScale;
-        float _SSFRDebugView;
         float _SSFRSweFullAngle, _SSFRSweZeroAngle;
         float _SSFRSeamBlendWidth;
         float4 _SSFRInvSize;
@@ -764,16 +756,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             return float4(color, coverage * visibility);
         }
 
-        float3 EvaluateScaledApicScattering(float3 normal, float3 viewDirection, float waterDistance)
-        {
-            float3 scattering = 0.0f;
-            [branch]
-            if (_SSFRScatteringScale > 0.0f)
-                scattering = EvaluateApicSingleScattering(normal, viewDirection, waterDistance)
-                    * saturate(_SSFRScatteringScale);
-            return scattering;
-        }
-
         float4 Composite(Varyings input) : SV_Target
         {
             float2 uv = ScreenUV(input);
@@ -798,8 +780,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float4 backClip = mul(UNITY_MATRIX_P, float4(0, 0, -backEyeDepth, 1));
             float3 backPosition = ComputeWorldSpacePosition(uv, backClip.z / backClip.w, UNITY_MATRIX_I_VP);
             float3 backCross = cross(ddy(backPosition), ddx(backPosition));
-            float3 backNormal = backCross * rsqrt(max(dot(backCross, backCross), 1e-12f));
-            if (dot(backNormal, viewDirection) > 0.0f) backNormal = -backNormal;
             // 継ぎ目で早期終了しても、残る画素のノイズの微分を変えない。
             float2 noisePosition = GetFoamNoisePosition(worldPos);
             float noiseFootprint = length(fwidth(noisePosition));
@@ -810,7 +790,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float sceneEyeDepth = LinearEyeDepth(sceneDeviceDepth, _ZBufferParams);
             float seamVisibility = GetSweSeamVisibility(uv, worldPos, sceneEyeDepth);
             [branch]
-            if (seamVisibility <= 0.0f && _SSFRDebugView <= 0.5f) return background;
+            if (seamVisibility <= 0.0f) return background;
             // 平滑化した輪郭が水面や地形の手前へにじんでも、元の粒子が
             // その奥なら描画しない。
             float4 rawParticle = SAMPLE_TEXTURE2D_X(_SSFRParticleDepth, sampler_PointClamp, uv);
@@ -867,7 +847,8 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             // 裏面がSWE深度を横切るところで、描画方式を二値で切り替えない。
             float exitBlendWidth = max(particleRadius * 0.5f, 0.05f);
             float airExitWeight = smoothstep(0.02f, 0.02f + exitBlendWidth, sceneEyeDepth - backEyeDepth);
-            if (backEyeDepth <= surface.x + 0.001f || dot(backNormal, backNormal) <= 0.5f)
+            // 面積がほぼ0の裏面は出射面に使わない。
+            if (backEyeDepth <= surface.x + 0.001f || dot(backCross, backCross) <= 5e-13f)
                 airExitWeight = 0.0f;
             bool hasAirExit = airExitWeight > 0.0f;
             if (foam < 0.999f)
@@ -879,20 +860,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
                 if (hasAirExit)
                     airWater = SampleWaterVolumeBackground(uv, worldPos, normal, backPosition, viewDirection);
                 waterColor = lerp(connectedWater, airWater, airExitWeight);
-                // 散乱光が無効でも、背景の吸収・散乱による減衰は残す。
-                float3 scattering = EvaluateScaledApicScattering(normal, viewDirection, waterDistance);
-                waterColor = waterColor * EvaluateWaterTransmittance(waterDistance) + scattering;
-            }
-            if (_SSFRDebugView > 0.5f)
-            {
-                if (_SSFRDebugView < 1.5f) return float4(SampleWaterEnvironment(float3(0, 1, 0)), 1);
-                if (_SSFRDebugView < 2.5f) return float4(EvaluateWaterTransmittance(waterDistance), 1);
-                if (_SSFRDebugView < 3.5f) return float4(backNormal * 0.5f + 0.5f, 1);
-                if (_SSFRDebugView < 4.5f)
-                    return float4(1.0f - airExitWeight, airExitWeight, 0, 1);
-                if (_SSFRDebugView < 5.5f)
-                    return float4(EvaluateScaledApicScattering(normal, viewDirection, waterDistance), 1);
-                return float4(SampleWaterAmbient(normal), 1);
+                waterColor *= EvaluateWaterTransmittance(waterDistance);
             }
             float3 color = waterColor;
             if (foam > 0.001f)
@@ -902,8 +870,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             background.rgb = lerp(background.rgb, waterColor,
                 (1.0f - foam) * coverage * surfaceVisibility);
             float3 result = lerp(background.rgb, color, alpha);
-            // 界面で反射する光は、内部の散乱や描画上の不透明度から独立させる。
-            // SWEと同じ反射設定を使う。散乱光は水中の色に含め、反射色には足さない。
+            // 界面の反射は、水中で減衰した背景と描画上の不透明度から分けて合成する。
             float reflectionAmount = WaterReflectionAmount(dot(normal, viewDirection))
                 * saturate(_SSFRReflectionScale) * (1.0f - foam) * coverage * surfaceVisibility;
             if (reflectionAmount > 0.001f)

@@ -3,11 +3,6 @@
 
 #include "Assets/Scripts/Rendering/ShaderFunctions/OceanLighting.hlsl"
 
-float4 _WaterColor;
-float4 _AbsorptionColor;
-float _Density;
-float _SingleScattering;
-float _ScatteringAnisotropy;
 float _ReflectionStrength;
 // C#で設定変更時に更新する。Colorの色空間変換も更新側で済ませる。
 float3 _WaterAbsorptionCoefficient;
@@ -79,30 +74,12 @@ float3 SampleWaterEnvironment(float3 direction)
     return result;
 }
 
-float3 GetWaterScatteringCoefficient()
-{
-    // RGB別の散乱係数。色を変えても、ここから吸収を追加しない。
-    return _WaterScatteringCoefficient;
-}
-
-float3 GetWaterAbsorptionCoefficient()
-{
-    // 吸収色の各成分は、1m進む間にその色の光を失う強さを表す。
-    return _WaterAbsorptionCoefficient;
-}
-
-float3 GetWaterExtinctionCoefficient()
-{
-    // 一度も散乱せずに届く背景には、吸収と全散乱を使う。
-    return GetWaterAbsorptionCoefficient() + GetWaterScatteringCoefficient();
-}
-
 float3 EvaluateWaterTransmittance(float waterDistance)
 {
-    return exp(-GetWaterExtinctionCoefficient() * max(waterDistance, 0.0f));
+    // 背景から失われる光には、吸収と散乱の両方を含める。
+    return exp(-(_WaterAbsorptionCoefficient + _WaterScatteringCoefficient) * max(waterDistance, 0.0f));
 }
 
-#include "Assets/Scripts/Rendering/ShaderFunctions/WaterScattering.hlsl"
 #include "Assets/Scripts/Rendering/ShaderFunctions/OceanWaterOptics.hlsl"
 
 #endif
