@@ -65,16 +65,6 @@ float3 ReconstructFrontNormal(float2 uv, float eyeDepth, float3 worldPosition) {
     return ReconstructSurfaceNormal(eyeDepth, slope, viewRay);
 }
 
-float2 GetFoamNoisePosition(float3 worldPosition) {
-    // 高さも混ぜた斜めの投影で、側面の模様が縦縞になるのを避ける
-    return float2(worldPosition.x + worldPosition.y * 0.61f,
-        worldPosition.z + worldPosition.y * 0.37f) * _FoamNoiseScale;
-}
-
-float GetFoamLightness(float noise) {
-    return lerp(1.0f, 0.7f + 0.5f * smoothstep(0.25f, 0.75f, noise), _FoamInteriorContrast);
-}
-
 float GetFoamShadingDepth(float2 field) {
     float eyeDepth = divide(field.y, field.x);
 
@@ -123,7 +113,6 @@ struct ApicSurfaceData {
     float3 waterBackground;
     float3 transmittance;
     float3 foamLighting;
-    float foamLightness;
     float foamCoverage;
     float coverage;
     float visibility;
@@ -134,7 +123,6 @@ struct ApicSurfaceData {
 
 struct ApicFoamData {
     float3 lighting;
-    float lightness;
     float opacity;
 };
 
@@ -145,42 +133,23 @@ ApicFoamData GetApicFoamData(Varyings input) {
     // 下限は輪郭のちらつき防止、上限は泡の縁が白い膜のように広がるのを防ぐ幅
     float edgeWidth = clamp(fwidth(field.x) * 0.5, 0.005, 0.1);
 
-    // ほぼ空の画素は密度による除算やノイズ計算の前に捨てる
-    clip(field.x - 0.01);
+    // 密度0.5の等値線で形を作る。輪郭外は深度の除算・照明の前に捨てる。
+    float coverage = smoothstep(0.5f - edgeWidth, 0.5f + edgeWidth, field.x);
+    clip(coverage - 0.001f);
     float eyeDepth = field.y / field.x;
     float visibility = GetFoamVisibility(uv, eyeDepth);
 
-    // 見えない泡では位置復元・ノイズ・照明を計算しない
+    // 見えない泡では位置復元・照明を計算しない
     clip(visibility - 0.001);
 
-    float3 worldPosition = 0;
-    if (_FoamNoiseStrength > 0 || _FoamInteriorContrast > 0 || _SSFRFoamLightingStrength > 0) {
-        float4 clipPosition = mul(UNITY_MATRIX_P, float4(0, 0, -eyeDepth, 1));
-        worldPosition = ComputeWorldSpacePosition(uv, clipPosition.z / clipPosition.w,
-            UNITY_MATRIX_I_VP);
-    }
-
-    // ノイズを省く画素と同じ2x2画素群でも、微分は分岐前に揃えて求める
-    float2 noisePosition = GetFoamNoisePosition(worldPosition);
-    float noiseFootprint = length(fwidth(noisePosition));
-    float thresholdRange = 0.25f * abs(_FoamNoiseStrength);
-    clip(field.x - (0.5f - thresholdRange - edgeWidth));
-    bool needsBoundaryNoise = field.x < 0.5f + thresholdRange + edgeWidth;
-    float noise = 0.5f;
-
-    [branch]
-    if (_FoamInteriorContrast > 0.0f || (_FoamNoiseStrength > 0.0f && needsBoundaryNoise))
-        noise = FractalRidgeNoise2D(noisePosition, noiseFootprint);
-    // 密度の等値線で形を作る。淡い裾は白い半透明の膜として残さない
-    float threshold = 0.5f * (1.0f + (noise - 0.5f) * _FoamNoiseStrength);
-    float coverage = smoothstep(threshold - edgeWidth, threshold + edgeWidth, field.x);
-    // ノイズ適用後も輪郭の外なら、法線の再構成と合成を省く
-    clip(coverage - 0.001f);
     float3 normal = float3(0, 1, 0);
-    if (_SSFRFoamLightingStrength > 0.0f)
+    if (_SSFRFoamLightingStrength > 0) {
+        float4 clipPosition = mul(UNITY_MATRIX_P, float4(0, 0, -eyeDepth, 1));
+        float3 worldPosition = ComputeWorldSpacePosition(uv, clipPosition.z / clipPosition.w,
+            UNITY_MATRIX_I_VP);
         normal = ReconstructFoamNormal(uv, field, worldPosition);
+    }
     ApicFoamData result;
-    result.lightness = GetFoamLightness(noise);
     result.lighting = EvaluateOceanFoamLighting(normal, _SSFRFoamLightingStrength);
     result.opacity = coverage * visibility;
     return result;
@@ -214,10 +183,6 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float4 backClip = mul(UNITY_MATRIX_P, float4(0, 0, -backEyeDepth, 1));
     float3 backPosition = ComputeWorldSpacePosition(uv, backClip.z / backClip.w, UNITY_MATRIX_I_VP);
     float3 backCross = cross(ddy(backPosition), ddx(backPosition));
-
-    // 継ぎ目で早期終了しても、残る画素のノイズの微分を変えない
-    float2 noisePosition = GetFoamNoisePosition(worldPos);
-    float noiseFootprint = length(fwidth(noisePosition));
 
     // 描画済みの水面も書き込まれた深度を使う。カメラ深度のコピーは
     // 不透明物だけを含む場合があり、水中の粒子を隠せない
@@ -272,16 +237,6 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float edgeFoam = 1.0f - coreInterior;
     float foam = saturate(max(thinFoam, edgeFoam) - _ApicFoamIntensity);
 
-    float foamLightness = 1.0f;
-    // 画面への寄与がほぼない泡では、フラクタルノイズの評価を省く。
-    if (foam > 0.001f && (_FoamNoiseStrength > 0.0f || _FoamInteriorContrast > 0.0f)) {
-        // SWEと同じノイズを一度だけ評価し、泡の境界と内部の明暗に使う
-        float noise = FractalRidgeNoise2D(noisePosition, noiseFootprint);
-        float detail = (noise - 0.5f) * _FoamNoiseStrength;
-        foam = saturate(foam + detail * (4.0f * foam * (1.0f - foam)));
-        foamLightness = GetFoamLightness(noise);
-    }
-
     // 接触面のちらつきを抑える帯。小粒子でも最低5cmの終了位置を保つ。
     float surfaceVisibility = smoothstep(0.02f, max(particleRadius * 0.5f, 0.05f),
         sceneEyeDepth - surface.x);
@@ -314,7 +269,6 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     
     data.waterBackground = waterBackground;
     data.foamCoverage = foam;
-    data.foamLightness = foamLightness;
     data.foamLighting = 1.0f;
     // 泡の色にほぼ寄与しない画素では、泡用の照明を省く。
     if (foam > 0.001f)

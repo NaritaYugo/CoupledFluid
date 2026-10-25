@@ -8,9 +8,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         _SSFRSprayRadiusScale ("孤立した泡・飛沫の半径倍率", Range(0.01, 1)) = 0.35
         _SSFRFoamConnectionScale ("集まった泡の結合半径倍率", Range(0.01, 1)) = 0.45
         _SSFRDensityThreshold ("水面を構成する粒子の最低密集度", Range(0.01, 1)) = 0.12
-        _FoamNoiseScale ("泡ノイズの細かさ", Range(0.1, 20)) = 8
-        _FoamNoiseStrength ("泡の境界の細部", Range(0, 1)) = 0.2
-        _FoamInteriorContrast ("泡内部の明暗", Range(0, 1)) = 0.3
         _SSFRFoamLightingStrength ("泡の陰影の強さ", Range(0, 1)) = 0.8
         _SSFROpacity ("SSFRの不透明度", Range(0, 1)) = 0.85
         _SSFRReflectionScale ("APICの反射の強さ（表面・内部）", Range(0, 1)) = 1
@@ -34,7 +31,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 
             // 屈折して届く背景を、水中の光路に応じて減衰させる
             float3 water = s.waterBackground * s.transmittance;
-            float3 foam = _FoamColor.rgb * (_FoamBrightness * s.foamLightness);
+            float3 foam = _FoamColor.rgb * _FoamBrightness;
             foam *= s.foamLighting;
             float3 color = lerp(water, foam, s.foamCoverage);
             
@@ -51,7 +48,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 
         float4 CompositeFoam(Varyings input) : SV_Target {
             ApicFoamData foam = GetApicFoamData(input);
-            float3 color = _FoamColor.rgb * (_FoamBrightness * foam.lightness);
+            float3 color = _FoamColor.rgb * _FoamBrightness;
             return float4(color * foam.lighting, foam.opacity);
         }
         ENDHLSL

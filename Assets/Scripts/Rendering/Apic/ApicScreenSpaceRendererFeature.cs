@@ -452,9 +452,6 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 material.SetFloat("_SSFRSprayRadiusScale", foam.GetFloat("_SSFRSprayRadiusScale"));
                 material.SetFloat("_SSFRFoamConnectionScale", foam.GetFloat("_SSFRFoamConnectionScale"));
                 material.SetFloat("_SSFRDensityThreshold", foam.GetFloat("_SSFRDensityThreshold"));
-                material.SetFloat("_FoamNoiseScale", foam.GetFloat("_FoamNoiseScale"));
-                material.SetFloat("_FoamNoiseStrength", foam.GetFloat("_FoamNoiseStrength"));
-                material.SetFloat("_FoamInteriorContrast", foam.GetFloat("_FoamInteriorContrast"));
                 material.SetFloat("_SSFRFoamLightingStrength", foam.GetFloat("_SSFRFoamLightingStrength"));
                 material.SetFloat("_ApicFoamIntensity", foam.GetFloat("_ApicFoamIntensity"));
                 material.SetFloat("_SSFRReflectionScale", foam.GetFloat("_SSFRReflectionScale"));

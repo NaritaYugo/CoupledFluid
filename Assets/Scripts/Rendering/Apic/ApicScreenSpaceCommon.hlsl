@@ -7,7 +7,6 @@
 #include "Assets/Scripts/Rendering/Shared/WaterOptics.hlsl"
 #include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 #include "Assets/Scripts/Math/LinearSampler.hlsl"
-#include "Assets/Scripts/Math/Noise.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 Texture2D<float4> _SweStateRead;
@@ -35,7 +34,6 @@ float _SSFRSeamBlendWidth;
 float4 _SSFRInvSize;
 float4 _FoamColor;
 float _FoamBrightness;
-float _FoamNoiseScale, _FoamNoiseStrength, _FoamInteriorContrast;
 float _SSFRFoamLightingStrength;
 float _ApicFoamIntensity;
 TEXTURE2D_X_FLOAT(_SSFRFilteredDepth);

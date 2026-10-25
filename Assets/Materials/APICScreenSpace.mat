@@ -41,9 +41,6 @@ Material:
     m_Floats:
     - _ApicFoamIntensity: 0.9
     - _FoamBrightness: 1.8
-    - _FoamInteriorContrast: 0
-    - _FoamNoiseScale: 20
-    - _FoamNoiseStrength: 1
     - _SSFRDensityThreshold: 0.371
     - _SSFRFoamConnectionScale: 0.486
     - _SSFRFoamLightingStrength: 0.6
