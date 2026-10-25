@@ -1,7 +1,7 @@
 #ifndef REIMU_WATER_OPTICS_INCLUDED
 #define REIMU_WATER_OPTICS_INCLUDED
 
-#include "Assets/Scripts/Rendering/ShaderFunctions/OceanLighting.hlsl"
+#include "Assets/Scripts/Rendering/Shared/OceanLighting.hlsl"
 
 float _ReflectionStrength;
 // C#で設定変更時に更新する。Colorの色空間変換も更新側で済ませる。
@@ -80,6 +80,6 @@ float3 EvaluateWaterTransmittance(float waterDistance)
     return exp(-(_WaterAbsorptionCoefficient + _WaterScatteringCoefficient) * max(waterDistance, 0.0f));
 }
 
-#include "Assets/Scripts/Rendering/ShaderFunctions/OceanWaterOptics.hlsl"
+#include "Assets/Scripts/Rendering/Shared/OceanWaterOptics.hlsl"
 
 #endif

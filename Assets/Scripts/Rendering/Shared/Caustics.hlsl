@@ -1,7 +1,7 @@
 #ifndef REIMU_CAUSTICS_INCLUDED
 #define REIMU_CAUSTICS_INCLUDED
 
-#include "Assets/Scripts/Rendering/ShaderFunctions/OceanLighting.hlsl"
+#include "Assets/Scripts/Rendering/Shared/OceanLighting.hlsl"
 
 TEXTURE2D(_CausticsTexture);
 SAMPLER(sampler_CausticsTexture);

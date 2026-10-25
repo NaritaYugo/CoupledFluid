@@ -10,25 +10,32 @@
 | `Assets/Scripts/Input` | 操作データと、マウスから操作データへの変換 |
 | `Assets/Scripts/Debugging` | ゲームビューのデバッグパネルと一時停止 |
 | `Assets/Scripts/Diagnostics` | 全体のCSV計測と非同期GPU読み戻し |
-| `Assets/Scripts/Environment` | 地形取得、FFTの実行管理、海面メッシュ |
-| `Assets/Scripts/Solvers/APIC` | APIC、圧力問題の組み立て、粒子型、カーネル一覧 |
-| `Assets/Scripts/Solvers/SWE` | SWE、カーネル一覧 |
-| `Assets/Scripts/Solvers/FFT` | FFTのCompute Shaderと定数 |
+| `Assets/Scripts/Environment` | 地形取得とシミュレーション領域への反映 |
+| `Assets/Scripts/Solvers/Apic` | APIC、圧力問題の組み立て、粒子型、カーネル一覧 |
+| `Assets/Scripts/Solvers/Swe` | SWE、カーネル一覧 |
+| `Assets/Scripts/Solvers/Fft` | FFTの実行管理、Compute Shader、設定 |
 | `Assets/Scripts/Solvers/Coupling` | APICとSWEの相互作用 |
 | `Assets/Scripts/Solvers/LinearAlgebra` | PCG、Jacobi、行列演算 |
 | `Assets/Scripts/Solvers/Shared` | Compute Shader間で共有する型・関数 |
-| `Assets/Scripts/Solvers/Math` | 状況設定に依存しない格子演算、ハッシュ、乱数、ノイズ |
-| `Assets/Scripts/Rendering` | SSFR、水面描画、実行用マテリアルへのバインド |
-| `Assets/Scripts/ShaderFunctions` / `Materials` | 水面のシェーダー関数と外観設定 |
+| `Assets/Scripts/Math` | 状況設定に依存しない格子演算、ハッシュ、乱数、ノイズ |
+| `Assets/Scripts/Rendering/Apic` | SSFR、粒子の描画密度、屈折、画面上の活動領域 |
+| `Assets/Scripts/Rendering/SweFft` | SWE・FFTの水面描画、海面メッシュの生成と追従 |
+| `Assets/Scripts/Rendering/Shared` | 共通の水中光学・照明・コースティクス、マテリアルの管理 |
+| `Assets/Materials` | 水面と泡の外観設定 |
 | `Assets/Scripts/Editor/Checks` | 明示的に実行する設定・GPU接続の回帰チェック |
 | `Assets/Resources` | `Resources.Load`で読み込む計測・線形ソルバのCompute Shader |
 
 Core直下で読む順番は、`SimulationManager` → `OceanSimulation` → `SimulationState`。
 Unityのアセット参照はGUIDで結ばれるため、ファイルの移動時は`.meta`も一緒に移す。
 
+描画を読むときは、`Rendering/Apic/ApicScreenSpace.shader`と
+`Rendering/SweFft/SweFft.shader`の色の合成式から入る。
+形状・背景・泡・照明の取得は、それぞれのフォルダ内のHLSLに置く。
+`SweFftSurfaceData.hlsl`はSWE・FFTの合成に渡す値を取得し、共通の光学計算には`Shared`を使う。
+
 ### ハッシュ・乱数・ノイズ
 
-`Solvers/Math`の以下のファイルは、描画とCompute Shaderの両方からインクルードできる。
+`Math`の以下のファイルは、描画とCompute Shaderの両方からインクルードできる。
 テクスチャ、マテリアル設定、時刻、ワールド座標系には依存しない。
 
 | ファイル | 主な関数 |

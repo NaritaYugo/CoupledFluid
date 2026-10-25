@@ -325,4 +325,4 @@ void G2P (uint3 id : SV_DispatchThreadID) {
 }
 
 #include "Assets/Scripts/Solvers/Apic/ApicPressureSystem.hlsl"
-#include "Assets/Scripts/Rendering/ApicSurfaceDensity.hlsl"
+#include "Assets/Scripts/Rendering/Apic/ApicSurfaceDensity.hlsl"

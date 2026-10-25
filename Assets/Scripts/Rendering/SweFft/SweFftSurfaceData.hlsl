@@ -1,14 +1,15 @@
 #ifndef FLUID_SURFACE_INCLUDED
 #define FLUID_SURFACE_INCLUDED
 
-// 流体の水面に共通する計算。位置と法線はワールド座標系で扱う。
+// SWE/FFTの背景・光学係数・泡・照明を取得する。位置と法線はワールド座標系で扱う。
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 #include "Assets/Scripts/Math/Noise.hlsl"
-#include "Assets/Scripts/Rendering/ShaderFunctions/Caustics.hlsl"
-#include "Assets/Scripts/Rendering/ShaderFunctions/WaterOptics.hlsl"
+#include "Assets/Scripts/Rendering/SweFft/SweFftFunctions.hlsl"
+#include "Assets/Scripts/Rendering/Shared/Caustics.hlsl"
+#include "Assets/Scripts/Rendering/Shared/WaterOptics.hlsl"
 
 float _FoamIntensity;
 float _FoamNoiseScale;
@@ -19,12 +20,14 @@ float _FoamBrightness;
 float _FoamLightingStrength;
 
 struct FluidSurfaceData {
-    float3 emission;
+    float3 bottomColor;
+    OceanWaterOptics optics;
+    float3 foamLighting;
     float foamCoverage;
     float foamLightness;
 };
 
-FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float4 positionCS, float surfaceEyeDepth, float foamMask)
+FluidSurfaceData GetFluidSurfaceData(float3 worldPos, float3 worldNormal, float4 positionCS, float surfaceEyeDepth, float foamMask)
 {
     FluidSurfaceData result = (FluidSurfaceData)0;
     float2 screenUV = GetNormalizedScreenSpaceUV(positionCS.xy);
@@ -86,25 +89,17 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         if (maxTransmittance * (1.0f - foam) > 0.005f && hasSeabed)
             background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
 
-        float3 bottomColor = hasSeabed ? background : 0.0f;
-        result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - foam);
+        result.bottomColor = hasSeabed ? background : 0.0f;
+        result.optics = optics;
     }
-    return result;
-}
-
-half4 ShadeFluidSurface(FluidSurfaceData fluid, float3 normalWS, float3 worldPos)
-{
-    // 水中の消散・散乱はEvaluateFluidSurface、界面の反射はApplySkyReflectionで計算する。
-    // ここでさらにURP Litの鏡面反射を足すと、SWEだけ反射が二重になってしまう。
-    float3 foam = _FoamColor.rgb * (_FoamBrightness * fluid.foamLightness);
-    if (fluid.foamCoverage > 0.001f && _FoamLightingStrength > 0.0f)
+    result.foamLighting = 1.0f;
+    if (result.foamCoverage > 0.001f && _FoamLightingStrength > 0.0f)
     {
         float visibility = GetOceanMainLightVisibility(worldPos);
-        // 内部ノイズの暗部も、無彩色の明度変化だけにせず指定した影色へ寄せる。
-        visibility *= saturate(fluid.foamLightness);
-        foam *= EvaluateOceanFoamLighting(normalWS, _FoamLightingStrength, visibility);
+        visibility *= saturate(result.foamLightness);
+        result.foamLighting = EvaluateOceanFoamLighting(worldNormal, _FoamLightingStrength, visibility);
     }
-    return half4(fluid.emission + foam * saturate(fluid.foamCoverage), 1);
+    return result;
 }
 
 #endif
