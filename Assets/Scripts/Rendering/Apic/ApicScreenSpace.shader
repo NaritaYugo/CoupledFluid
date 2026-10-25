@@ -2,19 +2,19 @@ Shader "Hidden/REIMU/ApicScreenSpace"
 {
     Properties
     {
-        _ApicFoamIntensity ("APIC Foam Threshold", Float) = 0.4
-        [HDR] _FoamColor ("Foam Color", Color) = (1, 1, 1, 1)
-        _FoamBrightness ("Foam Brightness", Range(0, 5)) = 1
-        _SSFRSprayRadiusScale ("孤立した泡・飛沫の半径倍率", Range(0.01, 1)) = 0.35
-        _SSFRFoamConnectionScale ("集まった泡の結合半径倍率", Range(0.01, 1)) = 0.45
-        _SSFRDensityThreshold ("水面を構成する粒子の最低密集度", Range(0.01, 1)) = 0.12
-        _SSFRFoamLightingStrength ("泡の陰影の強さ", Range(0, 1)) = 0.8
-        _SSFROpacity ("SSFRの不透明度", Range(0, 1)) = 0.85
-        _SSFRReflectionScale ("APICの反射の強さ（表面・内部）", Range(0, 1)) = 1
-        [HDR] _SSFRReflectionColor ("APICの反射色（空の平均色）", Color) = (0.48799, 0.676574, 0.905427, 1)
-        _SSFRSweFullAngle ("SWE背景を全面的に使う俯角（度）", Range(0, 90)) = 10
-        _SSFRSweZeroAngle ("SWE背景を使わなくなる俯角（度）", Range(0, 90)) = 35
-        _SSFRSeamBlendWidth ("SWEとの接続ぼかし幅（m、0で無効）", Range(0, 2)) = 0.4
+        _SSFROpacity ("水：不透明度", Range(0, 1)) = 0.85
+        [HDR] _SSFRReflectionColor ("水面：反射に使う空の色", Color) = (0.48799, 0.676574, 0.905427, 1)
+        _SSFRReflectionScale ("水：反射の強さ", Range(0, 1)) = 1
+        _ApicFoamIntensity ("泡：泡としてレンダリングする密度の閾値", Float) = 0.4
+        _SSFRSprayRadiusScale ("泡：孤立した粒子の半径倍率", Range(0.01, 1)) = 0.35
+        _SSFRFoamConnectionScale ("泡：泡として繋ぐ最低密度", Range(0.01, 1)) = 0.45
+        [HDR] _FoamColor ("泡：色", Color) = (1, 1, 1, 1)
+        _FoamBrightness ("泡：明るさ", Range(0, 5)) = 1
+        _SSFRFoamLightingStrength ("泡：陰影の強さ", Range(0, 1)) = 0.8
+        _SSFRDensityThreshold ("水：水面として繋ぐ最低密度", Range(0.01, 1)) = 0.12
+        _SSFRSweFullAngle ("SWE接続：SWE背景を全面的に使う俯角（度）", Range(0, 90)) = 10
+        _SSFRSweZeroAngle ("SWE接続：SWE背景を使わなくなる俯角（度）", Range(0, 90)) = 35
+        _SSFRSeamBlendWidth ("SWE接続：SWEとの接続ぼかし幅（m、0で無効）", Range(0, 2)) = 0.4
     }
 
     SubShader

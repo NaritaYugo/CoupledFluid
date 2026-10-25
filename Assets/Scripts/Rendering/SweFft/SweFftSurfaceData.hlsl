@@ -1,7 +1,7 @@
 #ifndef FLUID_SURFACE_INCLUDED
 #define FLUID_SURFACE_INCLUDED
 
-// SWE/FFTの背景・光学係数・泡・照明を取得する。位置と法線はワールド座標系で扱う。
+// SWE/FFTの背景・光学係数・泡・照明を取得する。位置と法線はワールド座標系で扱う
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"

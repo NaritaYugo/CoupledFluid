@@ -3,6 +3,7 @@
 
 #include "Assets/Scripts/Rendering/Shared/OceanLighting.hlsl"
 #include "Assets/Scripts/Math/BasicFunctions.hlsl"
+#include "Assets/Scripts/Math/LinearSampler.hlsl"
 
 float _ReflectionStrength;
 // C#で設定変更時に更新する。Colorの色空間変換も更新側で済ませる。
@@ -19,21 +20,24 @@ float4 _WaterEnvironmentScale;
 float4 _WaterEnvironmentRotation;
 float4 _WaterEnvironmentTex_TexelSize;
 
-float3 SampleWaterSky(float3 direction) {
-    // SWEとAPICで同じ空・回転・色を使う。従来のSWEのパノラマ配置を保つ
-    direction.xz = rotate(direction.xz, WATER_SKY_REFLECTION_ROTATION);
+float3 SampleSphere(Texture2D<float4> tex, SamplerState sampler_, float3 direction, float4 texelSize) {
+    // 天頂・天底の経度だけを固定し、atan2(0, 0)を避ける
+    float pole = sq(direction.xz) < 1e-8f ? 1e-4f : 0;
 
-    // 天頂・天底では経度が定まらずatan2(0, 0)になるので、経度だけを固定する
-    float pole = dot(direction.xz, direction.xz) < 1e-8f ? 1e-4f : 0.0f;
+    float2 uv;
+    uv.x = 0.5f - atan2(direction.z, direction.x + pole) / (2 * PI);
+    uv.y = asin(clamp(direction.y, -1, 1)) / PI + 0.5f;
 
-    // 正規化・回転の丸め誤差でyが±1を越えても、asinの定義域内に収める
-    float2 uv = float2(atan2(direction.x, direction.z + pole) / (2.0f * PI) + 0.5f,
-        asin(clamp(direction.y, -1.0f, 1.0f)) / PI + 0.5f);
+    // 空のテクスチャはRepeat設定なので、天頂のv=1が地面側へ折り返すのを防ぐ
+    float halfTexel = 0.5f * texelSize.y;
+    uv.y = clamp(uv.y, halfTexel, 1 - halfTexel);
+    return SAMPLE_TEXTURE2D_LOD(tex, sampler_, uv, 0).rgb;
+}
 
-    // 実テクスチャの逆解像度は正。端の半画素を避け、Repeatで極が反対側へ折り返すのを防ぐ
-    float halfTexel = 0.5f * _SkyReflectionTex_TexelSize.y;
-    uv.y = clamp(uv.y, halfTexel, 1.0f - halfTexel);
-    return SAMPLE_TEXTURE2D_LOD(_SkyReflectionTex, sampler_SkyReflectionTex, uv, 0).rgb;
+float3 SampleWaterSky(float3 dir) {
+    dir.xz = rotate(dir.xz, WATER_SKY_REFLECTION_ROTATION);
+
+    return SampleSphere(_SkyReflectionTex, sampler_SkyReflectionTex, dir, _SkyReflectionTex_TexelSize);
 }
 
 float WaterEntryFresnel(float cosine) {
@@ -47,32 +51,20 @@ float WaterEntryFresnel(float cosine) {
 }
 
 float WaterReflectionAmount(float cosIncident) {
-    // 1でフレネルの値。SWEとAPICで同じ界面として扱う
     return saturate(_ReflectionStrength * WaterEntryFresnel(cosIncident));
 }
 
-float3 SampleWaterEnvironment(float3 direction){
-    float3 result = 0.0f;
-    // 表示中のPanoramicと同じ経緯度・逆回転・色を使う
-    // 従来の反射用パノラマ配置とは異なるので、透過先の空は別に対応させる
+float3 SampleWaterEnvironment(float3 dir){
+    float3 result;
+    
     if (_WaterEnvironmentRotation.y > 0.5f) {
-        direction.xz = rotate(direction.xz, _WaterEnvironmentRotation.x);
+        dir.xz = rotate(dir.xz, _WaterEnvironmentRotation.x);
 
-        // 天頂・天底の経度だけを固定し、atan2(0, 0)を避ける。
-        float pole = dot(direction.xz, direction.xz) < 1e-8f ? 1e-4f : 0.0f;
-
-        // 丸め誤差によるasinの定義域超過を防ぐ。
-        float2 uv = float2(0.5f - atan2(direction.z, direction.x + pole) / (2.0f * PI),
-            asin(clamp(direction.y, -1.0f, 1.0f)) / PI + 0.5f);
-
-        // 空のテクスチャはRepeat設定なので、天頂のv=1が地面側へ折り返すのを防ぐ。
-        float halfTexel = 0.5f * _WaterEnvironmentTex_TexelSize.y;
-        uv.y = clamp(uv.y, halfTexel, 1.0f - halfTexel);
-        result = SAMPLE_TEXTURE2D_LOD(_WaterEnvironmentTex, sampler_WaterEnvironmentTex, uv, 0).rgb
-            * _WaterEnvironmentScale.rgb;
+        result = SampleSphere(_WaterEnvironmentTex, sampler_WaterEnvironmentTex, dir, _WaterEnvironmentTex_TexelSize);
+        result *= _WaterEnvironmentScale.rgb;
     }
     else
-        result = SampleWaterSky(direction);
+        result = SampleWaterSky(dir);
     return result;
 }
 
