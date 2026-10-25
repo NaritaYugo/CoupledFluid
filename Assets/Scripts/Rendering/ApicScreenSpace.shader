@@ -42,7 +42,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         Texture2D<float4> _SweStateRead;
         float _SweFftBlendWidth;
         float _FoamIntensity;
-        // 内部反射の反復中には画素の微分が定義できないため、模様のLODを明示する。
+        // 屈折先の参照は画素ごとに分岐するため、コースティクスのLODを明示する。
         #define CAUSTICS_EXPLICIT_LOD
         #include "Assets/Scripts/Rendering/ShaderFunctions/Caustics.hlsl"
 
@@ -430,15 +430,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             return 0.5f * (rs * rs + rp * rp);
         }
 
-        float3 SampleExitEnvironment(float3 direction, bool internalReflection)
-        {
-            // 背景を取得できなかった場合だけ空を読む。内部反射で見える空は平均色を使う。
-            float3 result = _SSFRReflectionColor.rgb;
-            [branch]
-            if (!internalReflection) result = SampleWaterEnvironment(direction);
-            return result;
-        }
-
         bool TrySampleExitBackground(float2 originalUV, float3 exitPosition,
             float3 direction, float3 frontNormal, float sweWeight, out float3 background)
         {
@@ -499,12 +490,12 @@ Shader "Hidden/REIMU/ApicScreenSpace"
         }
 
         float3 SampleExitBackground(float2 originalUV, float3 exitPosition,
-            float3 direction, float3 frontNormal, float sweWeight, bool internalReflection)
+            float3 direction, float3 frontNormal, float sweWeight)
         {
             float3 background = 0.0f;
             [branch]
             if (!TrySampleExitBackground(originalUV, exitPosition, direction, frontNormal, sweWeight, background))
-                background = SampleExitEnvironment(direction, internalReflection);
+                background = SampleWaterEnvironment(direction);
             return background;
         }
 
@@ -516,140 +507,90 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             // 遠くの背景で歪みが消え、水平線がそのまま見えてしまう。
             float3 direction = normalize(refract(-viewDirectionWS, normalWS, 1.0f / 1.333f));
             return SampleExitBackground(uv, surfaceWS, direction, normalWS,
-                GetSweBackgroundWeight(viewDirectionWS), false);
+                GetSweBackgroundWeight(viewDirectionWS));
         }
 
-        bool ReadBoundaryPoint(float2 uv, bool rear, out float3 position)
+        bool ReadBackPosition(float2 uv, out float3 position)
         {
             position = 0.0f;
             if (any(uv <= 0.0f) || any(uv >= 1.0f)) return false;
-            float2 surface = SAMPLE_TEXTURE2D_X_LOD(_SSFRFilteredDepth, sampler_LinearClamp, uv, 0).xy;
-            if (surface.y < 0.15f) return false;
-            float eyeDepth = surface.x / surface.y;
-            if (rear)
-                eyeDepth = SAMPLE_TEXTURE2D_X_LOD(_SSFROpticalThickness,
-                    sampler_LinearClamp, uv, 0).g / surface.y;
+            float coverage = SAMPLE_TEXTURE2D_X_LOD(
+                _SSFRFilteredDepth, sampler_LinearClamp, uv, 0).y;
+            if (coverage < 0.15f) return false;
+            float eyeDepth = SAMPLE_TEXTURE2D_X_LOD(
+                _SSFROpticalThickness, sampler_LinearClamp, uv, 0).g / coverage;
+            if (eyeDepth <= 0.0f) return false;
             float4 clip = mul(UNITY_MATRIX_P, float4(0, 0, -eyeDepth, 1));
             position = ComputeWorldSpacePosition(uv, clip.z / clip.w, UNITY_MATRIX_I_VP);
-            return eyeDepth > 0.0f;
-        }
-
-        bool RefineBoundaryHit(float3 origin, float3 direction, bool rear,
-            inout float rayDistance, inout float3 normal)
-        {
-            float3 originVS = TransformWorldToView(origin);
-            float3 directionVS = TransformWorldToViewDir(direction, true);
-            if (abs(directionVS.z) < 0.03f) return false;
-            float2 sampleUV = 0.0f;
-            float3 boundaryPoint = origin;
-            // 屈折で横へ動いた先の裏面を参照する。
-            // 元の画素の裏面法線を使い続けると、球でも誤った全反射が起きる。
-            [loop]
-            for (int i = 0; i < 5; i++)
-            {
-                float3 rayPointVS = originVS + directionVS * rayDistance;
-                sampleUV = ComputeNormalizedDeviceCoordinates(rayPointVS, UNITY_MATRIX_P);
-                if (!ReadBoundaryPoint(sampleUV, rear, boundaryPoint)) return false;
-                float previousDistance = rayDistance;
-                rayDistance = (TransformWorldToView(boundaryPoint).z - originVS.z) / directionVS.z;
-                if (rayDistance <= 0.0f) return false;
-                if (i > 0 && abs(rayDistance - previousDistance) < max(1e-4f, rayDistance * 0.001f)) break;
-            }
-            float3 adjacentX, adjacentY;
-            if (!ReadBoundaryPoint(sampleUV + float2(_SSFRInvSize.x, 0), rear, adjacentX)
-                || !ReadBoundaryPoint(sampleUV + float2(0, _SSFRInvSize.y), rear, adjacentY)) return false;
-            float3 crossNormal = cross(adjacentY - boundaryPoint, adjacentX - boundaryPoint);
-            float lengthSquared = dot(crossNormal, crossNormal);
-            if (lengthSquared < 1e-12f) return false;
-            normal = crossNormal * rsqrt(lengthSquared);
-            float3 toCamera = GetWorldSpaceNormalizeViewDir(boundaryPoint);
-            if ((dot(normal, toCamera) > 0.0f) == rear) normal = -normal;
             return true;
         }
 
-        float3 TraceWaterInterfaces(float2 uv, float3 frontPosition, float3 frontNormal,
-            float3 backPosition, float3 backNormal, float3 viewDirection, float opticalDistance)
+        bool FindWaterExit(float3 frontPosition, float3 insideDirection, float3 backPosition,
+            out float3 exitPosition, out float3 exitNormal)
         {
-            // 裏面までの幾何学的な距離と、粒子体積から求めた水の光路を区別する。
-            // 屈折方向は形状、吸収は体積密度で決め、描画半径だけで水を濃くしない。
-            float geometricDistance = max(distance(frontPosition, backPosition), 1e-4f);
-            float volumeDensity = opticalDistance / geometricDistance;
-            float3 incident = -viewDirection;
-            float3 direction = normalize(refract(incident, frontNormal, 1.0f / 1.333f));
-            float3 position = frontPosition;
-            float pathLength = 0.0f;
-            float throughput = 1.0f;
-            float3 color = 0.0f;
-            float sweWeight = GetSweBackgroundWeight(viewDirection);
-            float reflectionScale = saturate(_SSFRReflectionScale);
-            float3 transmissionBackground = 0.0f;
-            bool hasTransmissionBackground = false;
-
-            // 前面と裏面の深度画像から交点を近似する。各出射光をフレネルの割合で足し、
-            // 内部反射する残りだけを追う。4回で打ち切るため、厳密な多重反射ではない。
+            exitPosition = frontPosition;
+            exitNormal = 0.0f;
+            float3 originVS = TransformWorldToView(frontPosition);
+            float3 directionVS = TransformWorldToViewDir(insideDirection, true);
+            if (abs(directionVS.z) < 0.03f) return false;
+            float2 uv = 0.0f;
+            float rayDistance = (TransformWorldToView(backPosition).z - originVS.z) / directionVS.z;
+            if (rayDistance <= 0.0f) return false;
+            // 最初の出射面だけを探索する。曲面の縁で全反射を誤判定しないよう最大5回補正する。
             [loop]
-            for (int bounce = 0; bounce < 4; bounce++)
+            for (int i = 0; i < 5; i++)
             {
-                bool rear = (bounce & 1) == 0;
-                float3 planePosition = rear ? backPosition : frontPosition;
-                float3 outwardNormal = rear ? backNormal : frontNormal;
-                float directionZ = TransformWorldToViewDir(direction, true).z;
-                if (abs(directionZ) < 0.03f) break;
-                float segment = (TransformWorldToView(planePosition).z - TransformWorldToView(position).z) / directionZ;
-                if (segment <= 0.0f) break;
-                if (!RefineBoundaryHit(position, direction, rear, segment, outwardNormal)) break;
-                float cosine = dot(direction, outwardNormal);
-                if (cosine <= 1e-4f) break;
-                float3 nextPosition = position + direction * segment;
-                float opticalSegment = segment * volumeDensity;
-                position = nextPosition;
-                pathLength += opticalSegment;
+                uv = ComputeNormalizedDeviceCoordinates(originVS + directionVS * rayDistance, UNITY_MATRIX_P);
+                if (!ReadBackPosition(uv, backPosition)) return false;
+                float previousDistance = rayDistance;
+                rayDistance = (TransformWorldToView(backPosition).z - originVS.z) / directionVS.z;
+                if (rayDistance <= 0.0f) return false;
+                if (i > 0 && abs(rayDistance - previousDistance) < max(1e-4f, rayDistance * 0.001f)) break;
+            }
+            // 元の画素の法線ではなく、屈折先の裏面法線を使う。
+            float3 adjacentX, adjacentY;
+            if (!ReadBackPosition(uv + float2(_SSFRInvSize.x, 0), adjacentX)
+                || !ReadBackPosition(uv + float2(0, _SSFRInvSize.y), adjacentY)) return false;
+            float3 crossNormal = cross(adjacentY - backPosition, adjacentX - backPosition);
+            float lengthSquared = dot(crossNormal, crossNormal);
+            if (lengthSquared < 1e-12f) return false;
+            exitNormal = crossNormal * rsqrt(lengthSquared);
+            if (dot(exitNormal, GetWorldSpaceNormalizeViewDir(backPosition)) > 0.0f)
+                exitNormal = -exitNormal;
+            exitPosition = frontPosition + insideDirection * rayDistance;
+            return true;
+        }
 
-                float reflection = InternalWaterFresnel(cosine);
-                if (reflection < 0.9999f)
-                {
-                    float3 exitDirection = normalize(refract(direction, -outwardNormal, 1.333f));
-                    float3 background = SampleExitBackground(uv, position, exitDirection, frontNormal,
-                        sweWeight, bounce > 0);
-                    // 基本の厚みに対する減衰は合成時に必ず掛ける。反射で増えた分だけをここで評価する。
-                    float extraDistance = max(pathLength - opticalDistance, 0.0f);
-                    background *= EvaluateWaterTransmittance(extraDistance);
-                    if (bounce == 0)
-                    {
-                        // 反射色を弱める際の戻し先にも、屈折後の背景を使う。
-                        transmissionBackground = background;
-                        hasTransmissionBackground = true;
-                    }
-                    else
-                    {
-                        background = lerp(transmissionBackground, background, reflectionScale);
-                    }
-                    color += throughput * (1.0f - reflection) * background;
-                }
-                throughput *= reflection;
-                if (throughput < 0.001f) break;
-                if (bounce == 0 && reflectionScale < 1.0f && !hasTransmissionBackground)
-                {
-                    // 最初の裏面で全反射した場合にも、前面の屈折による歪みを保つ。
-                    transmissionBackground = SampleWaterBackground(uv, frontPosition, frontNormal, viewDirection);
-                    hasTransmissionBackground = true;
-                }
-                direction = reflect(direction, outwardNormal);
-            }
-            // 深度画像に裏面がない場合や反射回数の上限では、残った光線の方向で背景を読む。
-            // 元の視線へ戻すと、追跡できた領域との境目で水平線や背景の波が途切れる。
-            // これは未取得の出射面を省く近似であり、空だけを反射色として足す処理ではない。
-            if (throughput >= 0.001f)
+        float3 SampleWaterVolumeBackground(float2 uv, float3 frontPosition, float3 frontNormal,
+            float3 backPosition, float3 viewDirection)
+        {
+            float3 insideDirection = normalize(refract(-viewDirection, frontNormal, 1.0f / 1.333f));
+            float3 backgroundPosition = frontPosition;
+            float3 backgroundDirection = insideDirection;
+            float internalReflection = 0.0f;
+            float3 exitPosition, exitNormal;
+            if (FindWaterExit(frontPosition, insideDirection, backPosition, exitPosition, exitNormal))
             {
-                float3 transmittedBackground = SampleExitBackground(uv, position, direction, frontNormal,
-                    sweWeight, pathLength > 0.0f);
-                float extraDistance = max(pathLength - opticalDistance, 0.0f);
-                transmittedBackground *= EvaluateWaterTransmittance(extraDistance);
-                if (pathLength > 0.0f)
-                    transmittedBackground = lerp(transmissionBackground, transmittedBackground, reflectionScale);
-                color += throughput * transmittedBackground;
+                float cosine = dot(insideDirection, exitNormal);
+                if (cosine > 1e-4f)
+                {
+                    internalReflection = InternalWaterFresnel(cosine);
+                    float3 exitDirection = refract(insideDirection, -exitNormal, 1.333f);
+                    if (dot(exitDirection, exitDirection) > 1e-6f)
+                    {
+                        backgroundPosition = exitPosition;
+                        backgroundDirection = normalize(exitDirection);
+                    }
+                }
             }
-            return color;
+            // 裏面が欠けた場合や全反射時にも、前面で屈折した方向から背景を読む。
+            // 元の視線へ戻さず、水平線や背景の波に歪みを残す。
+            float3 background = SampleExitBackground(uv, backgroundPosition, backgroundDirection,
+                frontNormal, GetSweBackgroundWeight(viewDirection));
+            // 内部反射の往復追跡は省き、既存の平均反射色で代表させる。
+            // 吸収は粒子体積から求めた光路を使い、合成時に一度だけ適用する。
+            return lerp(background, _SSFRReflectionColor.rgb,
+                internalReflection * saturate(_SSFRReflectionScale));
         }
 
         float3 ReconstructSurfaceNormal(float eyeDepth, float2 slope, float3 viewRay)
@@ -936,8 +877,7 @@ Shader "Hidden/REIMU/ApicScreenSpace"
                     connectedWater = SampleWaterBackground(uv, worldPos, normal, viewDirection);
                 float3 airWater = 0.0f;
                 if (hasAirExit)
-                    airWater = TraceWaterInterfaces(uv, worldPos, normal, backPosition, backNormal,
-                        viewDirection, waterDistance);
+                    airWater = SampleWaterVolumeBackground(uv, worldPos, normal, backPosition, viewDirection);
                 waterColor = lerp(connectedWater, airWater, airExitWeight);
                 // 散乱光が無効でも、背景の吸収・散乱による減衰は残す。
                 float3 scattering = EvaluateScaledApicScattering(normal, viewDirection, waterDistance);
