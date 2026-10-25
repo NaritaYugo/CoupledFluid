@@ -4,8 +4,7 @@
 #include "Assets/Scripts/Rendering/Apic/ApicScreenSpaceCommon.hlsl"
 
 // SWEとの接続、屈折先の背景と裏面の取得。
-float GetSweBackgroundWeight(float3 viewDirectionWS)
-{
+float GetSweBackgroundWeight(float3 viewDirectionWS) {
     // 面の法線やカメラの向きではなく、水面からカメラへの視線で俯角を測る。
     // asinを画素ごとに計算せず、角度のsinと視線の鉛直成分を比較する。
     // 角度の大小が逆でも扱い、同じ角度でもsmoothstepの幅を0にしない。
@@ -15,8 +14,7 @@ float GetSweBackgroundWeight(float3 viewDirectionWS)
     return saturate(1.0f - smoothstep(limits.x, limits.y, saturate(viewDirectionWS.y)));
 }
 
-float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth)
-{
+float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth) {
     if (_SSFRSeamBlendWidth <= 0.0f) return 1.0f;
     float2 localPosition = worldPosition.xz - _SweOpticsDomain.xy;
     if (any(localPosition < 0.0f) || any(localPosition >= _SweOpticsDomain.zw)) return 1.0f;
@@ -41,8 +39,7 @@ float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth)
     return lerp(1.0f, visibility, wet);
 }
 
-float3 SampleOpaqueWaterBackground(float2 sampleUV, float3 normalWS)
-{
+float3 SampleOpaqueWaterBackground(float2 sampleUV, float3 normalWS) {
     float3 background = SampleOpaqueColor(sampleUV);
     float opaqueDeviceDepth = SampleOpaqueDepth(sampleUV);
     float opaqueEyeDepth = LinearEyeDepth(opaqueDeviceDepth, _ZBufferParams);
@@ -83,8 +80,7 @@ float3 SampleOpaqueWaterBackground(float2 sampleUV, float3 normalWS)
     return result;
 }
 
-float InternalWaterFresnel(float cosine)
-{
+float InternalWaterFresnel(float cosine) {
     // 水から空気へ出る界面。臨界角を超える場合は全反射する
     const float eta = 1.333f;
     float ci = saturate(cosine);

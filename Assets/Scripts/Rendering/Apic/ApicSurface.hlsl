@@ -3,6 +3,8 @@
 
 #include "Assets/Scripts/Rendering/Apic/ApicScreenSpaceCommon.hlsl"
 #include "Assets/Scripts/Rendering/Apic/ApicRefraction.hlsl"
+#include "Assets/Scripts/Math/BasicFunctions.hlsl"
+#include "Assets/Scripts/Math/FieldCalculations.hlsl"
 
 float3 ReconstructSurfaceNormal(float eyeDepth, float2 slope, float3 viewRay) {
     float2 projectionScale = 2.0f / float2(UNITY_MATRIX_P._m00, UNITY_MATRIX_P._m11);
@@ -25,34 +27,46 @@ float3 ReconstructSurfaceNormal(float eyeDepth, float2 slope, float3 viewRay) {
 
 float2 ReadFrontDepthForNormal(float2 uv, float centerDepth) {
     float2 sampleValue = SAMPLE_TEXTURE2D_X_LOD(_SSFRFilteredDepth, sampler_LinearClamp, uv, 0).xy;
+
     // 隣接画素が空でも0/0を作らない。無効画素の法線への寄与はvalidで0にする。
     float valid = step(1e-5f, sampleValue.y);
-    float depth = lerp(centerDepth, sampleValue.x / max(sampleValue.y, 1e-5f), valid);
+    float depth = lerp(centerDepth, divide(sampleValue.x, sampleValue.y), valid);
+
     float difference = (depth - centerDepth) / _SSFRDepthEdgeScale;
     float weight = valid * saturate(sampleValue.y) * exp(-0.5f * difference * difference);
+
     return float2(depth, weight);
 }
 
-float3 ReconstructFrontNormal(float2 uv, float eyeDepth, float3 worldPosition) {
-    // ddx/ddyの2x2画素単位の勾配を照明に使うと、強い散乱に格子状の線が残る。
-    // 平滑化済みの深度を左右・上下から読み、離れた水塊は連続した重みで除く。
-    float2 left = ReadFrontDepthForNormal(uv - float2(_SSFRInvSize.x, 0), eyeDepth);
-    float2 right = ReadFrontDepthForNormal(uv + float2(_SSFRInvSize.x, 0), eyeDepth);
-    float2 top = ReadFrontDepthForNormal(uv - float2(0, _SSFRInvSize.y), eyeDepth);
-    float2 bottom = ReadFrontDepthForNormal(uv + float2(0, _SSFRInvSize.y), eyeDepth);
+// 各サンプルのxは深度、yは重み。読み取り元によらない差分計算だけを共通化する。
+float2 CalcSlope(float depth, float2 d, float2 L, float2 R, float2 T, float2 B) {
+    float2 depthL = float2(L.x, T.x);
+    float2 depthR = float2(R.x, B.x);
 
-    float2 slope;
-    // 輪郭では左右または上下の両方が無効になるため、重みの和には下限が必要。
-    slope.x = ((eyeDepth - left.x) * left.y + (right.x - eyeDepth) * right.y)
-        / max(left.y + right.y, 1e-5f) / _SSFRInvSize.x;
-    slope.y = ((eyeDepth - top.x) * top.y + (bottom.x - eyeDepth) * bottom.y)
-        / max(top.y + bottom.y, 1e-5f) / _SSFRInvSize.y;
+    float2 sumWeights = float2(L.y + R.y, T.y + B.y);
+    float2 wL = divide(float2(L.y, T.y), sumWeights);
+    // 周囲が空なら重みの和が0になるので、divideでその軸の傾きを0にする。
+    float2 wR = divide(float2(R.y, B.y), sumWeights);
+
+    return ((depth - depthL) * wL + (depthR - depth) * wR) / d;
+}
+
+float3 ReconstructFrontNormal(float2 uv, float eyeDepth, float3 worldPosition) {
+    // ddx/ddyの2x2画素単位の勾配を照明に使うと、格子状の線が残る。
+    // 水塊では平滑化済みの水面深度を読み、離れた面は重みで除く。
+    float2 d = _SSFRInvSize.xy;
+    float2 L = ReadFrontDepthForNormal(uv - float2(d.x, 0), eyeDepth);
+    float2 R = ReadFrontDepthForNormal(uv + float2(d.x, 0), eyeDepth);
+    float2 T = ReadFrontDepthForNormal(uv - float2(0, d.y), eyeDepth);
+    float2 B = ReadFrontDepthForNormal(uv + float2(0, d.y), eyeDepth);
+    float2 slope = CalcSlope(eyeDepth, d, L, R, T, B);
+
     float3 viewRay = TransformWorldToView(worldPosition) / eyeDepth;
     return ReconstructSurfaceNormal(eyeDepth, slope, viewRay);
 }
 
 float2 GetFoamNoisePosition(float3 worldPosition) {
-    // 高さも混ぜた斜めの投影で、側面の模様が縦縞になるのを避ける。
+    // 高さも混ぜた斜めの投影で、側面の模様が縦縞になるのを避ける
     return float2(worldPosition.x + worldPosition.y * 0.61f,
         worldPosition.z + worldPosition.y * 0.37f) * _FoamNoiseScale;
 }
@@ -62,20 +76,22 @@ float GetFoamLightness(float noise) {
 }
 
 float GetFoamShadingDepth(float2 field) {
-    // 法線用の近傍サンプルには密度0の空画素も含まれる。
-    float eyeDepth = field.y / max(field.x, 1e-5f);
+    float eyeDepth = divide(field.y, field.x);
+
     // 密度が高い部分を少し手前へ膨らませ、結合後の泡全体の凹凸を近似する。
     // この深度は照明専用で、遮蔽や輪郭の位置は動かさない。
     float heightScale = _SSFRParticleRadius
         * max(_SSFRSprayRadiusScale, _SSFRFoamConnectionScale) * 0.35f;
     float height = heightScale * field.x / (1.0f + field.x);
-    // 照明用の膨らみがカメラを越えないよう、元の深度の1/4までに留める。
+
+    // 照明用の膨らみがカメラを越えないよう、元の深度の1/4までに留める
     return eyeDepth - min(height, eyeDepth * 0.25f);
 }
 
 float2 ReadFoamDepthForNormal(float2 uv, float centerDepth) {
     float2 field = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rg;
-    // ごく薄い密度の裾を法線に使うと、結合した泡の縁の陰影が不安定になる。
+
+    // ごく薄い密度の裾を法線に使うと、結合した泡の縁の陰影が不安定になる
     float valid = step(0.01f, field.x);
     float depth = lerp(centerDepth, GetFoamShadingDepth(field), valid);
     float difference = (depth - centerDepth) / _SSFRDepthEdgeScale;
@@ -87,18 +103,14 @@ float3 ReconstructFoamNormal(float2 uv, float2 field, float3 worldPosition) {
     float depth = GetFoamShadingDepth(field);
 
     // 半解像度の2画素間隔で読み、小さな粒子や画素ごとの法線の揺れを抑える
-    float2 normalStep = _SSFRInvSize.xy * 2.0f;
-    float2 left = ReadFoamDepthForNormal(uv - float2(normalStep.x, 0), depth);
-    float2 right = ReadFoamDepthForNormal(uv + float2(normalStep.x, 0), depth);
-    float2 top = ReadFoamDepthForNormal(uv - float2(0, normalStep.y), depth);
-    float2 bottom = ReadFoamDepthForNormal(uv + float2(0, normalStep.y), depth);
-    
-    float2 slope;
-    // 周囲がすべて空の孤立した泡でも、重みの和が0になる場合を扱う。
-    slope.x = ((depth - left.x) * left.y + (right.x - depth) * right.y)
-        / max(left.y + right.y, 1e-5f) / normalStep.x;
-    slope.y = ((depth - top.x) * top.y + (bottom.x - depth) * bottom.y)
-        / max(top.y + bottom.y, 1e-5f) / normalStep.y;
+    // 泡の中心と近傍を同じ泡密度場から求める。水塊の深度を混ぜない。
+    float2 d = _SSFRInvSize.xy * 2;
+    float2 L = ReadFoamDepthForNormal(uv - float2(d.x, 0), depth);
+    float2 R = ReadFoamDepthForNormal(uv + float2(d.x, 0), depth);
+    float2 T = ReadFoamDepthForNormal(uv - float2(0, d.y), depth);
+    float2 B = ReadFoamDepthForNormal(uv + float2(0, d.y), depth);
+    float2 slope = CalcSlope(depth, d, L, R, T, B);
+
     // 中心の密度と深度はGetApicFoamDataで確認済み。
     float eyeDepth = field.y / field.x;
     float3 viewRay = TransformWorldToView(worldPosition) / eyeDepth;
@@ -129,17 +141,20 @@ struct ApicFoamData {
 ApicFoamData GetApicFoamData(Varyings input) {
     float2 uv = ScreenUV(input);
     float2 field = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rg;
-    // 下限は輪郭のちらつき防止、上限は泡の縁が白い膜のように広がるのを防ぐ幅。
-    float edgeWidth = clamp(fwidth(field.x) * 0.5f, 0.005f, 0.1f);
-    // ほぼ空の画素は密度による除算やノイズ計算の前に捨てる。
-    clip(field.x - 0.01f);
+
+    // 下限は輪郭のちらつき防止、上限は泡の縁が白い膜のように広がるのを防ぐ幅
+    float edgeWidth = clamp(fwidth(field.x) * 0.5, 0.005, 0.1);
+
+    // ほぼ空の画素は密度による除算やノイズ計算の前に捨てる
+    clip(field.x - 0.01);
     float eyeDepth = field.y / field.x;
     float visibility = GetFoamVisibility(uv, eyeDepth);
-    // 見えない泡では位置復元・ノイズ・照明を計算しない。
-    clip(visibility - 0.001f);
 
-    float3 worldPosition = 0.0f;
-    if (_FoamNoiseStrength > 0.0f || _FoamInteriorContrast > 0.0f || _SSFRFoamLightingStrength > 0.0f) {
+    // 見えない泡では位置復元・ノイズ・照明を計算しない
+    clip(visibility - 0.001);
+
+    float3 worldPosition = 0;
+    if (_FoamNoiseStrength > 0 || _FoamInteriorContrast > 0 || _SSFRFoamLightingStrength > 0) {
         float4 clipPosition = mul(UNITY_MATRIX_P, float4(0, 0, -eyeDepth, 1));
         worldPosition = ComputeWorldSpacePosition(uv, clipPosition.z / clipPosition.w,
             UNITY_MATRIX_I_VP);
@@ -159,7 +174,7 @@ ApicFoamData GetApicFoamData(Varyings input) {
     // 密度の等値線で形を作る。淡い裾は白い半透明の膜として残さない
     float threshold = 0.5f * (1.0f + (noise - 0.5f) * _FoamNoiseStrength);
     float coverage = smoothstep(threshold - edgeWidth, threshold + edgeWidth, field.x);
-    // ノイズ適用後も輪郭の外なら、法線の再構成と合成を省く。
+    // ノイズ適用後も輪郭の外なら、法線の再構成と合成を省く
     clip(coverage - 0.001f);
     float3 normal = float3(0, 1, 0);
     if (_SSFRFoamLightingStrength > 0.0f)

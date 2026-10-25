@@ -57,10 +57,10 @@ Material:
     - _Density: 0.1
     - _FoamBrightness: 1.5
     - _FoamIntensity: 0.957
-    - _FoamInteriorContrast: 0.139
+    - _FoamInteriorContrast: 0.279
     - _FoamLightingStrength: 0.8
-    - _FoamNoiseScale: 7.99
-    - _FoamNoiseStrength: 0.356
+    - _FoamNoiseScale: 3.3
+    - _FoamNoiseStrength: 0.191
     - _FullQualityDistance: 90
     - _HorizonFogEnd: 0
     - _HorizonFogStart: 0

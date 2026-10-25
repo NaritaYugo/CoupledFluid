@@ -22,11 +22,14 @@ void ResetTiles(uint3 id : SV_DispatchThreadID) {
 [numthreads(8, 8, 1)]
 void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
     if (index == 0) hasParticle = 0;
+
     GroupMemoryBarrierWithGroupSync();
+
     uint found = 0;
     for (uint i = index; i < 18 * 18; i += 64) {
         int2 pixel = int2(group.xy * 16) + int2(i % 18, i / 18) - 1;
         pixel = clamp(pixel, 0, _ScreenSize - 1);
+        
         // 深度ブラーと同じ空画素の閾値。描画されない薄い裾だけで活動タイルを増やさない。
         if (_ParticleDepth.Load(int3(pixel, 0)).y > 1e-5f) {
             found = 1;
@@ -34,7 +37,9 @@ void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         }
     }
     if (found != 0) InterlockedOr(hasParticle, 1);
+
     GroupMemoryBarrierWithGroupSync();
+    
     if (index == 0) _ScreenTileMask[group.xy] = hasParticle;
     if (index == 0 && hasParticle != 0) {
         uint tile;

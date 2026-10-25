@@ -93,10 +93,12 @@ Varyings ScreenVert(Attributes input, uint instanceID : SV_InstanceID) {
 float GetFoamVisibility(float2 uv, float eyeDepth) {
     float sceneDepth = LinearEyeDepth(SAMPLE_TEXTURE2D_X_LOD(
         _SSFRSceneDepth, sampler_PointClamp, uv, 0).r, _ZBufferParams);
+        
     // 背景と2cm以上離れた手前の泡だけを残し、SWE下の粒子や接触面のちらつきを隠す。
     float visibility = step(_ProjectionParams.y, eyeDepth) * step(eyeDepth + 0.02f, sceneDepth);
     float2 surface = SAMPLE_TEXTURE2D_X_LOD(
         _SSFRFilteredDepth, sampler_LinearClamp, uv, 0).rg;
+
     // 水塊がない画素も参照するため、被覆率0での除算を避ける。
     float surfaceDepth = surface.x / max(surface.y, 1e-5f);
     float waterCoverage = smoothstep(0.015f, 0.15f, surface.y);

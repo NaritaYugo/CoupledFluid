@@ -1,7 +1,9 @@
 #ifndef MATH_CONSTANTS_HLSL
 #define MATH_CONSTANTS_HLSL
 
-static const float PI = 3.14159265359;
+#ifndef PI
+    #define PI 3.14159265359
+#endif
 
 // 略記用の単位行列
 // for (int x = 0; x < 3; ++x) と、I3[x]を組み合わせることで、x成分について書けば3成分書いたことになる

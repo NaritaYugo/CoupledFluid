@@ -45,7 +45,6 @@ Shader "Hidden/REIMU/ApicScreenSpace"
             float3 result = lerp(background, color, s.opacity);
 
             result = lerp(result, _SSFRReflectionColor.rgb, s.reflectionWeight);
-                
             result = lerp(s.sceneColor.rgb, result, s.seamVisibility);
             return float4(result, s.sceneColor.a);
         }
