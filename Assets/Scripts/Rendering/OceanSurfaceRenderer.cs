@@ -15,6 +15,7 @@ namespace FluidSimulation
         private readonly SimulationState state;
         private readonly OceanGridGenerator grid;
         private readonly Material surfaceMaterial, oceanMaterial;
+        private readonly WaterOpticsParameters waterOptics = new WaterOpticsParameters();
         private Material pendingSurface, pendingOcean;
         private bool appearancePending;
         private AsyncGPUReadbackRequest activeCountRequest;
@@ -57,6 +58,7 @@ namespace FluidSimulation
             {
                 CopyAppearance(pendingSurface, surfaceMaterial);
                 CopyAppearance(pendingOcean, oceanMaterial);
+                waterOptics.Invalidate();
                 appearancePending = false;
             }
 
@@ -105,6 +107,7 @@ namespace FluidSimulation
         private void BindOceanMaterial()
         {
             if (oceanMaterial == null) return;
+            waterOptics.Update(oceanMaterial);
             BindEnvironment(oceanMaterial);
             if (state.fftOcean != null && state.fftOcean.IsReady)
             {
@@ -129,6 +132,8 @@ namespace FluidSimulation
             if (state.terrainHeightMap != null)
                 oceanMaterial.SetTexture("TerrainHeightMap", state.terrainHeightMap);
         }
+
+        internal void BindWaterOptics(Material target) => waterOptics.Apply(target);
 
         internal static void BindEnvironment(Material target)
         {

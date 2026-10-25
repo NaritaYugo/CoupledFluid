@@ -433,9 +433,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             Material foam = surface.SurfaceMaterial;
             if (ocean != null)
             {
-                material.SetColor("_WaterColor", ocean.GetColor("_WaterColor"));
-                material.SetColor("_AbsorptionColor", ocean.GetColor("_AbsorptionColor"));
-                material.SetFloat("_Density", Mathf.Max(ocean.GetFloat("_Density"), 0f));
+                surface.BindWaterOptics(material);
                 material.SetFloat("_SingleScattering", Mathf.Max(ocean.GetFloat("_SingleScattering"), 0f));
                 material.SetFloat("_ScatteringAnisotropy", ocean.GetFloat("_ScatteringAnisotropy"));
                 material.SetFloat("_ReflectionStrength", ocean.GetFloat("_ReflectionStrength"));

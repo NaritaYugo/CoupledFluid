@@ -9,6 +9,9 @@ float _Density;
 float _SingleScattering;
 float _ScatteringAnisotropy;
 float _ReflectionStrength;
+// C#で設定変更時に更新する。Colorの色空間変換も更新側で済ませる。
+float3 _WaterAbsorptionCoefficient;
+float3 _WaterScatteringCoefficient;
 // 従来の反射用パノラマに合わせた固定の回転角。表示中の空の回転は別途C#から渡す。
 static const float WATER_SKY_REFLECTION_ROTATION = 95.0f;
 TEXTURE2D(_SkyReflectionTex);
@@ -53,7 +56,7 @@ float WaterReflectionAmount(float cosIncident)
 
 float3 SampleWaterEnvironment(float3 direction)
 {
-    float3 result = SampleWaterSky(direction);
+    float3 result = 0.0f;
     // 表示中のPanoramicと同じ経緯度・逆回転・色を使う。
     // 従来の反射用パノラマ配置とは異なるので、透過先の空は別に対応させる。
     if (_WaterEnvironmentRotation.y > 0.5f)
@@ -71,19 +74,21 @@ float3 SampleWaterEnvironment(float3 direction)
         result = SAMPLE_TEXTURE2D_LOD(_WaterEnvironmentTex, sampler_WaterEnvironmentTex, uv, 0).rgb
             * _WaterEnvironmentScale.rgb;
     }
+    else
+        result = SampleWaterSky(direction);
     return result;
 }
 
 float3 GetWaterScatteringCoefficient()
 {
     // RGB別の散乱係数。色を変えても、ここから吸収を追加しない。
-    return saturate(_WaterColor.rgb) * max(_SingleScattering, 0.0f);
+    return _WaterScatteringCoefficient;
 }
 
 float3 GetWaterAbsorptionCoefficient()
 {
     // 吸収色の各成分は、1m進む間にその色の光を失う強さを表す。
-    return max(_AbsorptionColor.rgb, 0.0f) * max(_Density, 0.0f);
+    return _WaterAbsorptionCoefficient;
 }
 
 float3 GetWaterExtinctionCoefficient()

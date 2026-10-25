@@ -27,7 +27,7 @@ struct FluidSurfaceData {
 
 FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float4 positionCS, float surfaceEyeDepth, float foamMask)
 {
-    FluidSurfaceData result;
+    FluidSurfaceData result = (FluidSurfaceData)0;
     float2 screenUV = GetNormalizedScreenSpaceUV(positionCS.xy);
     float2 worldUV = worldPos.xz;
 
@@ -52,41 +52,46 @@ FluidSurfaceData EvaluateFluidSurface(float3 worldPos, float3 worldNormal, float
         }
     }
 
-    // 海底の色と深度を同じ位置から取得し、コースティクスが海底の模様からずれないようにする。
-    float2 sceneUV = saturate(screenUV + worldNormal.xz * 0.05f);
-    float rawDepth = SampleSceneDepth(sceneUV);
-    float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
-    if (sceneEyeDepth <= surfaceEyeDepth)
-    {
-        // 屈折先が水面より手前の人物や陸地なら、元の画素に戻す。
-        sceneUV = screenUV;
-        rawDepth = SampleSceneDepth(sceneUV);
-        sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
-    }
-    float3 seabedPos;
-    float waterDepth;
-    GetSeabedData_float(sceneUV, rawDepth, worldPos, seabedPos, waterDepth);
-
-    float3 background = SampleSceneColor(sceneUV);
-    float visibleFoam = foam;
-    bool hasSeabed = sceneEyeDepth < _ProjectionParams.z - 0.1f;
-    // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う。
-    float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
-    float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
-    float verticalDepth = hasSeabed ? waterDepth : waterDistance * abs(viewDirection.y);
-    OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
-    float maxTransmittance = max(optics.bottomTransmission.r,
-        max(optics.bottomTransmission.g, optics.bottomTransmission.b));
-    if (maxTransmittance * (1.0f - visibleFoam) > 0.005f && hasSeabed)
-        background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
-
-    float3 bottomColor = hasSeabed ? background : 0.0f;
-    result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - visibleFoam);
-    result.alpha = 1.0;
-    result.foamCoverage = visibleFoam;
+    result.alpha = 1.0f;
+    result.foamCoverage = foam;
     // 明暗は泡色だけに掛け、泡と水の境界や透過率は変えない。
     float shade = smoothstep(0.25f, 0.75f, noise);
     result.foamLightness = lerp(1.0f, 0.65f + 0.6f * shade, _FoamInteriorContrast);
+    // 完全に泡で覆われる画素では、水中の色は最終的に0倍される。
+    [branch]
+    if (foam < 1.0f)
+    {
+        // 海底の色と深度を同じ位置から取得し、コースティクスが海底の模様からずれないようにする。
+        float2 sceneUV = saturate(screenUV + worldNormal.xz * 0.05f);
+        float rawDepth = SampleSceneDepth(sceneUV);
+        float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
+        if (sceneEyeDepth <= surfaceEyeDepth)
+        {
+            // 屈折先が水面より手前の人物や陸地なら、元の画素に戻す。
+            sceneUV = screenUV;
+            rawDepth = SampleSceneDepth(sceneUV);
+            sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
+        }
+        float3 seabedPos;
+        float waterDepth;
+        GetSeabedData_float(sceneUV, rawDepth, worldPos, seabedPos, waterDepth);
+
+        float3 background = SampleSceneColor(sceneUV);
+        float visibleFoam = foam;
+        bool hasSeabed = sceneEyeDepth < _ProjectionParams.z - 0.1f;
+        // 視点空間のZ差では斜めの視線の経路を短く見積もるので、ワールド座標の距離を使う。
+        float waterDistance = hasSeabed ? distance(worldPos, seabedPos) : 100000.0f;
+        float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
+        float verticalDepth = hasSeabed ? waterDepth : waterDistance * abs(viewDirection.y);
+        OceanWaterOptics optics = EvaluateOceanWaterOptics(waterDistance, verticalDepth);
+        float maxTransmittance = max(optics.bottomTransmission.r,
+            max(optics.bottomTransmission.g, optics.bottomTransmission.b));
+        if (maxTransmittance * (1.0f - visibleFoam) > 0.005f && hasSeabed)
+            background = ApplyWaterCaustics(background, seabedPos, worldPos, worldNormal, _FoamIntensity);
+
+        float3 bottomColor = hasSeabed ? background : 0.0f;
+        result.emission = ApplyOceanWaterOptics(bottomColor, optics) * (1.0f - visibleFoam);
+    }
     return result;
 }
 

@@ -143,16 +143,21 @@ Shader "REIMU/SweFft"
 
             half4 ApplySkyReflection(half4 color, float3 worldPos, float3 normalWS, float foamCoverage)
             {
-                // このシーンの2Dパノラマスカイボックスからは、有効な反射プローブの
-                // キューブマップが得られないことがあるため、パノラマを直接参照する。
-                float3 viewDir = GetWorldSpaceNormalizeViewDir(worldPos);
-                if (dot(normalWS, viewDir) < 0.0)
-                    normalWS = -normalWS;
-                float3 reflectionDir = reflect(-viewDir, normalWS);
-                float3 sky = SampleWaterSky(reflectionDir);
-                float reflectionAmount = WaterReflectionAmount(dot(normalWS, viewDir))
-                    * (1.0f - saturate(foamCoverage));
-                color.rgb = lerp(color.rgb, sky, reflectionAmount);
+                // 泡に隠れる反射や無効な反射のために、空を読み取らない。
+                [branch]
+                if (foamCoverage < 1.0f && _ReflectionStrength > 0.0f)
+                {
+                    // このシーンの2Dパノラマスカイボックスからは、有効な反射プローブの
+                    // キューブマップが得られないことがあるため、パノラマを直接参照する。
+                    float3 viewDir = GetWorldSpaceNormalizeViewDir(worldPos);
+                    if (dot(normalWS, viewDir) < 0.0)
+                        normalWS = -normalWS;
+                    float3 reflectionDir = reflect(-viewDir, normalWS);
+                    float3 sky = SampleWaterSky(reflectionDir);
+                    float reflectionAmount = WaterReflectionAmount(dot(normalWS, viewDir))
+                        * (1.0f - saturate(foamCoverage));
+                    color.rgb = lerp(color.rgb, sky, reflectionAmount);
+                }
                 return color;
             }
 
@@ -169,8 +174,7 @@ Shader "REIMU/SweFft"
                     if (fog >= 1.0) return half4(_HorizonFogColor.rgb, 1.0);
                 }
                 // 海底が見えない遠景でも、水面近くで散乱して届く光は残る。
-                OceanWaterOptics optics = EvaluateOceanWaterOptics(100000.0f, 100000.0f);
-                half4 water = half4(optics.scattering, 1);
+                half4 water = half4(EvaluateDistantWaterScattering(), 1);
                 water = ApplySkyReflection(water, worldPos, normalWS, 0.0);
                 water.rgb = lerp(water.rgb, _HorizonFogColor.rgb, fog);
                 return water;
