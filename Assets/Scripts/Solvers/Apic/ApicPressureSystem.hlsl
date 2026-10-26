@@ -39,7 +39,13 @@ void BuildPressureMatrix(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupI
     for (int face = 0; face < 6; face++) {
         int3 neighbour = (int3)id + offsets[face];
 
-        // 領域外と固体には同次Neumann条件を適用し、面を挟んだ圧力差をなくす。
+        // 上端の外側は圧力0の空気として扱い、上向きの流出を許す。
+        if (face == 4 && neighbour.z == (int)_ApicGridRes.z) {
+            diagonal += 1;
+            continue;
+        }
+
+        // 側面・下端と固体には同次Neumann条件を適用する。
         if (any(neighbour < 0) || any(neighbour >= (int3)_ApicGridRes)) continue;
 
         uint kind = _PressureCellTypeRead.Load(int4(neighbour, 0));

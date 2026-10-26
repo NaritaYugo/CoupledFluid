@@ -169,7 +169,7 @@ void SetupDispatchArgs(uint3 id : SV_DispatchThreadID) {
 // APICメイン ==================================================================
 
 // 移流処理
-// 領域外ではAPICとして計算せず、単に弾道状に飛ばす
+// 上端を含む領域外では弾道運動を続け、領域内へ戻るとP2G・G2Pに復帰する
 [numthreads(64, 1, 1)]
 void Advect (uint3 id : SV_DispatchThreadID) {
     uint count = _ActiveParticleCount.Load(0);
@@ -238,8 +238,13 @@ void NormalizeVel (uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uin
         if (all(id < (uint3)(cells + I3[x]))) {
             int weight = ApicWeightReads[x].Load(int4(id, 0));
 
-            bool blocked = (id.x == 0 || id[x] == cells[x]);
-            if (!blocked) blocked = IsObstacle(id) || IsObstacle(id - I3[x]);
+            bool topFace = (x == 2 && id.z == cells.z);
+            bool blocked = (id[x] == 0 || (id[x] == cells[x] && !topFace));
+            if (!blocked) {
+                // 上端の外側は空気。地形との衝突は内側のセルだけで判定する。
+                blocked = IsObstacle(id - I3[x]);
+                if (!topFace) blocked = blocked || IsObstacle(id);
+            }
 
             if (!blocked && weight > 0) {
                 float mom = (float)ApicMomentumReads[x].Load(int4(id, 0));
@@ -274,7 +279,7 @@ void Divergence (uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3
 
 
 // 圧力はセル中心で求め、その勾配を各セル面の速度に適用する
-// 空気の圧力は0とし、固体や領域境界に接する面では流れを止める
+// 空気の圧力は0とする。上端は開放し、固体・側面・下端では流れを止める
 [numthreads(8, 8, 8)]
 void ProjectFaces(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID) {
     id = GridDispatchCell(id, group, local);
@@ -286,7 +291,16 @@ void ProjectFaces(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint
     for (int x = 0; x < 3; ++x) {
         if (all(id < (uint3)(cells + I3[x]))) {
 
-            if (id[x] == 0 || id[x] == cells[x]) {
+            if (x == 2 && id.z == cells.z) {
+                uint typeL = _PressureCellTypeRead.Load(int4(id - I3z, 0));
+                if (typeL == SOLID) ApicVelocities[x][id] = 0;
+                else if (typeL == FLUID) {
+                    // 上端の外側の圧力pR = 0として、同じ圧力勾配を適用する。
+                    float pL = _ApicPressureRead.Load(int4(id - I3z, 0));
+                    ApicVelocities[x][id] += _dtApic * pL / _dxApic;
+                }
+
+            } else if (id[x] == 0 || id[x] == cells[x]) {
                 ApicVelocities[x][id] = 0;
 
             } else {
