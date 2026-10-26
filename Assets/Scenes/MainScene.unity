@@ -603,7 +603,7 @@ MonoBehaviour:
   settings:
     Domain:
       Length: {x: 64, y: 32, z: 64}
-      SweCellsPerMeter: 4
+      SweCellsPerMeter: 2
       ApicCellsPerMeter: 1
       ParticleCapacity: 100000
     Pressure:
@@ -619,7 +619,7 @@ MonoBehaviour:
       LaplacianThreshold: 2.5
       SublimationRate: 3
       TargetParticleVolume: 0.02
-      MaxSublimationParticlesPerCell: 50
+      MaxSublimationParticlesPerCell: 1024
     Interaction:
       Radius: 5
       Force: 3
@@ -628,6 +628,7 @@ MonoBehaviour:
       ScreenSpaceBlurRadius: 3.06
     Diagnostics:
       Record: 0
+      PhysicsDetails: 0
       Interval: 1
       Warmup: 3
   computeShaders: {fileID: 11400000, guid: b34fa514b78e41ecbf2ed27bb780d4d8, type: 2}

@@ -3,12 +3,14 @@
 #pragma kernel SumApicGrid
 #pragma kernel ClearEvents
 #pragma kernel SumProjectedGrid
+#pragma kernel SumParticleActivity
 
 #include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 
 Texture2D<float4> _SweState;
 StructuredBuffer<ApicParticle> _Particles;
 Texture3D<int> _GridMass;
+Texture3D<uint> _GridCellType;
 StructuredBuffer<uint> _GridWorkArgsRead;
 Texture3D<float> _RawDivergence, _PressureRhs, _LinearResidual;
 RWTexture2D<float4> _SweEvents;
@@ -22,6 +24,7 @@ int3 _ApicSize;
 int _ParticleCapacity;
 int _OutputOffset;
 int _SweGroupCount;
+int _ParticleGroupCount;
 float _SweCellSize;
 float _ApicCellSize;
 
@@ -96,6 +99,31 @@ void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uin
     WriteGroupSum(value, lane, group.x);
 }
 
+// 軽量モードでは全格子や移送イベントを読まず、粒子と活動タイル数だけを集計する。
+[numthreads(256, 1, 1)]
+void SumParticleActivity(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
+{
+    float4 value = 0;
+    if (id.x < (uint)_ParticleCapacity) {
+        ApicParticle particle = _Particles[id.x];
+        if (particle.mass > 0) {
+            float3 origin = GetAPICOrigin();
+            float3 end = origin + _ApicGridRes * _dxApic;
+            value.x = 1;
+            // P2G・G2Pと同じ0.1mの余白を含めて判定する。
+            if (all(particle.position >= origin + 0.1f) && all(particle.position <= end - 0.1f))
+                value.y = 1;
+            else if (particle.position.z > end.z - 0.1f)
+                value.z = 1;
+            else if (particle.position.z < origin.z + 0.1f)
+                value.w = 1;
+        }
+    }
+    if (id.x == 0)
+        _Partials[_OutputOffset + _ParticleGroupCount] = float4(_GridWorkArgsRead[6], 0, 0, 0);
+    WriteGroupSum(value, lane, group.x);
+}
+
 [numthreads(256, 1, 1)]
 void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
 {
@@ -109,7 +137,8 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
         int y = (int)(remainder / (uint)_ApicSize.x);
         int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
         int3 cell = int3(x, y, z);
-        if (_GridMass.Load(int4(cell, 0)) > 0 && all(cell > 0) && all(cell < _ApicSize - 1))
+        // 最外面にも速度があるため、開放した上端のセルも発散を評価できる。
+        if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID)
         {
             float div = (_ProjectedFaceX.Load(int4(cell + int3(1, 0, 0), 0))
                 - _ProjectedFaceX.Load(int4(cell, 0))
@@ -120,7 +149,6 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
             value = float4(abs(div), abs(_LinearResidual.Load(int4(cell, 0))), 1.0, 0.0);
         }
     }
-    if (id.x == 0) value.w = (float)_GridWorkArgsRead[6];
     WriteGroupSum(value, lane, group.x);
 }
 
@@ -137,11 +165,11 @@ void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint
             int y = (int)(remainder / (uint)_ApicSize.x);
             int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
             int3 cell = int3(x, y, z);
-            if (_GridMass.Load(int4(cell, 0)) > 0 && all(cell > 0) && all(cell < _ApicSize - 1))
+            if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID)
             {
                 float div = _RawDivergence.Load(int4(cell, 0));
                 float rhs = _PressureRhs.Load(int4(cell, 0));
-                // 内部の流体セルだけを対象にする。発散量は圧力投影前の値。
+                // 地形セルを除いた流体セルが対象。発散量は圧力投影前の値。
                 // 圧力方程式の右辺は単位が異なるため、別に記録する。
                 value = float4(abs(div), abs(rhs), 1.0, abs(rhs) > 1e-8 ? 1.0 : 0.0);
             }

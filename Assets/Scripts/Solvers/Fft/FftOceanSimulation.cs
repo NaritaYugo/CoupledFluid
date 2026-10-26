@@ -1,10 +1,12 @@
 using System;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace FluidSimulation
 {
     public sealed class FftOceanSimulation : IOceanWaveField, IDisposable
     {
+        private static readonly ProfilerMarker UpdateMarker = new("REIMU.FFT.Update");
         // 高さ・X変位・Z変位の読み書き2組で、共有メモリ24KiBに収まる上限。
         private const int MaxSharedIfftSize = 512;
 
@@ -95,10 +97,12 @@ namespace FluidSimulation
         public void Tick(float time)
         {
             if (disposed) throw new ObjectDisposedException(nameof(FftOceanSimulation));
-            for (int cascade = 0; cascade < settings.lodCount; cascade++)
-            {
-                UpdateTimeDependentSpectrum(cascade, time);
-                RunIfft(cascade);
+            using (UpdateMarker.Auto()) {
+                for (int cascade = 0; cascade < settings.lodCount; cascade++)
+                {
+                    UpdateTimeDependentSpectrum(cascade, time);
+                    RunIfft(cascade);
+                }
             }
         }
 

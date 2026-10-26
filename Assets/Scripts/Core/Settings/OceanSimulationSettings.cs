@@ -137,6 +137,8 @@ namespace FluidSimulation
     public sealed class DiagnosticsSettings
     {
         public bool Record = false;
+        [Tooltip("質量収支・発散・残差も記録する。高速化の比較ではオフにすると、毎フレームのイベント記録と全格子の集計を省ける。再生開始時に適用。")]
+        public bool PhysicsDetails = false;
         public float Interval = 1f;
         public float Warmup = 3f;
     }

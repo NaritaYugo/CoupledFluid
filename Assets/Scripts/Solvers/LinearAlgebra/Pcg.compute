@@ -1,23 +1,24 @@
 #pragma multi_compile_local _ GRID_WORK_ACTIVE
 #include "Assets/Scripts/Solvers/Shared/GridWork.hlsl"
 #pragma kernel InitialResidual
-#pragma kernel Precondition
-#pragma kernel CopyVector
+#pragma kernel InitializePcg
 #pragma kernel BeginPcg
 #pragma kernel ComputeAlpha
-#pragma kernel UpdateSolutionAndResidual
+#pragma kernel UpdatePcgState
 #pragma kernel ComputeBeta
 #pragma kernel UpdateDirection
 #pragma kernel JacobiStep
 #pragma kernel ClearResidual
 
+#include "Assets/Scripts/Solvers/LinearAlgebra/DotReduction.hlsl"
+
 // ベクトル演算のみを扱い、地形・粒子・APIC・格子には依存しない
 uint _Count;
 int3 _Size;
 float _RelativeTolerance, _AbsoluteTolerance, _Relaxation;
-Texture3D<float> _B, _Ax, _Diagonal, _Input, _RRead, _ZRead, _PRead, _QRead;
+Texture3D<float> _B, _Ax, _Diagonal, _ZRead, _PRead, _QRead;
 StructuredBuffer<float2> _Dot;
-RWTexture3D<float> _X, _R, _Z, _P, _Output;
+RWTexture3D<float> _X, _R, _Z, _P;
 RWStructuredBuffer<float> _Scalars;
 
 static const uint RHO = 0;
@@ -36,19 +37,18 @@ void InitialResidual(uint i : SV_DispatchThreadID) {
 }
 
 [numthreads(256, 1, 1)]
-void Precondition(uint i : SV_DispatchThreadID) {
+void InitializePcg(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     int3 cell;
+    float2 value = 0;
     if (ValidGridVectorCell(i, _Count, _Size, cell)) {
-        _Z[cell] = _RRead.Load(int4(cell, 0)) / _Diagonal.Load(int4(cell, 0));
+        float residual = _B.Load(int4(cell, 0)) - _Ax.Load(int4(cell, 0)); // r = b - Ax
+        float preconditioned = residual / _Diagonal.Load(int4(cell, 0)); // z = r / diag(A)
+        _R[cell] = residual;
+        _Z[cell] = preconditioned;
+        _P[cell] = preconditioned; // p = z
+        value = float2(residual * preconditioned, residual * residual);
     }
-}
-
-[numthreads(256, 1, 1)]
-void CopyVector(uint i : SV_DispatchThreadID) {
-    int3 cell;
-    if (ValidGridVectorCell(i, _Count, _Size, cell)) {
-        _Output[cell] = _Input.Load(int4(cell, 0));
-    }
+    WriteDotPartial(value, lane, group.x); // dot(r,z) と dot(r,r) の部分和
 }
 
 [numthreads(1, 1, 1)]
@@ -88,11 +88,20 @@ void ComputeAlpha(uint i : SV_DispatchThreadID) {
 }
 
 [numthreads(256, 1, 1)]
-void UpdateSolutionAndResidual(uint i : SV_DispatchThreadID) {
+void UpdatePcgState(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     int3 cell;
-    if (!ValidGridVectorCell(i, _Count, _Size, cell) || _Scalars[STATUS] != 0) return;
-    _X[cell] = _X[cell] + _Scalars[ALPHA] * _PRead.Load(int4(cell, 0));
-    _R[cell] = _R[cell] - _Scalars[ALPHA] * _QRead.Load(int4(cell, 0));
+    float2 value = 0;
+    if (ValidGridVectorCell(i, _Count, _Size, cell) && _Scalars[STATUS] == 0) {
+        float alpha = _Scalars[ALPHA];
+        _X[cell] = _X[cell] + alpha * _PRead.Load(int4(cell, 0)); // x += αp
+        float residual = _R[cell] - alpha * _QRead.Load(int4(cell, 0)); // r -= αAp
+        float preconditioned = residual / _Diagonal.Load(int4(cell, 0)); // z = r / diag(A)
+        _R[cell] = residual;
+        _Z[cell] = preconditioned;
+        value = float2(residual * preconditioned, residual * residual);
+    }
+    // 収束後も同期には参加する。以降のβと探索方向の更新はSTATUSで停止する。
+    WriteDotPartial(value, lane, group.x);
 }
 
 [numthreads(1, 1, 1)]

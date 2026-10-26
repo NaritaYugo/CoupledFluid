@@ -2,52 +2,49 @@
 #include "Assets/Scripts/Solvers/Shared/GridWork.hlsl"
 #pragma kernel DotPartials
 #pragma kernel ReducePartials
+#pragma kernel FinishReduction
+
+#include "Assets/Scripts/Solvers/LinearAlgebra/DotReduction.hlsl"
 
 uint _Count;
 uint _GridReductionLevel;
 int3 _Size;
 Texture3D<float> _A, _B;
 StructuredBuffer<float2> _PartialInput;
-RWStructuredBuffer<float2> _PartialOutput;
-
-groupshared float2 sums[256];
-
-// dot(a, b) と dot(a, a) を返す
-void Reduce(uint lane, uint group) {
-    GroupMemoryBarrierWithGroupSync(); // 同期
-
-    // グループ内でリダクション
-    for (uint stride = 128; stride > 0; stride >>= 1) {
-        if (lane < stride) {
-            sums[lane] += sums[lane + stride];
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-
-    if (lane == 0) {
-        _PartialOutput[group] = sums[0];
-    }
-}
 
 [numthreads(256, 1, 1)]
 void DotPartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     int3 cell;
+    float2 value = 0;
     if (ValidGridVectorCell(i, _Count, _Size, cell)) {
         float a = _A.Load(int4(cell, 0));
         float b = _B.Load(int4(cell, 0));
-        sums[lane] = float2(a * b, a * a);
-    } else sums[lane] = 0;
-    Reduce(lane, group.x);
+        value = float2(a * b, a * a);
+    }
+    WriteDotPartial(value, lane, group.x);
 }
 
-[numthreads(256, 1, 1)]
-void ReducePartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
+uint PartialCount() {
     uint count = _Count;
 #if defined(GRID_WORK_ACTIVE)
     // 未使用の部分和は読まない。活動タイルが減っても前回の値を混ぜない。
     count = _GridWorkArgsRead[3];
     for (uint level = 0; level < _GridReductionLevel; level++) count = (count + 255) / 256;
 #endif
-    sums[lane] = i < count ? _PartialInput[i] : 0;
-    Reduce(lane, group.x);
+    return count;
+}
+
+[numthreads(256, 1, 1)]
+void ReducePartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
+    float2 value = i < PartialCount() ? _PartialInput[i] : 0;
+    WriteDotPartial(value, lane, group.x);
+}
+
+// 少数の部分和は1グループで読み切る。末尾のためだけの追加Dispatchを省く。
+[numthreads(256, 1, 1)]
+void FinishReduction(uint lane : SV_GroupIndex) {
+    float2 value = 0;
+    uint count = PartialCount();
+    for (uint i = lane; i < count; i += 256) value += _PartialInput[i];
+    WriteDotPartial(value, lane, 0);
 }

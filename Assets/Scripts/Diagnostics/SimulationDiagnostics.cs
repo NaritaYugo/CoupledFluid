@@ -25,6 +25,11 @@ namespace FluidSimulation
         private int m_SweGroups, m_ParticleGroups, m_GridGroups;
         private int m_SweKernel, m_ParticleKernel, m_GridKernel;
         private int m_ClearEventsKernel, m_ProjectSumKernel;
+        private int m_ActivityKernel, m_ActivityOffset;
+        private SimulationFrameTimings m_FrameTimings;
+        private int m_ShiftedFrames;
+        private bool m_AllFramesFocused = true;
+        private bool PhysicsDetails => state.settings.Diagnostics.PhysicsDetails;
         private bool m_DiagnosticEventsActive;
         private double m_DiagnosticsStartedAt;
         private double m_DiagnosticWallTime, m_DiagnosticSimTime, m_DiagnosticSubsteps;
@@ -43,9 +48,14 @@ namespace FluidSimulation
             public int frame;
             public double meanFrameMs, p95FrameMs, maxFrameMs;
             public double simulationRate, meanSweSubsteps;
+            public double wallSeconds;
             public double measuredSpeed, predictedSpeed, inputMargin, sampleAge;
             public Vector2 worldOffset;
             public bool gridShifted;
+            public int frames, shiftedFrames, screenWidth, screenHeight;
+            public bool focused;
+            public float timeScale;
+            public SimulationFrameTimings.Summary timings;
         }
 
         public void Initialize()
@@ -60,7 +70,8 @@ namespace FluidSimulation
                 bool recordingAvailable = m_DiagnosticsShader != null;
                 // 粒子スロットとSWEセルがそれぞれイベントを記録し、共有のアトミックカウンタを避ける
                 // Unityでは記録を無効にした場合も、これらのリソースをバインドする必要がある
-                m_DiagnosticParticleEvents = new ComputeBuffer(recordingAvailable ? state.settings.Domain.ParticleCapacity : 1, sizeof(float) * 2);
+                m_DiagnosticParticleEvents = new ComputeBuffer(recordingAvailable && PhysicsDetails
+                    ? state.settings.Domain.ParticleCapacity : 1, sizeof(float) * 2);
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
                 state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
                 state.sweCS.SetTexture(state.sweKernels.Sublimate, "_SublimationDiagnosticEvents", state.textures.sublimationDiagnosticEvents);
@@ -73,29 +84,35 @@ namespace FluidSimulation
                 m_SweGroups = (state.sweGridRes.x * state.sweGridRes.y + 255) / 256;
                 m_ParticleGroups = (state.settings.Domain.ParticleCapacity + 255) / 256;
                 m_GridGroups = (state.apicGridRes.x * state.apicGridRes.y * state.apicGridRes.z + 255) / 256;
-                m_DiagnosticPartials = new ComputeBuffer(2 * m_SweGroups + m_ParticleGroups + 2 * m_GridGroups,
-                sizeof(float) * 4);
+                m_ActivityOffset = PhysicsDetails ? 2 * m_SweGroups + m_ParticleGroups + 2 * m_GridGroups : 0;
+                m_DiagnosticPartials = new ComputeBuffer(m_ActivityOffset + m_ParticleGroups + 1, sizeof(float) * 4);
 
                 m_SweKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumSwe");
                 m_ParticleKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumParticles");
                 m_GridKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumApicGrid");
                 m_ClearEventsKernel = RequiredKernel.Find(m_DiagnosticsShader, "ClearEvents");
                 m_ProjectSumKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumProjectedGrid");
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_GridWorkArgsRead", state.apicWork.Arguments);
+                m_ActivityKernel = RequiredKernel.Find(m_DiagnosticsShader, "SumParticleActivity");
+                m_DiagnosticsShader.SetBuffer(m_ActivityKernel, "_GridWorkArgsRead", state.apicWork.Arguments);
+                m_DiagnosticsShader.SetInts("_ApicGridRes", state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y);
+                m_DiagnosticsShader.SetFloat("_dxApic", state.dxApic);
                 m_DiagnosticsShader.SetInts("_SweSize", state.sweGridRes.x, state.sweGridRes.y);
                 // APICの計算グリッドは x、水平z、鉛直y の順に並ぶ
                 m_DiagnosticsShader.SetInts("_ApicSize", state.apicGridRes.x, state.apicGridRes.z, state.apicGridRes.y);
                 m_DiagnosticsShader.SetInt("_ParticleCapacity", state.settings.Domain.ParticleCapacity);
                 m_DiagnosticsShader.SetInt("_SweGroupCount", m_SweGroups);
+                m_DiagnosticsShader.SetInt("_ParticleGroupCount", m_ParticleGroups);
                 m_DiagnosticsShader.SetFloat("_SweCellSize", state.dxSwe);
                 m_DiagnosticsShader.SetFloat("_ApicCellSize", state.dxApic);
 
                 string directory = Path.Combine(Application.persistentDataPath, "REIMU");
                 Directory.CreateDirectory(directory);
                 string path = Path.Combine(directory,
-                "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv");
+                "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".csv");
                 m_DiagnosticsWriter = new StreamWriter(path, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles");
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale");
+                m_FrameTimings = new SimulationFrameTimings();
+                WriteRunInfo(Path.ChangeExtension(path, ".json"));
                 m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
                 m_ObservedWorldOffset = state.worldOffset;
                 Debug.Log("REIMU baseline recording: " + path);
@@ -110,13 +127,16 @@ namespace FluidSimulation
 
         public void RecordFrame(float wallSeconds, float simulatedSeconds, int sweSubsteps, SweTimeStep timeStep)
         {
-            if (m_DiagnosticsWriter == null ||
-            Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt < state.settings.Diagnostics.Warmup)
-                return;
+            if (m_DiagnosticsWriter == null) return;
+            bool shifted = state.worldOffset != m_ObservedWorldOffset;
+            m_ObservedWorldOffset = state.worldOffset;
+            bool warmedUp = Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt >= state.settings.Diagnostics.Warmup;
+            m_FrameTimings.Capture(warmedUp);
+            if (!warmedUp) return;
 
             if (wallSeconds <= 0.0f) return;
 
-            if (!m_DiagnosticEventsActive)
+            if (PhysicsDetails && !m_DiagnosticEventsActive)
             {
                 try
                 {
@@ -144,17 +164,14 @@ namespace FluidSimulation
             m_SweInputMargin += timeStep.InputSpeedMargin;
             m_SweSampleAge += timeStep.SampleAge;
             m_DiagnosticFrameTimes.Add(wallSeconds * 1000.0f);
+            m_GridShifted |= shifted;
+            if (shifted) m_ShiftedFrames++;
+            m_AllFramesFocused &= Application.isFocused;
         }
 
         public void Capture()
         {
             if (m_DiagnosticsWriter == null) return;
-
-            if (state.worldOffset != m_ObservedWorldOffset)
-            {
-                m_GridShifted = true;
-                m_ObservedWorldOffset = state.worldOffset;
-            }
 
             if (m_DiagnosticReadbackPending)
             {
@@ -190,42 +207,26 @@ namespace FluidSimulation
                     maxFrameMs = frames[frames.Length - 1],
                     simulationRate = m_DiagnosticSimTime / m_DiagnosticWallTime,
                     meanSweSubsteps = m_DiagnosticSubsteps / frames.Length,
+                    wallSeconds = m_DiagnosticWallTime,
                     measuredSpeed = m_SweMeasuredSpeed / frames.Length,
                     predictedSpeed = m_SwePredictedSpeed / frames.Length,
                     inputMargin = m_SweInputMargin / frames.Length,
                     sampleAge = m_SweSampleAge / frames.Length,
                     worldOffset = state.worldOffset,
-                    gridShifted = m_GridShifted
+                    gridShifted = m_GridShifted,
+                    frames = frames.Length, shiftedFrames = m_ShiftedFrames,
+                    screenWidth = Screen.width, screenHeight = Screen.height,
+                    focused = m_AllFramesFocused, timeScale = Time.timeScale,
+                    timings = m_FrameTimings.TakeSummary()
                 };
 
-                m_DiagnosticsShader.SetInt("_OutputOffset", 0);
-                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweState", state.textures.sweStateRead);
-                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweEvents", state.textures.sweDiagnosticEvents);
-                m_DiagnosticsShader.SetTexture(m_SweKernel, "_SublimationEvents", state.textures.sublimationDiagnosticEvents);
-                m_DiagnosticsShader.SetBuffer(m_SweKernel, "_Partials", m_DiagnosticPartials);
-                m_DiagnosticsShader.Dispatch(m_SweKernel, m_SweGroups, 1, 1);
+                if (PhysicsDetails) CapturePhysics();
 
-                m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups);
-                m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_Particles", state.buffers.apicParticle);
-                m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_ParticleEvents", m_DiagnosticParticleEvents);
-                m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_Partials", m_DiagnosticPartials);
-                m_DiagnosticsShader.Dispatch(m_ParticleKernel, m_ParticleGroups, 1, 1);
-
-                m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups);
-                m_DiagnosticsShader.SetTexture(m_GridKernel, "_GridMass", state.textures.cellMass);
-                m_DiagnosticsShader.SetTexture(m_GridKernel, "_RawDivergence", state.textures.rawDivergence);
-                m_DiagnosticsShader.SetTexture(m_GridKernel, "_PressureRhs", state.textures.divergence);
-                m_DiagnosticsShader.SetBuffer(m_GridKernel, "_Partials", m_DiagnosticPartials);
-                m_DiagnosticsShader.Dispatch(m_GridKernel, m_GridGroups, 1, 1);
-
-                m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups + m_GridGroups);
-                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_GridMass", state.textures.cellMass);
-                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceX", state.textures.xVelocity);
-                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceY", state.textures.yVelocity);
-                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceZ", state.textures.zVelocity);
-                m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
-                m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_Partials", m_DiagnosticPartials);
-                m_DiagnosticsShader.Dispatch(m_ProjectSumKernel, m_GridGroups, 1, 1);
+                m_DiagnosticsShader.SetVector("_WorldOffset", state.worldOffset);
+                m_DiagnosticsShader.SetInt("_OutputOffset", m_ActivityOffset);
+                m_DiagnosticsShader.SetBuffer(m_ActivityKernel, "_Particles", state.buffers.apicParticle);
+                m_DiagnosticsShader.SetBuffer(m_ActivityKernel, "_Partials", m_DiagnosticPartials);
+                m_DiagnosticsShader.Dispatch(m_ActivityKernel, m_ParticleGroups, 1, 1);
 
                 m_DiagnosticRequest = AsyncGPUReadback.Request(m_DiagnosticPartials);
                 m_DiagnosticReadbackPending = true;
@@ -233,6 +234,8 @@ namespace FluidSimulation
                 m_SweMeasuredSpeed = m_SwePredictedSpeed = m_SweInputMargin = m_SweSampleAge = 0;
                 m_DiagnosticFrameTimes.Clear();
                 m_GridShifted = false;
+                m_ShiftedFrames = 0;
+                m_AllFramesFocused = true;
             }
             catch (Exception error)
             {
@@ -240,6 +243,40 @@ namespace FluidSimulation
                 Dispose();
                 throw;
             }
+        }
+
+        private void CapturePhysics()
+        {
+            m_DiagnosticsShader.SetInt("_OutputOffset", 0);
+            m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweState", state.textures.sweStateRead);
+            m_DiagnosticsShader.SetTexture(m_SweKernel, "_SweEvents", state.textures.sweDiagnosticEvents);
+            m_DiagnosticsShader.SetTexture(m_SweKernel, "_SublimationEvents", state.textures.sublimationDiagnosticEvents);
+            m_DiagnosticsShader.SetBuffer(m_SweKernel, "_Partials", m_DiagnosticPartials);
+            m_DiagnosticsShader.Dispatch(m_SweKernel, m_SweGroups, 1, 1);
+
+            m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups);
+            m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_Particles", state.buffers.apicParticle);
+            m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_ParticleEvents", m_DiagnosticParticleEvents);
+            m_DiagnosticsShader.SetBuffer(m_ParticleKernel, "_Partials", m_DiagnosticPartials);
+            m_DiagnosticsShader.Dispatch(m_ParticleKernel, m_ParticleGroups, 1, 1);
+
+            m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups);
+            m_DiagnosticsShader.SetTexture(m_GridKernel, "_GridMass", state.textures.cellMass);
+            m_DiagnosticsShader.SetTexture(m_GridKernel, "_GridCellType", state.textures.pressureCellType);
+            m_DiagnosticsShader.SetTexture(m_GridKernel, "_RawDivergence", state.textures.rawDivergence);
+            m_DiagnosticsShader.SetTexture(m_GridKernel, "_PressureRhs", state.textures.divergence);
+            m_DiagnosticsShader.SetBuffer(m_GridKernel, "_Partials", m_DiagnosticPartials);
+            m_DiagnosticsShader.Dispatch(m_GridKernel, m_GridGroups, 1, 1);
+
+            m_DiagnosticsShader.SetInt("_OutputOffset", 2 * m_SweGroups + m_ParticleGroups + m_GridGroups);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_GridMass", state.textures.cellMass);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_GridCellType", state.textures.pressureCellType);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceX", state.textures.xVelocity);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceY", state.textures.yVelocity);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_ProjectedFaceZ", state.textures.zVelocity);
+            m_DiagnosticsShader.SetTexture(m_ProjectSumKernel, "_LinearResidual", state.pressureResidual);
+            m_DiagnosticsShader.SetBuffer(m_ProjectSumKernel, "_Partials", m_DiagnosticPartials);
+            m_DiagnosticsShader.Dispatch(m_ProjectSumKernel, m_GridGroups, 1, 1);
         }
 
         private void WriteCompletedDiagnostics()
@@ -259,52 +296,62 @@ namespace FluidSimulation
             double sweSolverDelta = 0.0, sweSpongeDelta = 0.0, sweClampDelta = 0.0;
             double outflowLoss = 0.0, condensedParticle = 0.0, condensationSweGain = 0.0;
             double sublimatedSweLoss = 0.0;
-            for (int i = 0; i < m_SweGroups; i++)
-            {
-                sweVolume += partials[i].x;
-                sweSolverDelta += partials[i].y;
-                sweSpongeDelta += partials[i].z;
-                sweClampDelta += partials[i].w;
+            if (PhysicsDetails) {
+                for (int i = 0; i < m_SweGroups; i++)
+                {
+                    sweVolume += partials[i].x;
+                    sweSolverDelta += partials[i].y;
+                    sweSpongeDelta += partials[i].z;
+                    sweClampDelta += partials[i].w;
+                }
+                for (int i = m_SweGroups; i < 2 * m_SweGroups; i++)
+                {
+                    condensationSweGain += partials[i].x;
+                    sublimatedSweLoss += partials[i].y;
+                }
+                int particleStart = 2 * m_SweGroups;
+                int gridStart = particleStart + m_ParticleGroups;
+                int projectedStart = gridStart + m_GridGroups;
+                for (int i = particleStart; i < gridStart; i++)
+                {
+                    particleVolume += partials[i].x;
+                    outflowLoss += partials[i].z;
+                    condensedParticle += partials[i].w;
+                }
+                for (int i = gridStart; i < projectedStart; i++)
+                {
+                    rawDivSum += partials[i].x;
+                    rhsSum += partials[i].y;
+                    occupiedCount += partials[i].z;
+                    rhsNonzeroCount += partials[i].w;
+                }
+                for (int i = projectedStart; i < m_ActivityOffset; i++)
+                {
+                    projectedDivSum += partials[i].x;
+                    residualSum += partials[i].y;
+                }
             }
-            for (int i = m_SweGroups; i < 2 * m_SweGroups; i++)
-            {
-                condensationSweGain += partials[i].x;
-                sublimatedSweLoss += partials[i].y;
+
+            double gridParticles = 0, aboveParticles = 0, belowParticles = 0;
+            particleCount = 0;
+            for (int i = m_ActivityOffset; i < m_ActivityOffset + m_ParticleGroups; i++) {
+                particleCount += partials[i].x;
+                gridParticles += partials[i].y;
+                aboveParticles += partials[i].z;
+                belowParticles += partials[i].w;
             }
-            int particleStart = 2 * m_SweGroups;
-            int gridStart = particleStart + m_ParticleGroups;
-            int projectedStart = gridStart + m_GridGroups;
-            for (int i = particleStart; i < gridStart; i++)
-            {
-                particleVolume += partials[i].x;
-                particleCount += partials[i].y;
-                outflowLoss += partials[i].z;
-                condensedParticle += partials[i].w;
-            }
-            for (int i = gridStart; i < projectedStart; i++)
-            {
-                rawDivSum += partials[i].x;
-                rhsSum += partials[i].y;
-                occupiedCount += partials[i].z;
-                rhsNonzeroCount += partials[i].w;
-            }
-            for (int i = projectedStart; i < partials.Length; i++)
-            {
-                projectedDivSum += partials[i].x;
-                residualSum += partials[i].y;
-                activeTiles += partials[i].w;
-            }
+            activeTiles = partials[m_ActivityOffset + m_ParticleGroups].x;
 
             double totalVolume = sweVolume + particleVolume;
             bool shifted = m_PendingWindow.gridShifted;
-            string volumeChange = m_HasPreviousVolume && !shifted
+            string volumeChange = PhysicsDetails && m_HasPreviousVolume && !shifted
             ? CsvNumber(totalVolume - m_PreviousVolume) : "";
             double accountedChange = sweSolverDelta + sweSpongeDelta + sweClampDelta
             - outflowLoss + condensationSweGain - condensedParticle;
             string unexplainedChange = volumeChange.Length > 0
             ? CsvNumber(totalVolume - m_PreviousVolume - accountedChange) : "";
             m_PreviousVolume = totalVolume;
-            m_HasPreviousVolume = true;
+            m_HasPreviousVolume = PhysicsDetails;
 
             m_DiagnosticsWriter.WriteLine(string.Join(",", new[]
             {
@@ -316,29 +363,29 @@ namespace FluidSimulation
                 CsvNumber(m_PendingWindow.maxFrameMs),
                 CsvNumber(m_PendingWindow.simulationRate),
                 CsvNumber(m_PendingWindow.meanSweSubsteps),
-                CsvNumber(sweVolume),
-                CsvNumber(particleVolume),
-                CsvNumber(totalVolume),
+                PhysicsNumber(sweVolume),
+                PhysicsNumber(particleVolume),
+                PhysicsNumber(totalVolume),
                 volumeChange,
                 CsvNumber(particleCount),
-                CsvNumber(occupiedCount),
-                CsvNumber(occupiedCount > 0.0 ? rawDivSum / occupiedCount : 0.0),
-                CsvNumber(occupiedCount > 0.0 ? rhsSum / occupiedCount : 0.0),
-                CsvNumber(rhsNonzeroCount),
+                PhysicsNumber(occupiedCount),
+                PhysicsNumber(occupiedCount > 0.0 ? rawDivSum / occupiedCount : 0.0),
+                PhysicsNumber(occupiedCount > 0.0 ? rhsSum / occupiedCount : 0.0),
+                PhysicsNumber(rhsNonzeroCount),
                 CsvNumber(m_PendingWindow.worldOffset.x),
                 CsvNumber(m_PendingWindow.worldOffset.y),
                 shifted ? "1" : "0",
-                CsvNumber(occupiedCount > 0.0 ? projectedDivSum / occupiedCount : 0.0),
-                CsvNumber(occupiedCount > 0.0 ? residualSum / occupiedCount : 0.0),
+                PhysicsNumber(occupiedCount > 0.0 ? projectedDivSum / occupiedCount : 0.0),
+                PhysicsNumber(occupiedCount > 0.0 ? residualSum / occupiedCount : 0.0),
                 rhsSum > 0.0 ? CsvNumber(residualSum / rhsSum) : "",
-                CsvNumber(sweSolverDelta),
-                CsvNumber(sweSpongeDelta),
-                CsvNumber(sweClampDelta),
-                CsvNumber(outflowLoss),
-                CsvNumber(condensedParticle),
-                CsvNumber(condensationSweGain),
-                CsvNumber(sublimatedSweLoss),
-                CsvNumber(accountedChange),
+                PhysicsNumber(sweSolverDelta),
+                PhysicsNumber(sweSpongeDelta),
+                PhysicsNumber(sweClampDelta),
+                PhysicsNumber(outflowLoss),
+                PhysicsNumber(condensedParticle),
+                PhysicsNumber(condensationSweGain),
+                PhysicsNumber(sublimatedSweLoss),
+                PhysicsNumber(accountedChange),
                 unexplainedChange,
                 state.settings.Pressure.Method.ToString(),
                 state.settings.Pressure.Iterations.ToString(CultureInfo.InvariantCulture),
@@ -347,11 +394,78 @@ namespace FluidSimulation
                 CsvNumber(m_PendingWindow.inputMargin),
                 CsvNumber(m_PendingWindow.sampleAge),
                 CsvNumber(activeTiles),
-                CsvNumber(state.apicWork.TileSize.x * state.apicWork.TileSize.y * state.apicWork.TileSize.z)
+                CsvNumber(state.apicWork.TileSize.x * state.apicWork.TileSize.y * state.apicWork.TileSize.z),
+                PhysicsDetails ? "1" : "0",
+                CsvNumber(gridParticles),
+                CsvNumber(particleCount - gridParticles),
+                CsvNumber(aboveParticles),
+                CsvNumber(belowParticles),
+                CsvNumber(m_PendingWindow.frames),
+                CsvNumber(m_PendingWindow.shiftedFrames),
+                CsvNumber(m_PendingWindow.wallSeconds),
+                CsvNumber(m_PendingWindow.timings.cpuMs),
+                CsvNumber(m_PendingWindow.timings.gpuMs),
+                CsvNumber(m_PendingWindow.timings.gpuP95Ms),
+                CsvNumber(m_PendingWindow.timings.mainThreadMs),
+                CsvNumber(m_PendingWindow.timings.renderThreadMs),
+                CsvNumber(m_PendingWindow.timings.presentWaitMs),
+                CsvNumber(m_PendingWindow.timings.cpuSamples),
+                CsvNumber(m_PendingWindow.timings.gpuSamples),
+                CsvNumber(m_PendingWindow.screenWidth),
+                CsvNumber(m_PendingWindow.screenHeight),
+                m_PendingWindow.focused ? "1" : "0",
+                CsvNumber(m_PendingWindow.timeScale)
             }));
         }
 
-        private static string CsvNumber(double value) => value.ToString("G17", CultureInfo.InvariantCulture);
+        // 未取得の時間や、軽量モードで省いた物理量は空欄にする。測定値0と区別する。
+        private string PhysicsNumber(double value) => PhysicsDetails ? CsvNumber(value) : "";
+        private static string CsvNumber(double value) => double.IsFinite(value)
+            ? value.ToString("G17", CultureInfo.InvariantCulture) : "";
+
+        [Serializable]
+        private sealed class RunInfo
+        {
+            public int schemaVersion = 2;
+            public string utc, unityVersion, scene, gpu, graphicsApi, cpu, quality;
+            public bool editor, developmentBuild, frameTimingEnabled;
+            public int systemMemoryMB, graphicsMemoryMB, screenWidth, screenHeight, vSyncCount, targetFrameRate;
+            public float renderScale;
+            public Vector2Int sweResolution;
+            public Vector3Int apicResolution;
+            public float sweCellSize, apicCellSize;
+            public float apicHeightAboveFraction = 2f / 3f;
+            public int fftResolution;
+            public float[] fftDomainSizes;
+            public OceanSimulationSettings settings;
+        }
+
+        private void WriteRunInfo(string path)
+        {
+            var info = new RunInfo {
+                utc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                unityVersion = Application.unityVersion,
+                scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
+                gpu = SystemInfo.graphicsDeviceName, graphicsApi = SystemInfo.graphicsDeviceType.ToString(),
+                cpu = SystemInfo.processorType, quality = QualitySettings.names[QualitySettings.GetQualityLevel()],
+                editor = Application.isEditor, developmentBuild = Debug.isDebugBuild,
+                frameTimingEnabled = FrameTimingManager.IsFeatureEnabled(),
+                systemMemoryMB = SystemInfo.systemMemorySize, graphicsMemoryMB = SystemInfo.graphicsMemorySize,
+                screenWidth = Screen.width, screenHeight = Screen.height,
+                vSyncCount = QualitySettings.vSyncCount, targetFrameRate = Application.targetFrameRate,
+                renderScale = UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset != null
+                    ? UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.renderScale : 1,
+                sweResolution = state.sweGridRes, apicResolution = state.apicGridRes,
+                sweCellSize = state.dxSwe, apicCellSize = state.dxApic,
+                settings = state.settings.Copy()
+            };
+            if (state.fftOcean != null && state.fftOcean.IsReady) {
+                info.fftResolution = state.fftOcean.GetDisplacement(0).width;
+                info.fftDomainSizes = new float[3];
+                for (int i = 0; i < 3; i++) info.fftDomainSizes[i] = state.fftOcean.GetDomainSize(i);
+            }
+            File.WriteAllText(path, JsonUtility.ToJson(info, true));
+        }
 
         public void Dispose()
         {
@@ -370,6 +484,8 @@ namespace FluidSimulation
             finally
             {
                 m_DiagnosticEventsActive = false;
+                m_FrameTimings?.Dispose();
+                m_FrameTimings = null;
                 if (state.sweCS != null) state.sweCS.SetInt("_DiagnosticsEnabled", 0);
                 if (state.apicCS != null) state.apicCS.SetInt("_DiagnosticsEnabled", 0);
                 m_DiagnosticReadbackPending = false;

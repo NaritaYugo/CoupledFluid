@@ -1,10 +1,22 @@
 using System;
+using Unity.Profiling;
 using UnityEngine;
 namespace FluidSimulation
 {
     /// <summary>一つのシミュレーションを管理する。時刻、追従位置、操作入力は呼び出し側から渡す。</summary>
     public sealed class OceanSimulation : IDisposable
     {
+        // CPU側の準備・命令発行の区間。GPUの実行時間はこれらの値とは別に測る。
+        private static readonly ProfilerMarker TerrainMarker = new("REIMU.Terrain");
+        private static readonly ProfilerMarker AdvectMarker = new("REIMU.APIC.Advect");
+        private static readonly ProfilerMarker CondenseMarker = new("REIMU.Coupling.Condense");
+        private static readonly ProfilerMarker SweMarker = new("REIMU.SWE.Advance");
+        private static readonly ProfilerMarker SublimateMarker = new("REIMU.Coupling.Sublimate");
+        private static readonly ProfilerMarker P2GMarker = new("REIMU.APIC.P2GAndDivergence");
+        private static readonly ProfilerMarker PressureMarker = new("REIMU.APIC.Pressure");
+        private static readonly ProfilerMarker G2PMarker = new("REIMU.APIC.G2P");
+        private static readonly ProfilerMarker RenderingMarker = new("REIMU.Rendering.Prepare");
+        private static readonly ProfilerMarker DiagnosticsMarker = new("REIMU.Diagnostics.Capture");
         private readonly SimulationState state;
         private readonly TerrainCapture terrain;
         private readonly SimulationDiagnostics diagnostics;
@@ -55,7 +67,7 @@ namespace FluidSimulation
             // APICと連成の進行時間。SWEは波速に応じてさらに分割する。
             float dtApic = Mathf.Min(deltaTime, 0.0333f);
             // 追従後の領域で入力を判定し、その入力と同じ条件で刻みを決める。
-            terrain.Update(targetPosition);
+            using (TerrainMarker.Auto()) terrain.Update(targetPosition);
             interaction = swe.FilterInteraction(interaction);
             int subSteps = swe.PrepareTimeStep(dtApic, interaction);
             diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps, swe.TimeStep);
@@ -87,17 +99,17 @@ namespace FluidSimulation
             swe.ClearTransfers(tgSwe);
             pressure.ClearGrid();
             apic.ClearGrid(tgApic);
-            apic.Advect(tgParticles);
-            coupling.Condense();
+            using (AdvectMarker.Auto()) apic.Advect(tgParticles);
+            using (CondenseMarker.Auto()) coupling.Condense();
             swe.ApplyTransfersAndInteraction(tgSwe, mouseActive);
-            swe.Advance(tgSwe, subSteps);
-            coupling.Sublimate(tgSwe);
-            apic.BuildVelocityAndDivergence(tgApic);
-            pressure.Solve();
-            apic.TransferToParticles();
+            using (SweMarker.Auto()) swe.Advance(tgSwe, subSteps);
+            using (SublimateMarker.Auto()) coupling.Sublimate(tgSwe);
+            using (P2GMarker.Auto()) apic.BuildVelocityAndDivergence(tgApic);
+            using (PressureMarker.Auto()) pressure.Solve();
+            using (G2PMarker.Auto()) apic.TransferToParticles();
 
-            renderer.Render();
-            diagnostics.Capture();
+            using (RenderingMarker.Auto()) renderer.Render();
+            using (DiagnosticsMarker.Auto()) diagnostics.Capture();
         }
 
         public void ApplyAppearance(Material surface, Material ocean)

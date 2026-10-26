@@ -12,6 +12,8 @@ public static class LinearSolverChecks
         Check(new Vector3Int(3, 1, 1), LinearSolverMethod.Pcg, 12, false);
         Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Pcg, 30, false);
         Check(new Vector3Int(129, 17, 30), LinearSolverMethod.Pcg, 30, false);
+        // 4096を超える部分和があり、多段集約と最後の1グループ集約の両方を通る。
+        Check(new Vector3Int(129, 129, 65), LinearSolverMethod.Pcg, 2, false, true);
         Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Jacobi, 40, false);
         Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Pcg, 8, true);
         CheckPressureAssembly();
@@ -108,7 +110,8 @@ public static class LinearSolverChecks
             var rows = ReadVolume<Vector4>(matrix.Coefficients);
             for (int i = 0; i < rows.Length; i++)
             {
-                var expected = new Vector4(3.01f, (i % 2) == 0 ? -1 : 0,
+                // 上端の外側は圧力0の空気。上段だけ対角係数が1増える。
+                var expected = new Vector4(i < 4 ? 3.01f : 4.01f, (i % 2) == 0 ? -1 : 0,
                     ((i / 2) % 2) == 0 ? -1 : 0, i < 4 ? -1 : 0);
                 if ((rows[i] - expected).sqrMagnitude > 1e-8f)
                     throw new Exception($"Pressure assembly mismatch {i}: {rows[i]} vs {expected}");
@@ -121,7 +124,7 @@ public static class LinearSolverChecks
         }
     }
 
-    private static void Check(Vector3Int size, LinearSolverMethod method, int iterations, bool zero)
+    private static void Check(Vector3Int size, LinearSolverMethod method, int iterations, bool zero, bool diagonalOnly = false)
     {
         int n = size.x * size.y * size.z;
         var shaders = LoadShaders();
@@ -137,14 +140,14 @@ public static class LinearSolverChecks
             var guess = new float[n];
             for (int i = 0; i < n; i++)
             {
-                rows[i] = new Vector4(4, i % size.x + 1 < size.x ? -1 : 0, 0, 0);
+                rows[i] = new Vector4(4, !diagonalOnly && i % size.x + 1 < size.x ? -1 : 0, 0, 0);
                 expected[i] = zero ? 0 : (float)Math.Sin(i * 0.17) * 2 - 0.5f;
                 guess[i] = zero ? 0 : 0.25f;
             }
             for (int i = 0; i < n; i++)
                 rhs[i] = 4 * expected[i]
-                    - (i % size.x > 0 ? expected[i - 1] : 0)
-                    - (i % size.x + 1 < size.x ? expected[i + 1] : 0);
+                    - (!diagonalOnly && i % size.x > 0 ? expected[i - 1] : 0)
+                    - (!diagonalOnly && i % size.x + 1 < size.x ? expected[i + 1] : 0);
             Upload(matrix.Coefficients, rows); Upload(x, guess); Upload(b, rhs);
             solver.Solve(matrix, x, b, iterations, method, 1e-6f, 1e-8f);
             var actual = ReadVolume<float>(x); var residual = ReadVolume<float>(solver.Residual);
@@ -154,8 +157,8 @@ public static class LinearSolverChecks
                 if (!float.IsFinite(actual[i]) || Math.Abs(actual[i] - expected[i]) > 2e-4)
                     throw new Exception($"{method} solution mismatch at {i}/{n}: {actual[i]} vs {expected[i]}");
                 double direct = rhs[i] - (4.0 * actual[i]
-                    - (i % size.x > 0 ? actual[i - 1] : 0)
-                    - (i % size.x + 1 < size.x ? actual[i + 1] : 0));
+                    - (!diagonalOnly && i % size.x > 0 ? actual[i - 1] : 0)
+                    - (!diagonalOnly && i % size.x + 1 < size.x ? actual[i + 1] : 0));
                 if (Math.Abs(direct - residual[i]) > 3e-6) throw new Exception("Residual is not b-Ax.");
                 rr += direct * direct; bb += (double)rhs[i] * rhs[i];
             }
