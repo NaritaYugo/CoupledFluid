@@ -8,6 +8,7 @@ namespace FluidSimulation
     public sealed class OceanSimulationSettings
     {
         public DomainSettings Domain = new();
+        public SweSettings Swe = new();
         public PressureSettings Pressure = new();
         public CouplingSettings Coupling = new();
         public InteractionSettings Interaction = new();
@@ -18,8 +19,12 @@ namespace FluidSimulation
 
         public void Validate()
         {
+            // SWEの時間刻み設定を追加する前のProfile・シーンも従来値で読み込む。
+            Swe ??= new SweSettings();
             if (Domain == null || Pressure == null || Coupling == null || Interaction == null || Surface == null || Diagnostics == null)
                 throw new ArgumentException("All simulation setting groups are required.");
+            if (!float.IsFinite(Swe.CflNumber) || Swe.CflNumber < 0.05f || Swe.CflNumber > 0.5f)
+                throw new ArgumentException("SWEのCFL数は0.05〜0.5にしてください。");
             if (Domain.Length.x <= 0 || Domain.Length.y <= 0 || Domain.Length.z <= 0 ||
             Domain.SweCellsPerMeter <= 0 || Domain.ApicCellsPerMeter <= 0 || Domain.ParticleCapacity <= 0 ||
             Pressure.Iterations < 1)
@@ -86,6 +91,13 @@ namespace FluidSimulation
         [Tooltip("APICの1mあたりのセル数。シミュレーション用3Dテクスチャの解像度を決める。")]
         public int ApicCellsPerMeter = 1;
         public int ParticleCapacity = 1000000;
+    }
+
+    [Serializable]
+    public sealed class SweSettings
+    {
+        [Tooltip("小さいほど時間刻みを細かくして安定性を優先し、大きいほど更新回数を減らす。0.2は従来値、0.3〜0.4は高速寄り。大きくすると急な衝撃時に荒れやすくなる。再生開始時／Restart時に適用。")]
+        [Range(0.05f, 0.5f)] public float CflNumber = 0.2f;
     }
 
     [Serializable]

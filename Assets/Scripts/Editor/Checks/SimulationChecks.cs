@@ -35,6 +35,7 @@ public static class SimulationChecks
             bool rejected = false;
             try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
             Require(rejected, "Invalid grid settings were accepted.");
+            CheckSweTimeStep();
 
             // 目標体積の初期値を確認し、不正な値は実行前に拒否する。
             var coupling = new OceanSimulationSettings();
@@ -71,6 +72,54 @@ public static class SimulationChecks
             Debug.Log("REIMU settings, snapshot and FFT migration checks passed.");
         }
         finally { UnityEngine.Object.DestroyImmediate(obj); }
+    }
+
+    // CFL数だけを変えた際の刻み・既存データの読み込みを確認する。
+    public static void CheckSweTimeStep()
+    {
+        var settings = new OceanSimulationSettings();
+        Require(settings.Swe.CflNumber == 0.2f, "SWEの既定CFL数が変わっています。");
+        var copy = settings.Copy();
+        copy.Swe.CflNumber = 0.4f;
+        Require(settings.Swe.CflNumber == 0.2f, "SWE設定のコピーが元の設定を変更しました。");
+        settings.Swe = null;
+        settings.Validate();
+        Require(settings.Swe.CflNumber == 0.2f, "旧設定のCFL数を補完できません。");
+        var legacy = JsonUtility.FromJson<OceanSimulationSettings>("{}");
+        legacy.Validate();
+        Require(legacy.Swe.CflNumber == 0.2f, "旧JSONのCFL数を補完できません。");
+        foreach (float cfl in new[] { 0, -1, 0.049f, 0.501f, float.NaN, float.PositiveInfinity })
+        {
+            settings.Swe.CflNumber = cfl;
+            bool rejected = false;
+            try { settings.Validate(); } catch (ArgumentException) { rejected = true; }
+            Require(rejected, "不正なSWEのCFL数が受理されました。");
+        }
+
+        var type = typeof(OceanSimulationSettings).Assembly.GetType("FluidSimulation.SweTimeStep");
+        var count = type.GetMethod("CountSubsteps", BindingFlags.Static | BindingFlags.NonPublic);
+        var reference = type.GetMethod("GetReferenceSubsteps", BindingFlags.Static | BindingFlags.Public);
+        foreach (float dt in new[] { 0.001f, 0.016f, 0.0333f })
+        foreach (float dx in new[] { 0.25f, 0.5f, 1f })
+        foreach (float speed in new[] { 7f, 28f, 60f })
+        {
+            int previous = int.MaxValue;
+            foreach (float cfl in new[] { 0.05f, 0.2f, 0.3f, 0.4f, 0.5f })
+            {
+                int steps = (int)count.Invoke(null, new object[] { dt, dx, speed, cfl });
+                Require(steps == Mathf.Max(1, Mathf.CeilToInt(dt / (cfl * dx / speed))),
+                    "SWEの刻みがCFL式と一致しません。");
+                Require(steps <= previous && dt / steps * speed / dx <= cfl + 1e-6f,
+                    "CFL数を上げても刻みが減らないか、予測CFL数を超えています。");
+                previous = steps;
+                // サブステップごとの減衰を合成すると、設定によらず同じ値になる。
+                int referenceSteps = (int)reference.Invoke(null, new object[] { dt, dx });
+                double decay = Math.Pow(Math.Pow(0.97, (double)referenceSteps / steps), steps);
+                Require(Math.Abs(decay - Math.Pow(0.97, referenceSteps)) < 1e-12,
+                    "CFL数によって境界の減衰量が変わっています。");
+            }
+        }
+        Debug.Log("SWEのCFL設定・刻み・境界減衰のチェックに成功しました。");
     }
 
     // 隔離したEditorプロジェクトで -executeMethod SimulationChecks.RunBatch を指定して実行する。

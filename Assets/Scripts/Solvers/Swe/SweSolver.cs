@@ -31,6 +31,7 @@ namespace FluidSimulation
             int referenceSubsteps = SweTimeStep.GetReferenceSubsteps(frameDeltaTime, state.dxSwe);
             stepDeltaTime = frameDeltaTime / substeps;
             state.sweCS.SetFloat("_dtSwe", stepDeltaTime);
+            state.sweCS.SetFloat("_SweCflNumber", state.settings.Swe.CflNumber);
             state.sweCS.SetFloat("_SweSpongeStepScale", (float)referenceSubsteps / substeps);
             return substeps;
         }

@@ -34,6 +34,7 @@ namespace FluidSimulation
         private double m_DiagnosticsStartedAt;
         private double m_DiagnosticWallTime, m_DiagnosticSimTime, m_DiagnosticSubsteps;
         private double m_SweMeasuredSpeed, m_SwePredictedSpeed, m_SweInputMargin, m_SweSampleAge;
+        private double m_SwePredictedCourant;
         private readonly List<float> m_DiagnosticFrameTimes = new();
         private Vector2 m_ObservedWorldOffset;
         private bool m_GridShifted;
@@ -50,6 +51,7 @@ namespace FluidSimulation
             public double simulationRate, meanSweSubsteps;
             public double wallSeconds;
             public double measuredSpeed, predictedSpeed, inputMargin, sampleAge;
+            public double predictedCourant;
             public Vector2 worldOffset;
             public bool gridShifted;
             public int frames, shiftedFrames, screenWidth, screenHeight;
@@ -110,7 +112,7 @@ namespace FluidSimulation
                 string path = Path.Combine(directory,
                 "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".csv");
                 m_DiagnosticsWriter = new StreamWriter(path, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale");
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean");
                 m_FrameTimings = new SimulationFrameTimings();
                 WriteRunInfo(Path.ChangeExtension(path, ".json"));
                 m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
@@ -163,6 +165,8 @@ namespace FluidSimulation
             m_SwePredictedSpeed += timeStep.PredictedSignalSpeed;
             m_SweInputMargin += timeStep.InputSpeedMargin;
             m_SweSampleAge += timeStep.SampleAge;
+            // 非同期観測に基づく予測値。実際の全サブステップの最大CFL数ではない。
+            m_SwePredictedCourant += simulatedSeconds / sweSubsteps * timeStep.PredictedSignalSpeed / state.dxSwe;
             m_DiagnosticFrameTimes.Add(wallSeconds * 1000.0f);
             m_GridShifted |= shifted;
             if (shifted) m_ShiftedFrames++;
@@ -212,6 +216,7 @@ namespace FluidSimulation
                     predictedSpeed = m_SwePredictedSpeed / frames.Length,
                     inputMargin = m_SweInputMargin / frames.Length,
                     sampleAge = m_SweSampleAge / frames.Length,
+                    predictedCourant = m_SwePredictedCourant / frames.Length,
                     worldOffset = state.worldOffset,
                     gridShifted = m_GridShifted,
                     frames = frames.Length, shiftedFrames = m_ShiftedFrames,
@@ -232,6 +237,7 @@ namespace FluidSimulation
                 m_DiagnosticReadbackPending = true;
                 m_DiagnosticWallTime = m_DiagnosticSimTime = m_DiagnosticSubsteps = 0.0;
                 m_SweMeasuredSpeed = m_SwePredictedSpeed = m_SweInputMargin = m_SweSampleAge = 0;
+                m_SwePredictedCourant = 0;
                 m_DiagnosticFrameTimes.Clear();
                 m_GridShifted = false;
                 m_ShiftedFrames = 0;
@@ -414,7 +420,9 @@ namespace FluidSimulation
                 CsvNumber(m_PendingWindow.screenWidth),
                 CsvNumber(m_PendingWindow.screenHeight),
                 m_PendingWindow.focused ? "1" : "0",
-                CsvNumber(m_PendingWindow.timeScale)
+                CsvNumber(m_PendingWindow.timeScale),
+                CsvNumber(state.settings.Swe.CflNumber),
+                CsvNumber(m_PendingWindow.predictedCourant)
             }));
         }
 
@@ -426,7 +434,7 @@ namespace FluidSimulation
         [Serializable]
         private sealed class RunInfo
         {
-            public int schemaVersion = 2;
+            public int schemaVersion = 3;
             public string utc, unityVersion, scene, gpu, graphicsApi, cpu, quality;
             public bool editor, developmentBuild, frameTimingEnabled;
             public int systemMemoryMB, graphicsMemoryMB, screenWidth, screenHeight, vSyncCount, targetFrameRate;

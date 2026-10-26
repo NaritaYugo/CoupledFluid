@@ -8,7 +8,8 @@ namespace FluidSimulation
     // 非同期で得た波速から次の刻みを予測する。過去の観測なので厳密なCFL保証ではない。
     internal sealed class SweTimeStep : IDisposable
     {
-        private const float Cfl = 0.2f;
+        // 境界の減衰を従来と同じ強さにするための基準。時間刻みの設定とは独立。
+        private const float SpongeReferenceCfl = 0.2f;
         private const float SampleSafetyFactor = 1.5f;
         private const float MaxSampleAgeSeconds = 0.5f;
         private const float Gravity = 9.81f;
@@ -88,7 +89,7 @@ namespace FluidSimulation
             float baseBound = Mathf.Max(baseSpeed * SampleSafetyFactor + ageMargin, fallback);
             PredictedSignalSpeed = Mathf.Max(speed * SampleSafetyFactor + ageMargin, fallback);
             InputSpeedMargin = Mathf.Max(0, PredictedSignalSpeed - baseBound);
-            return CountSubsteps(frameDeltaTime, state.dxSwe, PredictedSignalSpeed);
+            return CountSubsteps(frameDeltaTime, state.dxSwe, PredictedSignalSpeed, state.settings.Swe.CflNumber);
         }
 
         // 操作範囲外の水は元の速度を保ち、範囲内はマウス速度との凸結合になる。
@@ -97,11 +98,13 @@ namespace FluidSimulation
             => Mathf.Max(signalSpeed, Mathf.Lerp(signalSpeed, targetSpeed + waveSpeed, blend));
 
         public static int GetReferenceSubsteps(float frameDeltaTime, float cellSize)
-            => CountSubsteps(frameDeltaTime, cellSize, ReferenceSignalSpeed);
+            => CountSubsteps(frameDeltaTime, cellSize, ReferenceSignalSpeed, SpongeReferenceCfl);
 
-        private static int CountSubsteps(float frameDeltaTime, float cellSize, float speedBound)
+        // N = ceil(Δt * a / (CFL * Δx))。セル数ではなくセル幅と特性速度から決める。
+        // CFLは無次元。1.5倍の速度予測とg*観測年齢は、非同期観測の遅れを補う別の余裕。
+        private static int CountSubsteps(float frameDeltaTime, float cellSize, float speedBound, float cfl)
         {
-            float maxDeltaTime = Cfl * cellSize / speedBound;
+            float maxDeltaTime = cfl * cellSize / speedBound;
             if (!float.IsFinite(maxDeltaTime) || maxDeltaTime <= 0 || frameDeltaTime / maxDeltaTime >= int.MaxValue)
                 throw new InvalidOperationException("SWEの波速が大きすぎて時間刻みを計算できません。");
             return Mathf.Max(1, Mathf.CeilToInt(frameDeltaTime / maxDeltaTime));

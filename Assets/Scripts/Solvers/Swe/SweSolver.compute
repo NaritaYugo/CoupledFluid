@@ -21,6 +21,7 @@ int _ResetSweFoamSource;
 RWTexture2D<float4> _SweFoamSourceWrite;
 int _HasFftOptics;
 float _SweSpongeStepScale;
+float _SweCflNumber;
 float GetOpticsFftHeight(float2 worldPos);
 RWTexture2D<int> _DeltaHScaled;
 RWTexture2D<int> _DeltaHuScaled;
@@ -324,7 +325,8 @@ void UpdateSwe (uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID,
     newU.mom *= damp;
 
     float c = sqrt(GRAVITY * max(newU.h, 0.001f));
-    float max_safe_speed = max(0, (0.2f * _dxSwe / _dtSwe) - c);
+    // 時間刻みと同じCFL数を使い、高速設定だけ流速が強く減衰することを避ける。
+    float max_safe_speed = max(0, (_SweCflNumber * _dxSwe / _dtSwe) - c);
     if (speed > max_safe_speed) {
         float excess_speed = speed - max_safe_speed;
         float drag = max(0, 1.0f - _dtSwe * excess_speed * excess_speed * 0.1f);
