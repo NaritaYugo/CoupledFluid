@@ -17,6 +17,9 @@
 #pragma kernel CompactGridTiles
 #pragma kernel FinishGridWork
 #pragma kernel Condense
+#pragma kernel ResetScreenParticles
+#pragma kernel ClassifyScreenParticles
+#pragma kernel FinishScreenParticles
 
 #include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 #include "Assets/Scripts/Math/FieldCalculations.hlsl"
@@ -340,3 +343,4 @@ void G2P (uint3 id : SV_DispatchThreadID) {
 
 #include "Assets/Scripts/Solvers/Apic/ApicPressureSystem.hlsl"
 #include "Assets/Scripts/Rendering/Apic/ApicSurfaceDensity.hlsl"
+#include "Assets/Scripts/Rendering/Apic/ApicParticleList.hlsl"

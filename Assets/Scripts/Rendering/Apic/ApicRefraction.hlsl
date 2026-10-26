@@ -195,7 +195,7 @@ bool ReadBackPosition(float2 uv, out float3 position) {
     if (coverage < 0.15f) return false;
 
     float eyeDepth = SAMPLE_TEXTURE2D_X_LOD(
-        _SSFROpticalThickness, sampler_LinearClamp, uv, 0).g / coverage;
+        _SSFRFilteredBackDepth, sampler_LinearClamp, uv, 0).r / coverage;
 
     if (eyeDepth <= 0.0f) return false;
 

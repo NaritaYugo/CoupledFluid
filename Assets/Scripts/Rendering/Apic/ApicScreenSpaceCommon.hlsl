@@ -17,15 +17,10 @@ float _FoamIntensity;
 #include "Assets/Scripts/Rendering/Shared/Caustics.hlsl"
 
 StructuredBuffer<ApicParticle> _ApicParticle;
-StructuredBuffer<uint> _ActiveParticleListRead;
-float _SSFRParticleRadius;
+StructuredBuffer<uint> _VisibleParticleList;
+#include "Assets/Scripts/Rendering/Apic/ApicParticleRendering.hlsl"
 float _SSFRBlurRadius;
 float _SSFRDepthEdgeScale;
-float _SSFRSprayRadiusScale;
-float _SSFRFoamConnectionScale;
-float _SSFRDensityThreshold;
-Texture2D<float2> _ApicSurfaceDensityRead;
-uint _ApicSurfaceDensityWidth;
 float _SSFROpacity;
 float _SSFRReflectionScale;
 float4 _SSFRReflectionColor;
@@ -39,16 +34,13 @@ float _ApicFoamIntensity;
 TEXTURE2D_X_FLOAT(_SSFRFilteredDepth);
 TEXTURE2D_X_FLOAT(_SSFRParticleDepth);
 TEXTURE2D_X_FLOAT(_SSFRThickness);
-TEXTURE2D_X_FLOAT(_SSFROpticalThickness);
+TEXTURE2D_X_FLOAT(_SSFRFilteredBackDepth);
 TEXTURE2D_X_FLOAT(_SSFRBackDepth);
 TEXTURE2D_X_FLOAT(_SSFRSceneDepth);
 Texture2D<uint2> _SSFRScreenTiles;
 Texture2D<uint> _SSFRScreenTileMask;
 float _SSFRUseTiles;
 float4 _SSFROutputTexelSize;
-
-// 密度0.5の輪郭が指定半径付近になるよう、滑らかな重みの支持範囲を広げる。
-static const float FOAM_SUPPORT_SCALE = 1.85f;
 
 float SampleOpaqueDepth(float2 uv) {
     uv = ClampAndScaleUVForBilinear(UnityStereoTransformScreenSpaceTex(uv),

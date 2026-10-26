@@ -2,9 +2,9 @@
 #define APIC_SURFACE_DENSITY_INCLUDED
 
 #include "Assets/Scripts/Math/LinearSampler.hlsl"
+#include "Assets/Scripts/Rendering/Apic/ApicParticleRendering.hlsl"
 
 RWTexture2D<float2> _ApicSurfaceDensity;
-uint _ApicSurfaceDensityWidth;
 
 // 生の密集度と領域端のフェードを粒子ごとに保存する
 // 描画側のしきい値をここでは適用せず、停止中のマテリアル変更にも対応する

@@ -71,17 +71,20 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         private static readonly int ParticleDepthId = Shader.PropertyToID("_SSFRParticleDepth");
         private static readonly int ThicknessId = Shader.PropertyToID("_SSFRThickness");
         private static readonly int BackDepthId = Shader.PropertyToID("_SSFRBackDepth");
-        private static readonly int OpticalThicknessId = Shader.PropertyToID("_SSFROpticalThickness");
+        private static readonly int FilteredBackDepthId = Shader.PropertyToID("_SSFRFilteredBackDepth");
+        private static readonly int VisibleParticleListId = Shader.PropertyToID("_VisibleParticleList");
         private static readonly int SceneDepthId = Shader.PropertyToID("_SSFRSceneDepth");
         private readonly Material material;
         private readonly ApicScreenSpaceTiles screenTiles;
+        private readonly ApicScreenSpaceParticles screenParticles = new();
         private RTHandle surfaceDensityHandle;
         private RTHandle sweOpticsHandle, sweStateHandle;
 
         private sealed class ParticleData
         {
             internal Material material;
-            internal ComputeBuffer args;
+            internal BufferHandle args, particles;
+            internal int argsOffset;
             internal int shaderPass;
             internal TextureHandle sceneDepth;
             internal Vector4 outputTexelSize;
@@ -131,7 +134,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             if (surface == null || !surface.HasScreenSpaceParticles) return;
             SimulationState state = surface.State;
             if (state.buffers.apicParticle == null || state.buffers.activeParticleList == null ||
-                state.buffers.particleDrawArgs == null)
+                state.buffers.activeParticleCount == null)
                 return;
 
             UniversalResourceData resources = frameData.Get<UniversalResourceData>();
@@ -147,6 +150,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             TextureHandle surfaceDensity = ImportTexture(renderGraph, state.textures.apicSurfaceDensity, ref surfaceDensityHandle);
             TextureHandle sweOptics = ImportTexture(renderGraph, state.textures.sweOptics, ref sweOpticsHandle);
             TextureHandle sweState = ImportTexture(renderGraph, state.textures.sweStateRead, ref sweStateHandle);
+            var particles = screenParticles.Build(renderGraph, state, material, surfaceDensity, camera);
 
             var depthDesc = new TextureDesc(width, height)
             {
@@ -186,7 +190,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle depth", out var data))
             {
                 data.material = material;
-                data.args = state.buffers.particleDrawArgs;
+                UseParticles(builder, data, particles, false);
                 data.shaderPass = 0;
                 builder.UseTexture(surfaceDensity);
                 builder.SetRenderAttachment(particleDepth, 0);
@@ -194,14 +198,13 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 builder.AllowGlobalStateModification(true);
                 builder.SetGlobalTextureAfterPass(particleDepth, ParticleDepthId);
                 builder.SetRenderFunc((ParticleData d, RasterGraphContext context) =>
-                    context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, d.shaderPass,
-                        MeshTopology.Triangles, d.args));
+                    DrawParticles(d, context));
             }
 
             using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle thickness", out var data))
             {
                 data.material = material;
-                data.args = state.buffers.particleDrawArgs;
+                UseParticles(builder, data, particles, false);
                 data.shaderPass = 1;
                 data.sceneDepth = resources.activeDepthTexture;
                 builder.UseTexture(surfaceDensity);
@@ -215,8 +218,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 builder.SetRenderFunc((ParticleData d, RasterGraphContext context) =>
                 {
                     context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth, RenderTextureSubElement.Depth);
-                    context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, d.shaderPass,
-                        MeshTopology.Triangles, d.args);
+                    DrawParticles(d, context);
                 });
             }
 
@@ -232,26 +234,26 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             TextureHandle horizontal = renderGraph.CreateTexture(filteredDesc);
             filteredDesc.name = "APIC SSFR vertical blur";
             TextureHandle smoothed = renderGraph.CreateTexture(filteredDesc);
-            var opticalDesc = new TextureDesc(width, height)
+            var filteredBackDesc = new TextureDesc(width, height)
             {
-                // R: 体積から求める光路、G: 再構成する裏面の深度。
-                colorFormat = GraphicsFormat.R32G32_SFloat,
+                // 光学厚さはRGBA側のAへ格納し、ここには裏面深度だけを保持する。
+                colorFormat = GraphicsFormat.R32_SFloat,
                 filterMode = FilterMode.Bilinear,
                 clearBuffer = true,
                 clearColor = Color.clear,
-                name = "APIC SSFR horizontal optical thickness"
+                name = "APIC SSFR horizontal back depth"
             };
-            TextureHandle horizontalOptical = renderGraph.CreateTexture(opticalDesc);
-            opticalDesc.name = "APIC SSFR filtered optical thickness";
-            TextureHandle smoothedOptical = renderGraph.CreateTexture(opticalDesc);
+            TextureHandle horizontalBack = renderGraph.CreateTexture(filteredBackDesc);
+            filteredBackDesc.name = "APIC SSFR filtered back depth";
+            TextureHandle smoothedBack = renderGraph.CreateTexture(filteredBackDesc);
             // 画面の配列化や動的解像度では従来の全画面パスを使用する。
             bool tiled = screenTiles != null && camera.cameraTargetDescriptor.dimension == TextureDimension.Tex2D
                 && !camera.cameraTargetDescriptor.useDynamicScale;
             var work = tiled ? screenTiles.Build(renderGraph, particleDepth, width, height) : default;
             AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, work,
-                0, thickness, horizontalOptical, backDepth);
+                0, thickness, horizontalBack, backDepth);
             AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, work,
-                DepthId, horizontalOptical, smoothedOptical);
+                DepthId, horizontalBack, smoothedBack);
 
             TextureHandle cameraColor = resources.activeColorTexture;
             var colorDesc = renderGraph.GetTextureDesc(cameraColor);
@@ -280,7 +282,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 builder.UseTexture(smoothed);
                 builder.UseTexture(particleDepth);
                 builder.UseTexture(thickness);
-                builder.UseTexture(smoothedOptical);
+                builder.UseTexture(smoothedBack);
                 builder.UseTexture(data.sceneDepth);
                 UseTiles(builder, work);
                 builder.SetRenderAttachment(composite, 0);
@@ -307,7 +309,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR foam density", out var data))
             {
                 data.material = material;
-                data.args = state.buffers.particleDrawArgs;
+                UseParticles(builder, data, particles, true);
                 data.shaderPass = 6;
                 data.sceneDepth = resources.activeDepthTexture;
                 data.outputTexelSize = new Vector4(1f / width, 1f / height, 0, 0);
@@ -320,8 +322,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                 {
                     context.cmd.SetGlobalTexture(SceneDepthId, d.sceneDepth, RenderTextureSubElement.Depth);
                     context.cmd.SetGlobalVector("_SSFROutputTexelSize", d.outputTexelSize);
-                    context.cmd.DrawProceduralIndirect(Matrix4x4.identity, d.material, d.shaderPass,
-                        MeshTopology.Triangles, d.args);
+                    DrawParticles(d, context);
                 });
             }
 
@@ -354,7 +355,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 
         private void AddBlit(RenderGraph graph, string name, TextureHandle source,
             TextureHandle destination, int shaderPass, ApicScreenSpaceTiles.Work work, int globalId = 0,
-            TextureHandle additionalSource = default, TextureHandle opticalTarget = default,
+            TextureHandle additionalSource = default, TextureHandle filteredBackTarget = default,
             TextureHandle backSource = default)
         {
             using var builder = graph.AddRasterRenderPass<BlitData>(name, out var data);
@@ -362,6 +363,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             data.source = source;
             data.shaderPass = shaderPass;
             data.work = work;
+            data.copyBackground = false;
             var size = graph.GetTextureDesc(destination);
             data.outputTexelSize = new Vector4(1f / size.width, 1f / size.height, 0, 0);
             builder.UseTexture(source);
@@ -369,11 +371,11 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             if (additionalSource.IsValid()) builder.UseTexture(additionalSource);
             if (backSource.IsValid()) builder.UseTexture(backSource);
             builder.SetRenderAttachment(destination, 0);
-            if (opticalTarget.IsValid())
+            if (filteredBackTarget.IsValid())
             {
-                // 深度のブラーと同じパスで光路を平滑化し、描画パスは増やさない。
-                builder.SetRenderAttachment(opticalTarget, 1);
-                builder.SetGlobalTextureAfterPass(opticalTarget, OpticalThicknessId);
+                // 深度・光学厚さと同じパスで裏面を平滑化し、描画パスは増やさない。
+                builder.SetRenderAttachment(filteredBackTarget, 1);
+                builder.SetGlobalTextureAfterPass(filteredBackTarget, FilteredBackDepthId);
             }
             if (globalId != 0)
             {
@@ -389,6 +391,23 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             builder.UseTexture(work.tiles);
             builder.UseTexture(work.mask);
             builder.UseBuffer(work.arguments);
+        }
+
+        private static void UseParticles(IRasterRenderGraphBuilder builder, ParticleData data,
+            ApicScreenSpaceParticles.Work work, bool foam)
+        {
+            data.particles = foam ? work.foam : work.liquid;
+            data.args = work.arguments;
+            data.argsOffset = foam ? 4 * sizeof(uint) : 0;
+            builder.UseBuffer(data.particles);
+            builder.UseBuffer(data.args);
+        }
+
+        private static void DrawParticles(ParticleData data, RasterGraphContext context)
+        {
+            context.cmd.SetGlobalBuffer(VisibleParticleListId, data.particles);
+            context.cmd.DrawProceduralIndirect(Matrix4x4.identity, data.material, data.shaderPass,
+                MeshTopology.Triangles, data.args, data.argsOffset);
         }
 
         private static void DrawSurface(BlitData data, RasterGraphContext context)
@@ -418,7 +437,6 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         {
             OceanSurfaceRenderer.BindEnvironment(material);
             material.SetBuffer("_ApicParticle", state.buffers.apicParticle);
-            material.SetBuffer("_ActiveParticleListRead", state.buffers.activeParticleList);
             material.SetTexture("_ApicSurfaceDensityRead", state.textures.apicSurfaceDensity);
             material.SetInt("_ApicSurfaceDensityWidth", state.textures.apicSurfaceDensity.width);
             // 描画半径の下限はここで一度だけ適用する。各パスで同じ半径を使う。

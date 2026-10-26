@@ -176,7 +176,8 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float3 viewDirection = GetWorldSpaceNormalizeViewDir(worldPos);
     float3 normal = ReconstructFrontNormal(uv, surface.x, worldPos);
     if (dot(normal, viewDirection) < 0.0f) normal = -normal;
-    float2 opticalSurface = SAMPLE_TEXTURE2D_X(_SSFROpticalThickness, sampler_LinearClamp, uv).rg / surface.y;
+    float2 opticalSurface = float2(surface.a,
+        SAMPLE_TEXTURE2D_X(_SSFRFilteredBackDepth, sampler_LinearClamp, uv).r) / surface.y;
 
     // 別々に平滑化した前面と裏面が逆転して、負の厚みになるのを防ぐ
     float backEyeDepth = max(opticalSurface.y, surface.x);

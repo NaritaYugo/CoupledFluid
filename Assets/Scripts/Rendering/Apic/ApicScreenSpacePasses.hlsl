@@ -12,25 +12,12 @@ struct ParticleVaryings {
     nointerpolation float volumeDensity : TEXCOORD3;
 };
 
-float ParticleDensity(uint particleIndex) {
-    uint2 texel = uint2(particleIndex % _ApicSurfaceDensityWidth,
-        particleIndex / _ApicSurfaceDensityWidth);
-    float2 cached = _ApicSurfaceDensityRead.Load(int3(texel, 0));
-    return cached.x * cached.y;
-}
-
 ParticleVaryings BuildParticleVertex(uint vertexID, bool spray) {
     ParticleVaryings OUT = (ParticleVaryings)0;
-    uint particleIndex = _ActiveParticleListRead[vertexID / 6];
+    uint particleIndex = _VisibleParticleList[vertexID / 6];
     ApicParticle particle = _ApicParticle[particleIndex];
-    float density = ParticleDensity(particleIndex);
-    bool liquid = density >= _SSFRDensityThreshold;
-
-    // 水面用と泡用は粒子単位で分ける。泡の小さな球を深度やブラーへ混ぜない
-    if (particle.mass <= 0 || liquid == spray){
-        OUT.positionCS = float4(0, -99999, 0, 1);
-        return OUT;
-    }
+    // 種類・生存・画面外の判定はGPUリスト作成時に一度だけ行う。
+    float density = spray ? ParticleDensity(particleIndex) : 0.0f;
 
     uint cornerIndex = vertexID % 6;
     float2 corners[6] = {
@@ -39,15 +26,8 @@ ParticleVaryings BuildParticleVertex(uint vertexID, bool spray) {
     };
     OUT.corner = corners[cornerIndex];
 
-    float radiusScale = 1.0f;
-    if (spray) {
-        // 閾値を0に設定しても、smoothstepの両端が一致しないようにする。
-        float grouped = smoothstep(0.0f, max(_SSFRDensityThreshold, 0.001f), density);
-        radiusScale = lerp(_SSFRSprayRadiusScale,
-            max(_SSFRSprayRadiusScale, _SSFRFoamConnectionScale), grouped) * FOAM_SUPPORT_SCALE;
-    }
     // 泡用の縮小後も半径を正に保ち、球の体積や輪郭の計算が潰れるのを防ぐ。
-    OUT.radius = max(_SSFRParticleRadius * radiusScale, 0.001f);
+    OUT.radius = ParticleRadius(density, spray);
     
     // 描画用の球は粒子の実体積より大きい。球内の密度を補正し、
     // 球の大きさや重なりを、そのまま水の実体積として数えない。
@@ -120,7 +100,7 @@ ThicknessOutput ParticleThickness(ParticleVaryings input) {
 
 struct FilterOutput {
     float4 surface : SV_Target0;
-    float2 opticalThickness : SV_Target1;
+    float backDepth : SV_Target1;
 };
 
 FilterOutput FilterDepth(float2 uv, float2 direction, bool readRawThickness) {
@@ -167,9 +147,8 @@ FilterOutput FilterDepth(float2 uv, float2 direction, bool readRawThickness) {
                 SAMPLE_TEXTURE2D_X_LOD(_SSFRBackDepth, sampler_LinearClamp, sampleUV, 0).r);
         } else {
             thicknessSample = sampleValue.b;
-            opticalThicknessSample = SAMPLE_TEXTURE2D_X_LOD(
-                _SSFROpticalThickness, sampler_LinearClamp, sampleUV, 0).rg
-                / sampleCoverage;
+            opticalThicknessSample = float2(sampleValue.a, SAMPLE_TEXTURE2D_X_LOD(
+                _SSFRFilteredBackDepth, sampler_LinearClamp, sampleUV, 0).r) / sampleCoverage;
         }
 
         float spatial = exp(-0.5f * i * i / (kernelSigma * kernelSigma));
@@ -202,9 +181,11 @@ FilterOutput FilterDepth(float2 uv, float2 direction, bool readRawThickness) {
     // 深度は、次のパスと拡大時にも無効画素を混ぜず補間できる形式にする
     FilterOutput OUT;
     // i=0の中心サンプルは必ず入り、depthWeightは冒頭で確認した被覆率以上になる。
+    float2 optics = opticalThicknessSum / depthWeight * coverage;
+    // RGBA: 深度×被覆率、被覆率、描画用厚さ、光学厚さ×被覆率。
     OUT.surface = float4(depthSum / depthWeight * coverage,
-        coverage, thicknessSum / spatialSum, 0);
-    OUT.opticalThickness = opticalThicknessSum / depthWeight * coverage;
+        coverage, thicknessSum / spatialSum, optics.x);
+    OUT.backDepth = optics.y;
     return OUT;
 }
 
