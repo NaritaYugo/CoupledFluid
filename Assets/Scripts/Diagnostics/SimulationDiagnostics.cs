@@ -128,7 +128,7 @@ namespace FluidSimulation
                 m_LastFrame = m_LastContextFrame = -1;
                 m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
                 m_ObservedWorldOffset = state.worldOffset;
-                m_Recording = new SimulationRecordingFile(Path.Combine(Application.persistentDataPath, "REIMU"));
+                m_Recording = new SimulationRecordingFile(SimulationRecordingFile.BuildDirectory);
                 m_DiagnosticsWriter = new StreamWriter(m_Recording.CsvPath, false) { AutoFlush = true };
                 m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean");
                 m_FrameTimings = new SimulationFrameTimings();
@@ -560,13 +560,13 @@ namespace FluidSimulation
                 ResetWindow();
             }
             LastRecordingArchive = recording.Complete();
-            Debug.Log("REIMU 計測終了・送付用ZIP: " + LastRecordingArchive);
+            Debug.Log("計測終了・送付用ZIP: " + LastRecordingArchive);
         }
 
         public void Dispose()
         {
             try { StopRecording(); }
-            catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。元のCSVとJSONは保存フォルダに残っています: " + error.Message); }
+            catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。元のCSVとJSONはtempフォルダに残っています: " + error.Message); }
             finally
             {
                 m_DiagnosticPartials?.Release();

@@ -30,14 +30,12 @@ float _ApicCellSize;
 
 groupshared float4 _SharedSum[256];
 
-int2 SweCellCoord(uint index)
-{
+int2 SweCellCoord(uint index) {
     int flat = (int)index;
     return int2(flat % _SweSize.x, flat / _SweSize.x);
 }
 
-void WriteGroupSum(float4 value, uint lane, uint group)
-{
+void WriteGroupSum(float4 value, uint lane, uint group) {
     _SharedSum[lane] = value;
     GroupMemoryBarrierWithGroupSync();
     for (uint stride = 128; stride > 0; stride >>= 1)
@@ -52,10 +50,8 @@ void WriteGroupSum(float4 value, uint lane, uint group)
 }
 
 [numthreads(256, 1, 1)]
-void ClearEvents(uint3 id : SV_DispatchThreadID)
-{
-    if (id.x < (uint)(_SweSize.x * _SweSize.y))
-    {
+void ClearEvents(uint3 id : SV_DispatchThreadID) {
+    if (id.x < (uint)(_SweSize.x * _SweSize.y)) {
         int2 cell = SweCellCoord(id.x);
         _SweEvents[cell] = 0.0;
         _SublimationEvents[cell] = 0.0;
@@ -65,12 +61,10 @@ void ClearEvents(uint3 id : SV_DispatchThreadID)
 }
 
 [numthreads(256, 1, 1)]
-void SumSwe(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
-{
+void SumSwe(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     float4 volumeAndSolver = 0.0;
     float4 transfers = 0.0;
-    if (id.x < (uint)(_SweSize.x * _SweSize.y))
-    {
+    if (id.x < (uint)(_SweSize.x * _SweSize.y)) {
         int2 cell = SweCellCoord(id.x);
         float4 events = _SweEvents[cell];
         volumeAndSolver = float4(_SweState.Load(int3(cell, 0)).x * _SweCellSize * _SweCellSize,
@@ -84,11 +78,9 @@ void SumSwe(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
 }
 
 [numthreads(256, 1, 1)]
-void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
-{
+void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     float4 value = 0.0;
-    if (id.x < (uint)_ParticleCapacity)
-    {
+    if (id.x < (uint)_ParticleCapacity) {
         float mass = _Particles[id.x].mass;
         float2 events = _ParticleEvents[id.x];
         if (mass > 0.0)
@@ -101,8 +93,7 @@ void SumParticles(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uin
 
 // 軽量モードでは全格子や移送イベントを読まず、粒子と活動タイル数だけを集計する。
 [numthreads(256, 1, 1)]
-void SumParticleActivity(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
-{
+void SumParticleActivity(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     float4 value = 0;
     if (id.x < (uint)_ParticleCapacity) {
         ApicParticle particle = _Particles[id.x];
@@ -125,12 +116,10 @@ void SumParticleActivity(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupInd
 }
 
 [numthreads(256, 1, 1)]
-void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
-{
+void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     float4 value = 0.0;
     uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
-    if (id.x < count)
-    {
+    if (id.x < count) {
         uint xy = (uint)(_ApicSize.x * _ApicSize.y);
         int z = (int)(id.x / xy);
         uint remainder = id.x - (uint)z * xy;
@@ -138,8 +127,7 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
         int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
         int3 cell = int3(x, y, z);
         // 最外面にも速度があるため、開放した上端のセルも発散を評価できる。
-        if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID)
-        {
+        if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID) {
             float div = (_ProjectedFaceX.Load(int4(cell + int3(1, 0, 0), 0))
                 - _ProjectedFaceX.Load(int4(cell, 0))
                 + _ProjectedFaceY.Load(int4(cell + int3(0, 1, 0), 0))
@@ -153,20 +141,17 @@ void SumProjectedGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex,
 }
 
 [numthreads(256, 1, 1)]
-void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID)
-{
+void SumApicGrid(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
     float4 value = 0.0;
     uint count = (uint)(_ApicSize.x * _ApicSize.y * _ApicSize.z);
-    if (id.x < count)
-    {
+    if (id.x < count) {
             uint xy = (uint)(_ApicSize.x * _ApicSize.y);
             int z = (int)(id.x / xy);
             uint remainder = id.x - (uint)z * xy;
             int y = (int)(remainder / (uint)_ApicSize.x);
             int x = (int)(remainder - (uint)y * (uint)_ApicSize.x);
             int3 cell = int3(x, y, z);
-            if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID)
-            {
+            if (_GridMass.Load(int4(cell, 0)) > 0 && _GridCellType.Load(int4(cell, 0)) == FLUID) {
                 float div = _RawDivergence.Load(int4(cell, 0));
                 float rhs = _PressureRhs.Load(int4(cell, 0));
                 // 地形セルを除いた流体セルが対象。発散量は圧力投影前の値。

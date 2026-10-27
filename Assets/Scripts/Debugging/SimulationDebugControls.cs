@@ -10,13 +10,16 @@ namespace FluidSimulation
         public bool OceanVisible { get; private set; } = true;
         public bool BlocksWaterInteraction { get; private set; }
 
+        public bool PanelVisible => enabled && showPanel;
         private bool enabled, showPanel = true;
         private bool paused;
         private float timeScaleBeforePause = 1f;
-        private static readonly Rect PanelRect = new(12, 12, 270, 182);
-        private static readonly Rect PauseButtonRect = new(12, 28, 246, 28);
-        private static readonly Rect ApicToggleRect = new(12, 62, 246, 26);
-        private static readonly Rect OceanToggleRect = new(12, 92, 246, 26);
+        private static readonly int width = 500;
+        private static readonly int lineH = 40;
+        private static readonly Rect PanelRect = new(12, 12, width + 12, lineH*9+24);
+        private static readonly Rect PauseButtonRect = new(12, lineH + 12, width, lineH);
+        private static readonly Rect ApicToggleRect = new(12, lineH * 2 + 12, width, lineH);
+        private static readonly Rect OceanToggleRect = new(12, lineH * 3 + 12, width, lineH);
 
         // 表示の希望が変わったときだけ、呼び出し側に水面の更新を依頼する。
         public bool Update(bool controlsEnabled)
@@ -93,14 +96,22 @@ namespace FluidSimulation
 
         public void Draw()
         {
-            if (!enabled || !showPanel) return;
-            // IMGUIは描画だけに使用する。入力と水の操作除外には同じ矩形を使う。
-            GUI.Box(PanelRect, "デバッグ");
-            GUI.BeginGroup(PanelRect);
-            GUI.Button(PauseButtonRect, paused ? "再開  [F2]" : "一時停止  [F2]");
-            GUI.Toggle(ApicToggleRect, ApicVisible, "APICの水を表示  [F3]");
-            GUI.Toggle(OceanToggleRect, OceanVisible, "SWE・FFTの水を表示  [F4]");
-            GUI.Label(new Rect(12, 148, 246, 22), "F1：パネルの表示切替");
+            if (!PanelVisible) return;
+
+            GUIStyle style = new(GUI.skin.label);
+            style.fontSize = 30;
+
+            GUI.Box(PanelRect, "");
+            GUI.BeginGroup(PanelRect, style);
+            GUI.Label(new Rect(12, 12, width, lineH), "F1：パネルの表示切替", style);
+            GUI.Button(PauseButtonRect, paused ? "F2：再開" : "F2：一時停止", style);
+            GUI.Toggle(ApicToggleRect, ApicVisible, "F3：APICの水のみ表示", style);
+            GUI.Toggle(OceanToggleRect, OceanVisible, "F4：SWE・FFTの水のみ表示", style);
+            GUI.Label(new Rect(12, lineH*4+12, width, lineH), "W/A/S/D：移動", style);
+            GUI.Label(new Rect(12, lineH*5+12, width, lineH), "Space：ジャンプ", style);
+            GUI.Label(new Rect(12, lineH*6+12, width, lineH), "左ドラッグ：インタラクション", style);
+            GUI.Label(new Rect(12, lineH*7+12, width, lineH), "右ドラッグ：視点移動", style);
+            GUI.Label(new Rect(12, lineH*8+12, width, lineH), "マウスホイール：カメラ距離変更", style);
             GUI.EndGroup();
         }
 

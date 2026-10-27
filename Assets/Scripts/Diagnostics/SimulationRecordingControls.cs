@@ -12,6 +12,7 @@ namespace FluidSimulation
 
         public void Update(OceanSimulation simulation)
         {
+
             var keyboard = Keyboard.current;
             if (keyboard == null || !Application.isFocused ||
                 !(keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed)) return;
@@ -25,9 +26,20 @@ namespace FluidSimulation
                 }
                 if (keyboard.oKey.wasPressedThisFrame)
                 {
-                    string directory = Path.Combine(Application.persistentDataPath, "REIMU");
+                    string directory = SimulationRecordingFile.ArchiveDirectory;
                     Directory.CreateDirectory(directory);
+                    // ローカルフォルダはURLとして渡さず、WindowsのExplorerで開く。
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+                    using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = "\"" + directory + "\"",
+                        UseShellExecute = true
+                    });
+#else
                     Application.OpenURL(new Uri(directory + Path.DirectorySeparatorChar).AbsoluteUri);
+#endif
+                    error = null;
                 }
             }
             catch (Exception exception)
@@ -67,17 +79,22 @@ namespace FluidSimulation
 
         public void Draw(OceanSimulation simulation)
         {
-            float width = Mathf.Min(800, Screen.width - 24);
-            var rect = new Rect(12, Mathf.Max(12, Screen.height - 94), width, 82);
+            GUIStyle style = new(GUI.skin.label);
+            style.fontSize = 30;
+
+            float width = Mathf.Min(1000, Screen.width - 24);
+            var rect = new Rect(12, Mathf.Max(12, Screen.height - 140), width, 120);
+
             GUI.Box(rect, GUIContent.none);
             string status = simulation.IsRecording
                 ? $"● 計測中 {simulation.RecordingSeconds:F0}秒  |  Ctrl+R：停止してZIPを保存"
-                : "Ctrl+R：計測開始  |  Ctrl+O：保存フォルダを開く";
-            GUI.Label(new Rect(rect.x + 10, rect.y + 6, width - 20, 22), status);
-            string detail = error ?? (simulation.IsRecording ? "停止後、保存されたZIPを送ってください。"
-                : simulation.LastRecordingArchive != null ? "送付用ZIP：" + simulation.LastRecordingArchive
-                : "移動・視点・水への操作と、フレーム時間を記録します。");
-            GUI.Label(new Rect(rect.x + 10, rect.y + 31, width - 20, 45), detail);
+                : "Ctrl+R：計測開始  |  Ctrl+O：保存先フォルダを開く";
+            GUI.Label(new Rect(rect.x + 10, rect.y + 6, width - 20, 60), status, style);
+
+            string detail = error ?? (simulation.IsRecording ? ""
+                : simulation.LastRecordingArchive != null ? "保存済み：" + Path.GetFileName(simulation.LastRecordingArchive)
+                : "");
+            GUI.Label(new Rect(rect.x + 10, rect.y + 40, width - 20, 100), detail, style);
         }
     }
 }

@@ -16,7 +16,6 @@ bool IsParticleVisible(float3 position, float radius) {
     float3 centerVS = mul(_ParticleViewMatrix, float4(position.xzy, 1)).xyz;
     [unroll] for (int i = 0; i < 6; i++) {
         float4 plane = _ParticleFrustumPlanes[i];
-        // ビルボードは視点空間のXY平面上の正方形。
         float extent = radius * (abs(plane.x) + abs(plane.y));
         if (dot(plane.xyz, centerVS) + plane.w < -extent) return false;
     }

@@ -106,8 +106,8 @@ bool TrySampleExitBackground(float2 originalUV, float3 exitPosition,
     background = 0.0f;
     float3 exitVS = TransformWorldToView(exitPosition);
     float3 directionVS = TransformWorldToViewDir(direction, true);
-    // 画面に平行に近い光線ではZ深度からの交点推定が不安定になるため、空の参照へ戻す。
-    if (directionVS.z >= -0.01f) return false;
+    // 画面に平行に近い光線ではZ深度からの交点推定が不安定になるため、空の参照へ戻す
+    if (directionVS.z >= -0.01) return false;
 
     // 出射後の光線と背景深度の交点を2回更新する
     // 元の画素が空でも、屈折後の方向には海がある場合がある
@@ -219,17 +219,11 @@ bool FindWaterExit(float3 frontPosition, float3 insideDirection, float3 backPosi
 
     if (rayDistance <= 0.0f) return false;
 
-    // 最初の出射面だけを探索する。曲面の縁で全反射を誤判定しないよう最大5回補正する
-    [loop]
-    for (int i = 0; i < 5; i++) {
-        uv = ComputeNormalizedDeviceCoordinates(originVS + directionVS * rayDistance, UNITY_MATRIX_P);
-        if (!ReadBackPosition(uv, backPosition)) return false;
-        float previousDistance = rayDistance;
-        rayDistance = (TransformWorldToView(backPosition).z - originVS.z) / directionVS.z;
-        if (rayDistance <= 0.0f) return false;
-        // 0.1mmまたは距離の0.1%まで収束したら、残りの裏面読み取りを省く。
-        if (i > 0 && abs(rayDistance - previousDistance) < max(1e-4f, rayDistance * 0.001f)) break;
-    }
+    uv = ComputeNormalizedDeviceCoordinates(originVS + directionVS * rayDistance, UNITY_MATRIX_P);
+    if (!ReadBackPosition(uv, backPosition)) return false;
+    float previousDistance = rayDistance;
+    rayDistance = (TransformWorldToView(backPosition).z - originVS.z) / directionVS.z;
+    if (rayDistance <= 0.0f) return false;
 
     // 元の画素の法線ではなく、屈折先の裏面法線を使う
     float3 adjacentX, adjacentY;

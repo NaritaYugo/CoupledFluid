@@ -603,9 +603,11 @@ MonoBehaviour:
   settings:
     Domain:
       Length: {x: 64, y: 32, z: 64}
-      SweCellsPerMeter: 2
+      SweCellsPerMeter: 4
       ApicCellsPerMeter: 1
       ParticleCapacity: 100000
+    Swe:
+      CflNumber: 0.3
     Pressure:
       Method: 0
       RelativeTolerance: 0.00001

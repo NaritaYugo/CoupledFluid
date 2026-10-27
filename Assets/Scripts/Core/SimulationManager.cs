@@ -100,14 +100,14 @@ public class SimulationManager : MonoBehaviour
     private void OnApplicationQuit()
     {
         try { simulation?.StopRecording(); }
-        catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。元のCSV・JSONを送ってください: " + error.Message); }
+        catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。tempフォルダに元のCSV・JSONが残っています: " + error.Message); }
     }
 
     private void OnGUI()
     {
         if (simulation == null) return;
         debugControls.Draw();
-        recordingControls.Draw(simulation);
+        if (debugControls.PanelVisible) recordingControls.Draw(simulation);
     }
 
     public void ApplyAppearance()
