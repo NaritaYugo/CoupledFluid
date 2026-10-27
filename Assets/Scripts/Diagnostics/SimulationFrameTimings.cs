@@ -10,9 +10,9 @@ namespace FluidSimulation
     internal sealed class SimulationFrameTimings : IDisposable
     {
         private ProfilerRecorder timingRecorder;
-        private readonly FrameTiming[] timings = new FrameTiming[8];
+        private readonly FrameTiming[] timings = new FrameTiming[64];
         private readonly Samples cpu = new(), gpu = new(), main = new(), render = new(), present = new();
-        private ulong lastTimestamp;
+        private ulong lastCpuTimestamp, lastGpuTimestamp;
 
         internal struct Summary
         {
@@ -42,8 +42,8 @@ namespace FluidSimulation
 
         public SimulationFrameTimings()
         {
-            // Unity 6ではRecorderの接続中だけFrameTimingを有効にできる。
-            // PlayerSettingsを常時オンにせず、計測終了時に解放する。
+            // Recorderは計測中だけ接続する。FrameTimingManager APIを通常ビルドでも
+            // 確実に使えるよう、PlayerSettingsのFrame Timing Statsも有効にしている。
             timingRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Render, "GPU Frame Time", 1);
             if (!timingRecorder.Valid) {
                 timingRecorder.Dispose();
@@ -59,17 +59,34 @@ namespace FluidSimulation
             int count = (int)FrameTimingManager.GetLatestTimings((uint)timings.Length, timings);
             // 最新が先頭。同じ結果が複数回返っても一度だけ数え、古い順に取り込む。
             for (int i = count - 1; i >= 0; i--) {
-                FrameTiming timing = timings[i];
-                if (timing.frameStartTimestamp <= lastTimestamp) continue;
-                lastTimestamp = timing.frameStartTimestamp;
-                if (!include) continue;
+                AddTiming(timings[i], include);
+            }
+        }
 
+        private void AddTiming(FrameTiming timing, bool include)
+        {
+            ulong timestamp = timing.frameStartTimestamp;
+            if (!include)
+            {
+                // ウォームアップ中のフレームは、GPU結果が後から届いても集計しない。
+                lastCpuTimestamp = Math.Max(lastCpuTimestamp, timestamp);
+                lastGpuTimestamp = Math.Max(lastGpuTimestamp, timestamp);
+                return;
+            }
+            if (timestamp > lastCpuTimestamp && timing.cpuFrameTime > 0)
+            {
+                lastCpuTimestamp = timestamp;
                 if (timing.cpuFrameTime > 0) cpu.Add(timing.cpuFrameTime);
                 if (timing.cpuMainThreadFrameTime > 0) main.Add(timing.cpuMainThreadFrameTime);
                 if (timing.cpuRenderThreadFrameTime > 0) render.Add(timing.cpuRenderThreadFrameTime);
                 if (timing.cpuFrameTime > 0) present.Add(timing.cpuMainThreadPresentWaitTime);
-                // GPU時間の0は取得失敗・非対応を表す。0msとして平均を下げない。
-                if (timing.gpuFrameTime > 0) gpu.Add(timing.gpuFrameTime);
+            }
+            // CPUだけが先に返ったフレームも、GPU時間が取得できた時点で一度だけ数える。
+            // GPU時間の0は未取得・非対応を表し、取得済みの印も付けない。
+            if (timestamp > lastGpuTimestamp && timing.gpuFrameTime > 0)
+            {
+                lastGpuTimestamp = timestamp;
+                gpu.Add(timing.gpuFrameTime);
             }
         }
 

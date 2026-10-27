@@ -148,6 +148,7 @@ namespace FluidSimulation
     [Serializable]
     public sealed class DiagnosticsSettings
     {
+        [Tooltip("起動時に自動で計測を始める。オフでもCtrl+Rで開始／停止できる。停止・終了時に送付用ZIPを保存する。")]
         public bool Record = false;
         [Tooltip("質量収支・発散・残差も記録する。高速化の比較ではオフにすると、毎フレームのイベント記録と全格子の集計を省ける。再生開始時に適用。")]
         public bool PhysicsDetails = false;

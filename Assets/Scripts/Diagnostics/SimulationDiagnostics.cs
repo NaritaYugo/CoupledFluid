@@ -41,6 +41,14 @@ namespace FluidSimulation
         private bool m_HasPreviousVolume;
         private double m_PreviousVolume;
         private DiagnosticWindow m_PendingWindow;
+        private SimulationRecordingFile m_Recording;
+        private float m_LastWallSeconds, m_LastSimulatedSeconds;
+        private int m_LastSubsteps, m_LastFrame = -1, m_LastContextFrame = -1;
+        private bool m_LastIncluded, m_Stopping;
+        private WaterInteraction m_LastInteraction;
+        public bool IsRecording => m_DiagnosticsWriter != null;
+        public double RecordingSeconds => IsRecording ? Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt : 0;
+        public string LastRecordingArchive { get; private set; }
 
         private struct DiagnosticWindow
         {
@@ -64,15 +72,10 @@ namespace FluidSimulation
         {
             try
             {
-                m_DiagnosticsShader = state.settings.Diagnostics.Record
-                ? UnityEngine.Object.Instantiate(shaderAsset) : null;
-                if (state.settings.Diagnostics.Record && m_DiagnosticsShader == null)
-                    Debug.LogError("計測用ComputeShaderが設定されていません。");
-
-                bool recordingAvailable = m_DiagnosticsShader != null;
+                m_DiagnosticsShader = UnityEngine.Object.Instantiate(shaderAsset);
                 // 粒子スロットとSWEセルがそれぞれイベントを記録し、共有のアトミックカウンタを避ける
                 // Unityでは記録を無効にした場合も、これらのリソースをバインドする必要がある
-                m_DiagnosticParticleEvents = new ComputeBuffer(recordingAvailable && PhysicsDetails
+                m_DiagnosticParticleEvents = new ComputeBuffer(PhysicsDetails
                     ? state.settings.Domain.ParticleCapacity : 1, sizeof(float) * 2);
                 state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
                 state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweDiagnosticEvents", state.textures.sweDiagnosticEvents);
@@ -81,7 +84,6 @@ namespace FluidSimulation
                 state.apicCS.SetBuffer(state.apicKernels.Condense, "_ParticleDiagnosticEvents", m_DiagnosticParticleEvents);
                 state.sweCS.SetInt("_DiagnosticsEnabled", 0);
                 state.apicCS.SetInt("_DiagnosticsEnabled", 0);
-                if (!recordingAvailable) return;
 
                 m_SweGroups = (state.sweGridRes.x * state.sweGridRes.y + 255) / 256;
                 m_ParticleGroups = (state.settings.Domain.ParticleCapacity + 255) / 256;
@@ -106,34 +108,60 @@ namespace FluidSimulation
                 m_DiagnosticsShader.SetInt("_ParticleGroupCount", m_ParticleGroups);
                 m_DiagnosticsShader.SetFloat("_SweCellSize", state.dxSwe);
                 m_DiagnosticsShader.SetFloat("_ApicCellSize", state.dxApic);
-
-                string directory = Path.Combine(Application.persistentDataPath, "REIMU");
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory,
-                "baseline-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".csv");
-                m_DiagnosticsWriter = new StreamWriter(path, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean");
-                m_FrameTimings = new SimulationFrameTimings();
-                WriteRunInfo(Path.ChangeExtension(path, ".json"));
-                m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
-                m_ObservedWorldOffset = state.worldOffset;
-                Debug.Log("REIMU baseline recording: " + path);
+                if (state.settings.Diagnostics.Record) StartRecording();
             }
-            catch (Exception error)
+            catch
             {
-                Debug.LogError("REIMU baseline recording could not start: " + error.Message);
                 Dispose();
                 throw;
             }
         }
 
-        public void RecordFrame(float wallSeconds, float simulatedSeconds, int sweSubsteps, SweTimeStep timeStep)
+        public void StartRecording()
+        {
+            if (IsRecording) return;
+            if (m_DiagnosticsShader == null) throw new InvalidOperationException("計測用ComputeShaderが初期化されていません。");
+            try
+            {
+                ResetWindow();
+                m_HasPreviousVolume = false;
+                m_LastFrame = m_LastContextFrame = -1;
+                m_DiagnosticsStartedAt = Time.realtimeSinceStartupAsDouble;
+                m_ObservedWorldOffset = state.worldOffset;
+                m_Recording = new SimulationRecordingFile(Path.Combine(Application.persistentDataPath, "REIMU"));
+                m_DiagnosticsWriter = new StreamWriter(m_Recording.CsvPath, false) { AutoFlush = true };
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean");
+                m_FrameTimings = new SimulationFrameTimings();
+                WriteRunInfo(m_Recording.InfoPath);
+                Debug.Log("REIMU 計測開始: " + m_Recording.CsvPath);
+            }
+            catch (Exception error)
+            {
+                Debug.LogError("REIMU baseline recording could not start: " + error.Message);
+                m_DiagnosticsWriter?.Dispose();
+                m_DiagnosticsWriter = null;
+                m_Recording?.Dispose();
+                m_Recording = null;
+                m_FrameTimings?.Dispose();
+                m_FrameTimings = null;
+                throw;
+            }
+        }
+
+        public void RecordFrame(float wallSeconds, float simulatedSeconds, int sweSubsteps, SweTimeStep timeStep,
+            WaterInteraction interaction = default)
         {
             if (m_DiagnosticsWriter == null) return;
             bool shifted = state.worldOffset != m_ObservedWorldOffset;
             m_ObservedWorldOffset = state.worldOffset;
             bool warmedUp = Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt >= state.settings.Diagnostics.Warmup;
             m_FrameTimings.Capture(warmedUp);
+            m_LastWallSeconds = wallSeconds;
+            m_LastSimulatedSeconds = simulatedSeconds;
+            m_LastSubsteps = sweSubsteps;
+            m_LastInteraction = interaction;
+            m_LastFrame = Time.frameCount;
+            m_LastIncluded = warmedUp && wallSeconds > 0;
             if (!warmedUp) return;
 
             if (wallSeconds <= 0.0f) return;
@@ -153,7 +181,6 @@ namespace FluidSimulation
                 catch (Exception error)
                 {
                     Debug.LogError("REIMU baseline counters could not start: " + error.Message);
-                    Dispose();
                     throw;
                 }
             }
@@ -161,19 +188,42 @@ namespace FluidSimulation
             m_DiagnosticWallTime += wallSeconds;
             m_DiagnosticSimTime += simulatedSeconds;
             m_DiagnosticSubsteps += sweSubsteps;
-            m_SweMeasuredSpeed += timeStep.MeasuredSignalSpeed;
-            m_SwePredictedSpeed += timeStep.PredictedSignalSpeed;
-            m_SweInputMargin += timeStep.InputSpeedMargin;
-            m_SweSampleAge += timeStep.SampleAge;
-            // 非同期観測に基づく予測値。実際の全サブステップの最大CFL数ではない。
-            m_SwePredictedCourant += simulatedSeconds / sweSubsteps * timeStep.PredictedSignalSpeed / state.dxSwe;
+            if (sweSubsteps > 0)
+            {
+                m_SweMeasuredSpeed += timeStep.MeasuredSignalSpeed;
+                m_SwePredictedSpeed += timeStep.PredictedSignalSpeed;
+                m_SweInputMargin += timeStep.InputSpeedMargin;
+                m_SweSampleAge += timeStep.SampleAge;
+                // 非同期観測に基づく予測値。実際の全サブステップの最大CFL数ではない。
+                m_SwePredictedCourant += simulatedSeconds / sweSubsteps * timeStep.PredictedSignalSpeed / state.dxSwe;
+            }
             m_DiagnosticFrameTimes.Add(wallSeconds * 1000.0f);
             m_GridShifted |= shifted;
             if (shifted) m_ShiftedFrames++;
             m_AllFramesFocused &= Application.isFocused;
         }
 
-        public void Capture()
+        // PlayerのLateUpdateによるカメラ追従・ズームが済んだ状態を、同じフレームに追記する。
+        public void RecordContext(SimulationRecordingContext context)
+        {
+            if (!IsRecording || m_LastFrame != Time.frameCount || m_LastContextFrame == m_LastFrame) return;
+            m_Recording.Record(context, m_LastFrame, RecordingSeconds, m_LastWallSeconds,
+                m_LastSimulatedSeconds, m_LastSubsteps, m_LastIncluded, m_LastInteraction, state.worldOffset);
+            m_LastContextFrame = m_LastFrame;
+        }
+
+        private void ResetWindow()
+        {
+            m_DiagnosticWallTime = m_DiagnosticSimTime = m_DiagnosticSubsteps = 0;
+            m_SweMeasuredSpeed = m_SwePredictedSpeed = m_SweInputMargin = m_SweSampleAge = 0;
+            m_SwePredictedCourant = 0;
+            m_DiagnosticFrameTimes.Clear();
+            m_GridShifted = false;
+            m_ShiftedFrames = 0;
+            m_AllFramesFocused = true;
+        }
+
+        public void Capture(bool force = false)
         {
             if (m_DiagnosticsWriter == null) return;
 
@@ -187,12 +237,11 @@ namespace FluidSimulation
                 catch (Exception error)
                 {
                     Debug.LogError("REIMU baseline readback failed: " + error.Message);
-                    Dispose();
                     throw;
                 }
             }
 
-            if (m_DiagnosticWallTime < state.settings.Diagnostics.Interval || m_DiagnosticFrameTimes.Count == 0)
+            if ((!force && m_DiagnosticWallTime < state.settings.Diagnostics.Interval) || m_DiagnosticFrameTimes.Count == 0)
                 return;
 
             try
@@ -235,18 +284,11 @@ namespace FluidSimulation
 
                 m_DiagnosticRequest = AsyncGPUReadback.Request(m_DiagnosticPartials);
                 m_DiagnosticReadbackPending = true;
-                m_DiagnosticWallTime = m_DiagnosticSimTime = m_DiagnosticSubsteps = 0.0;
-                m_SweMeasuredSpeed = m_SwePredictedSpeed = m_SweInputMargin = m_SweSampleAge = 0;
-                m_SwePredictedCourant = 0;
-                m_DiagnosticFrameTimes.Clear();
-                m_GridShifted = false;
-                m_ShiftedFrames = 0;
-                m_AllFramesFocused = true;
+                ResetWindow();
             }
             catch (Exception error)
             {
                 Debug.LogError("REIMU baseline sample failed: " + error.Message);
-                Dispose();
                 throw;
             }
         }
@@ -424,6 +466,7 @@ namespace FluidSimulation
                 CsvNumber(state.settings.Swe.CflNumber),
                 CsvNumber(m_PendingWindow.predictedCourant)
             }));
+            m_Recording.Flush();
         }
 
         // 未取得の時間や、軽量モードで省いた物理量は空欄にする。測定値0と区別する。
@@ -434,8 +477,9 @@ namespace FluidSimulation
         [Serializable]
         private sealed class RunInfo
         {
-            public int schemaVersion = 3;
+            public int schemaVersion = 4;
             public string utc, unityVersion, scene, gpu, graphicsApi, cpu, quality;
+            public string operatingSystem, applicationVersion, buildGuid;
             public bool editor, developmentBuild, frameTimingEnabled;
             public int systemMemoryMB, graphicsMemoryMB, screenWidth, screenHeight, vSyncCount, targetFrameRate;
             public float renderScale;
@@ -452,6 +496,8 @@ namespace FluidSimulation
         {
             var info = new RunInfo {
                 utc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                operatingSystem = SystemInfo.operatingSystem,
+                applicationVersion = Application.version, buildGuid = Application.buildGUID,
                 unityVersion = Application.unityVersion,
                 scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
                 gpu = SystemInfo.graphicsDeviceName, graphicsApi = SystemInfo.graphicsDeviceType.ToString(),
@@ -475,15 +521,24 @@ namespace FluidSimulation
             File.WriteAllText(path, JsonUtility.ToJson(info, true));
         }
 
-        public void Dispose()
+        private void CompletePendingReadback()
         {
+            if (!m_DiagnosticReadbackPending) return;
+            m_DiagnosticRequest.WaitForCompletion();
+            WriteCompletedDiagnostics();
+        }
+
+        public void StopRecording()
+        {
+            if (!IsRecording || m_Stopping) return;
+            m_Stopping = true;
+            var recording = m_Recording;
             try
             {
-                if (m_DiagnosticReadbackPending)
-                {
-                    m_DiagnosticRequest.WaitForCompletion();
-                    if (m_DiagnosticsWriter != null) WriteCompletedDiagnostics();
-                }
+                // 同期待ちは停止時だけ。間隔に満たない最後の窓も書き出す。
+                CompletePendingReadback();
+                Capture(true);
+                CompletePendingReadback();
             }
             catch (Exception error)
             {
@@ -499,6 +554,21 @@ namespace FluidSimulation
                 m_DiagnosticReadbackPending = false;
                 m_DiagnosticsWriter?.Dispose();
                 m_DiagnosticsWriter = null;
+                recording?.Dispose();
+                m_Recording = null;
+                m_Stopping = false;
+                ResetWindow();
+            }
+            LastRecordingArchive = recording.Complete();
+            Debug.Log("REIMU 計測終了・送付用ZIP: " + LastRecordingArchive);
+        }
+
+        public void Dispose()
+        {
+            try { StopRecording(); }
+            catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。元のCSVとJSONは保存フォルダに残っています: " + error.Message); }
+            finally
+            {
                 m_DiagnosticPartials?.Release();
                 m_DiagnosticPartials = null;
                 m_DiagnosticParticleEvents?.Release();

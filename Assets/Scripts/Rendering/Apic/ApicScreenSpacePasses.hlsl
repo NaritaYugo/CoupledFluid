@@ -2,6 +2,7 @@
 #define APIC_SCREEN_SPACE_PASSES_INCLUDED
 
 #include "Assets/Scripts/Rendering/Apic/ApicScreenSpaceCommon.hlsl"
+#include "Assets/Scripts/Math/BasicFunctions.hlsl"
 
 // 粒子の描画、深度・厚みの平滑化、泡密度の生成
 struct ParticleVaryings {
@@ -133,9 +134,8 @@ FilterOutput FilterDepth(float2 uv, float2 direction, bool readRawThickness) {
     for (int i = -filterRadius; i <= filterRadius; i++) {
         float2 sampleUV = uv + direction * (i * depthStep);
         float4 sampleValue = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, sampleUV, 0);
-        // 周辺には空画素もある。無効な0/0を後から重み0で消そうとしてもNaNが残る。
-        float sampleCoverage = max(sampleValue.y, 1e-5f);
-        float sampleDepth = sampleValue.x / sampleCoverage;
+        
+        float sampleDepth = divide(sampleValue.x, sampleValue.y);
         float thicknessSample;
         float2 opticalThicknessSample;
 
@@ -147,8 +147,8 @@ FilterOutput FilterDepth(float2 uv, float2 direction, bool readRawThickness) {
                 SAMPLE_TEXTURE2D_X_LOD(_SSFRBackDepth, sampler_LinearClamp, sampleUV, 0).r);
         } else {
             thicknessSample = sampleValue.b;
-            opticalThicknessSample = float2(sampleValue.a, SAMPLE_TEXTURE2D_X_LOD(
-                _SSFRFilteredBackDepth, sampler_LinearClamp, sampleUV, 0).r) / sampleCoverage;
+            opticalThicknessSample = divide(float2(sampleValue.a, SAMPLE_TEXTURE2D_X_LOD(
+                _SSFRFilteredBackDepth, sampler_LinearClamp, sampleUV, 0).r) , sampleValue.y);
         }
 
         float spatial = exp(-0.5f * i * i / (kernelSigma * kernelSigma));

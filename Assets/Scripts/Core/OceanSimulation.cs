@@ -27,6 +27,9 @@ namespace FluidSimulation
         private readonly FluidCoupling coupling;
         private bool disposed;
         public Vector2 WorldOffset => state.worldOffset;
+        public bool IsRecording => diagnostics.IsRecording;
+        public double RecordingSeconds => diagnostics.RecordingSeconds;
+        public string LastRecordingArchive => diagnostics.LastRecordingArchive;
 
         public OceanSimulation(OceanSimulationSettings settings, OceanComputeShaders shaders,
         IOceanWaveField fft, LayerMask terrainMask, Vector3 initialPosition,
@@ -60,7 +63,9 @@ namespace FluidSimulation
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
             if (deltaTime <= 0)
             {
+                diagnostics.RecordFrame(wallDeltaTime, 0, 0, swe.TimeStep);
                 renderer.Render(false);
+                diagnostics.Capture();
                 return;
             }
 
@@ -70,7 +75,7 @@ namespace FluidSimulation
             using (TerrainMarker.Auto()) terrain.Update(targetPosition);
             interaction = swe.FilterInteraction(interaction);
             int subSteps = swe.PrepareTimeStep(dtApic, interaction);
-            diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps, swe.TimeStep);
+            diagnostics.RecordFrame(wallDeltaTime, dtApic, subSteps, swe.TimeStep, interaction);
 
             ComputeShader[] shaders = { state.sweCS, state.apicCS };
             foreach (var cs in shaders)
@@ -116,6 +121,24 @@ namespace FluidSimulation
         {
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
             renderer.ApplyAppearance(surface, ocean);
+        }
+
+        public void StartRecording()
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
+            diagnostics.StartRecording();
+        }
+
+        public void StopRecording()
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
+            diagnostics.StopRecording();
+        }
+
+        public void RecordDiagnosticsContext(SimulationRecordingContext context)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
+            diagnostics.RecordContext(context);
         }
 
         public void SetWaterVisibility(bool apicVisible, bool oceanVisible)

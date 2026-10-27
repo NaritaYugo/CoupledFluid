@@ -36,6 +36,7 @@ public static class SimulationChecks
             try { copy.Validate(); } catch (ArgumentException) { rejected = true; }
             Require(rejected, "Invalid grid settings were accepted.");
             CheckSweTimeStep();
+            CheckFrameTimings();
 
             // 目標体積の初期値を確認し、不正な値は実行前に拒否する。
             var coupling = new OceanSimulationSettings();
@@ -120,6 +121,31 @@ public static class SimulationChecks
             }
         }
         Debug.Log("SWEのCFL設定・刻み・境界減衰のチェックに成功しました。");
+    }
+
+    // CPUの取得後に同じフレームのGPU時間が届いても、重複せず一度だけ集計する。
+    public static void CheckFrameTimings()
+    {
+        var type = typeof(OceanSimulation).Assembly.GetType("FluidSimulation.SimulationFrameTimings");
+        var add = type.GetMethod("AddTiming", BindingFlags.Instance | BindingFlags.NonPublic);
+        var take = type.GetMethod("TakeSummary");
+        using var collector = (IDisposable)Activator.CreateInstance(type, true);
+        var timing = new FrameTiming { frameStartTimestamp = 1, cpuFrameTime = 10 };
+        add.Invoke(collector, new object[] { timing, true });
+        timing.gpuFrameTime = 6;
+        add.Invoke(collector, new object[] { timing, true });
+        add.Invoke(collector, new object[] { timing, true });
+        object summary = take.Invoke(collector, null);
+        Require(Get<int>(summary, "cpuSamples") == 1 && Get<int>(summary, "gpuSamples") == 1,
+            "遅れて届いたGPU時間が欠落したか、同じフレームを重複集計しました。");
+        Require(Get<double>(summary, "gpuMs") == 6, "未取得のGPU時間を0msとして平均しました。");
+        timing.frameStartTimestamp = 2;
+        add.Invoke(collector, new object[] { timing, false });
+        add.Invoke(collector, new object[] { timing, true });
+        summary = take.Invoke(collector, null);
+        Require(Get<int>(summary, "cpuSamples") == 0 && Get<int>(summary, "gpuSamples") == 0,
+            "ウォームアップ中の時間が遅れて集計されました。");
+        Debug.Log("CPU/GPUの遅延・重複・ウォームアップの計測チェックに成功しました。");
     }
 
     // 隔離したEditorプロジェクトで -executeMethod SimulationChecks.RunBatch を指定して実行する。

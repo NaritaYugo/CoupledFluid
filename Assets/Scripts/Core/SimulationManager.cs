@@ -23,6 +23,8 @@ public class SimulationManager : MonoBehaviour
     private OceanSimulation simulation;
     private readonly MouseWaterInteraction mouseInput = new();
     private readonly SimulationDebugControls debugControls = new();
+    private readonly SimulationRecordingControls recordingControls = new();
+    private WaterInteraction requestedInteraction;
     public Vector2 worldOffset => simulation?.WorldOffset ?? Vector2.zero;
 
     private void OnEnable()
@@ -50,6 +52,7 @@ public class SimulationManager : MonoBehaviour
         if (simulation == null || trackTarget == null || fftOcean == null || !fftOcean.IsReady) return;
         try
         {
+            recordingControls.Update(simulation);
             if (debugControls.Update(enableDebugControls))
                 simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
             WaterInteraction interaction = default;
@@ -58,6 +61,7 @@ public class SimulationManager : MonoBehaviour
                 interaction = mouseInput.Sample(interactionCamera, Time.unscaledDeltaTime);
             else
                 mouseInput.Reset();
+            requestedInteraction = interaction;
             simulation.Tick(Time.deltaTime, Time.unscaledDeltaTime, trackTarget.position,
                 interaction);
         }
@@ -65,6 +69,21 @@ public class SimulationManager : MonoBehaviour
         {
             Debug.LogException(error, this);
             enabled = false;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (simulation == null || !simulation.IsRecording || trackTarget == null) return;
+        try
+        {
+            simulation.RecordDiagnosticsContext(SimulationRecordingControls.Capture(trackTarget, interactionCamera,
+                requestedInteraction, debugControls.BlocksWaterInteraction, debugControls.ApicVisible, debugControls.OceanVisible));
+        }
+        catch (Exception error)
+        {
+            Debug.LogError("操作記録の書き出しに失敗しました: " + error);
+            simulation.StopRecording();
         }
     }
 
@@ -78,9 +97,17 @@ public class SimulationManager : MonoBehaviour
 
     private void OnValidate() => settings ??= new OceanSimulationSettings();
 
+    private void OnApplicationQuit()
+    {
+        try { simulation?.StopRecording(); }
+        catch (Exception error) { Debug.LogWarning("計測ZIPを作成できませんでした。元のCSV・JSONを送ってください: " + error.Message); }
+    }
+
     private void OnGUI()
     {
-        if (simulation != null) debugControls.Draw();
+        if (simulation == null) return;
+        debugControls.Draw();
+        recordingControls.Draw(simulation);
     }
 
     public void ApplyAppearance()

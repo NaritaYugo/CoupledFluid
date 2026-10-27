@@ -21,7 +21,7 @@ public sealed class SimulationManagerEditor : Editor
             EditorGUILayout.PropertyField(serializedObject.FindProperty("settings"), new GUIContent("シミュレーション設定"), true);
         else
             EditorGUILayout.HelpBox("数値設定と計測の Record は、指定した Profile の Settings を編集してください。", MessageType.Info);
-        EditorGUILayout.HelpBox("計測：Settings → Diagnostics → Record。設定の変更は再生開始時／Restart時に反映されます。Restartは水の状態を初期化します。", MessageType.None);
+        EditorGUILayout.HelpBox("計測：ビルド後もCtrl+Rで開始／停止、Ctrl+Oで保存フォルダを開きます。Recordは起動時の自動開始です。停止・終了時に送付用ZIPを保存します。設定の変更は再生開始時／Restart時に反映されます。", MessageType.None);
         EditorGUILayout.PropertyField(serializedObject.FindProperty("enableDebugControls"),
             new GUIContent("ゲームビューのデバッグ操作"));
 
