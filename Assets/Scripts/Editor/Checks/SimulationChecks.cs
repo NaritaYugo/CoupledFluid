@@ -37,6 +37,7 @@ public static class SimulationChecks
             Require(rejected, "Invalid grid settings were accepted.");
             CheckSweTimeStep();
             CheckFrameTimings();
+            CheckGpuTimingSummary();
 
             // 目標体積の初期値を確認し、不正な値は実行前に拒否する。
             var coupling = new OceanSimulationSettings();
@@ -73,6 +74,44 @@ public static class SimulationChecks
             Debug.Log("REIMU settings, snapshot and FFT migration checks passed.");
         }
         finally { UnityEngine.Object.DestroyImmediate(obj); }
+    }
+
+    // 未実行と未取得を区別し、区間の実行頻度を含めて平均する。
+    public static void CheckGpuTimingSummary()
+    {
+        var type = typeof(OceanSimulation).Assembly.GetType("FluidSimulation.SimulationGpuTimings", true);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var timings = Activator.CreateInstance(type, flags, null, new object[] { null }, null);
+        try
+        {
+            var times = (long[])type.GetField("latestTimes", flags).GetValue(timings);
+            var counts = (int[])type.GetField("latestCounts", flags).GetValue(timings);
+            var accumulate = type.GetMethod("AccumulateLatest", flags);
+            var take = type.GetMethod("TakeSummary", flags);
+            times[0] = 2000000; counts[0] = 1;
+            accumulate.Invoke(timings, null);
+            // FFTは未実行。古い時間が残っていても加算せず、SWEの複数呼出は合計6msとして扱う。
+            counts[0] = 0; times[1] = 6000000; counts[1] = 4;
+            accumulate.Invoke(timings, null);
+            Array.Clear(counts, 0, counts.Length);
+            accumulate.Invoke(timings, null); // 全項目未取得なので平均の分母へ入れない。
+            object summary = take.Invoke(timings, null);
+            var summaryType = summary.GetType();
+            var means = (double[])summaryType.GetField("means", flags).GetValue(summary);
+            var samples = (int[])summaryType.GetField("samples", flags).GetValue(summary);
+            Require((int)summaryType.GetField("frames", flags).GetValue(summary) == 2,
+                "GPU区間の取得フレーム数が不正です。");
+            Require(means[0] == 1 && means[1] == 3 && means[2] == 0 && samples[0] == 1 && samples[1] == 1,
+                "GPU区間の未実行・複数呼出・未取得を区別できていません。");
+            string header = (string)type.GetProperty("CsvHeader", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            string row = (string)summaryType.GetMethod("ToCsv", flags).Invoke(summary, null);
+            Require(header.Split(',').Length == row.Split(',').Length, "GPU区間CSVの列数が一致しません。");
+            summary = take.Invoke(timings, null);
+            means = (double[])summaryType.GetField("means", flags).GetValue(summary);
+            Require(double.IsNaN(means[0]) && (int)summaryType.GetField("frames", flags).GetValue(summary) == 0,
+                "GPU区間の集計値が次の窓へ残っています。");
+        }
+        finally { ((IDisposable)timings).Dispose(); }
     }
 
     // CFL数だけを変えた際の刻み・既存データの読み込みを確認する。

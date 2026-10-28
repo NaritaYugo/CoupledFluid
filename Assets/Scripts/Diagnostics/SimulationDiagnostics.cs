@@ -66,6 +66,7 @@ namespace FluidSimulation
             public bool focused;
             public float timeScale;
             public SimulationFrameTimings.Summary timings;
+            public SimulationGpuTimings.Summary gpuStages;
         }
 
         public void Initialize()
@@ -130,7 +131,8 @@ namespace FluidSimulation
                 m_ObservedWorldOffset = state.worldOffset;
                 m_Recording = new SimulationRecordingFile(SimulationRecordingFile.BuildDirectory);
                 m_DiagnosticsWriter = new StreamWriter(m_Recording.CsvPath, false) { AutoFlush = true };
-                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean");
+                m_DiagnosticsWriter.WriteLine("utc,elapsed_s,frame,frame_mean_ms,frame_p95_ms,frame_max_ms,simulation_rate,swe_substeps_mean,swe_volume_m3,particle_volume_m3,total_volume_m3,volume_change_m3,live_particles,occupied_apic_cells,raw_grid_div_abs_mean_per_s,pressure_rhs_abs_mean,rhs_nonzero_cells,world_offset_x,world_offset_z,grid_shifted,projected_grid_div_abs_mean_per_s,pressure_residual_abs_mean,pressure_residual_to_rhs_ratio,swe_solver_delta_m3,swe_sponge_delta_m3,swe_clamp_delta_m3,particle_outflow_loss_m3,condensed_particle_m3,condensation_swe_gain_m3,sublimated_swe_loss_m3,accounted_volume_change_m3,unexplained_volume_change_m3,pressure_solver,pressure_iterations,swe_measured_speed_mean_m_s,swe_predicted_speed_mean_m_s,swe_input_margin_mean_m_s,swe_sample_age_mean_s,active_apic_tiles,total_apic_tiles,physics_details,apic_grid_particles,ballistic_particles,above_apic_particles,below_apic_particles,window_frames,grid_shift_frames,window_wall_s,cpu_frame_mean_ms,gpu_frame_mean_ms,gpu_frame_p95_ms,cpu_main_thread_mean_ms,cpu_render_thread_mean_ms,cpu_present_wait_mean_ms,cpu_timing_samples,gpu_timing_samples,screen_width,screen_height,all_frames_focused,time_scale,swe_cfl_number,swe_predicted_courant_mean," + SimulationGpuTimings.CsvHeader);
+                state.gpuTimings.Start();
                 m_FrameTimings = new SimulationFrameTimings();
                 WriteRunInfo(m_Recording.InfoPath);
                 Debug.Log("REIMU 計測開始: " + m_Recording.CsvPath);
@@ -144,6 +146,7 @@ namespace FluidSimulation
                 m_Recording = null;
                 m_FrameTimings?.Dispose();
                 m_FrameTimings = null;
+                state.gpuTimings.Stop();
                 throw;
             }
         }
@@ -156,6 +159,7 @@ namespace FluidSimulation
             m_ObservedWorldOffset = state.worldOffset;
             bool warmedUp = Time.realtimeSinceStartupAsDouble - m_DiagnosticsStartedAt >= state.settings.Diagnostics.Warmup;
             m_FrameTimings.Capture(warmedUp);
+            state.gpuTimings.Capture(warmedUp && wallSeconds > 0);
             m_LastWallSeconds = wallSeconds;
             m_LastSimulatedSeconds = simulatedSeconds;
             m_LastSubsteps = sweSubsteps;
@@ -244,6 +248,7 @@ namespace FluidSimulation
             if ((!force && m_DiagnosticWallTime < state.settings.Diagnostics.Interval) || m_DiagnosticFrameTimes.Count == 0)
                 return;
 
+            using var gpuTiming = state.gpuTimings.Measure(SimulationGpuTimings.Stage.Diagnostics);
             try
             {
                 var frames = m_DiagnosticFrameTimes.ToArray();
@@ -271,7 +276,8 @@ namespace FluidSimulation
                     frames = frames.Length, shiftedFrames = m_ShiftedFrames,
                     screenWidth = Screen.width, screenHeight = Screen.height,
                     focused = m_AllFramesFocused, timeScale = Time.timeScale,
-                    timings = m_FrameTimings.TakeSummary()
+                    timings = m_FrameTimings.TakeSummary(),
+                    gpuStages = state.gpuTimings.TakeSummary()
                 };
 
                 if (PhysicsDetails) CapturePhysics();
@@ -464,7 +470,8 @@ namespace FluidSimulation
                 m_PendingWindow.focused ? "1" : "0",
                 CsvNumber(m_PendingWindow.timeScale),
                 CsvNumber(state.settings.Swe.CflNumber),
-                CsvNumber(m_PendingWindow.predictedCourant)
+                CsvNumber(m_PendingWindow.predictedCourant),
+                m_PendingWindow.gpuStages.ToCsv()
             }));
             m_Recording.Flush();
         }
@@ -477,10 +484,20 @@ namespace FluidSimulation
         [Serializable]
         private sealed class RunInfo
         {
-            public int schemaVersion = 4;
+            public int schemaVersion = 5;
             public string utc, unityVersion, scene, gpu, graphicsApi, cpu, quality;
             public string operatingSystem, applicationVersion, buildGuid;
             public bool editor, developmentBuild, frameTimingEnabled;
+            public bool gpuRecorderSupported;
+            public string gpuBreakdownStatus;
+            public SimulationGpuTimings.StageInfo[] gpuStages = SimulationGpuTimings.Stages;
+            public string gpuTimingNotes = "GPU Recorderは3フレーム遅延。返却された窓で集計するため同じ行の粒子数と厳密には同時でない。"
+                + "gpu_stage_framesは何らかの区間が取得できた観測フレーム数。各mean_msはその共通分母で平均し、未実行区間は0。"
+                + "各samplesはその区間のGPUサンプルが返ったフレーム数で、呼出回数ではない。"
+                + "全区間未取得ならmean_msは空欄。開始・ウォームアップ直後4フレームと停止直前の未返却分は含まない。"
+                + "非表示実行ではGPU時間が返らない環境があるため、計測中はゲーム画面を表示しておく。"
+                + "複数カメラはフレーム内の合計。transparentsには通常の透明物全体を含む。"
+                + "各区間は非重複だが、範囲外の描画や処理・GPU待機もあるため合計は全体GPU時間と一致しない。";
             public int systemMemoryMB, graphicsMemoryMB, screenWidth, screenHeight, vSyncCount, targetFrameRate;
             public float renderScale;
             public Vector2Int sweResolution;
@@ -504,6 +521,8 @@ namespace FluidSimulation
                 cpu = SystemInfo.processorType, quality = QualitySettings.names[QualitySettings.GetQualityLevel()],
                 editor = Application.isEditor, developmentBuild = Debug.isDebugBuild,
                 frameTimingEnabled = FrameTimingManager.IsFeatureEnabled(),
+                gpuRecorderSupported = SystemInfo.supportsGpuRecorder,
+                gpuBreakdownStatus = state.gpuTimings.Status,
                 systemMemoryMB = SystemInfo.systemMemorySize, graphicsMemoryMB = SystemInfo.graphicsMemorySize,
                 screenWidth = Screen.width, screenHeight = Screen.height,
                 vSyncCount = QualitySettings.vSyncCount, targetFrameRate = Application.targetFrameRate,
@@ -549,6 +568,7 @@ namespace FluidSimulation
                 m_DiagnosticEventsActive = false;
                 m_FrameTimings?.Dispose();
                 m_FrameTimings = null;
+                state.gpuTimings.Stop();
                 if (state.sweCS != null) state.sweCS.SetInt("_DiagnosticsEnabled", 0);
                 if (state.apicCS != null) state.apicCS.SetInt("_DiagnosticsEnabled", 0);
                 m_DiagnosticReadbackPending = false;

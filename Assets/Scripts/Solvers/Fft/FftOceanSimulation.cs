@@ -97,6 +97,7 @@ namespace FluidSimulation
         public void Tick(float time)
         {
             if (disposed) throw new ObjectDisposedException(nameof(FftOceanSimulation));
+            using (SimulationGpuTimings.MeasureFft(this))
             using (UpdateMarker.Auto()) {
                 for (int cascade = 0; cascade < settings.lodCount; cascade++)
                 {

@@ -42,7 +42,8 @@ internal sealed class ApicScreenSpaceParticles
         BufferHandle arguments = graph.CreateBuffer(new BufferDesc(8, sizeof(uint),
             GraphicsBuffer.Target.IndirectArguments) { name = "APIC SSFR particle draw arguments" });
 
-        using var builder = graph.AddComputePass<PassData>("APIC SSFR classify visible particles", out var data);
+        using var builder = graph.AddComputePass<PassData>("APIC SSFR classify visible particles", out var data,
+            state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrClassify));
         data.shader = state.apicCS;
         data.reset = state.apicKernels.ResetScreenParticles;
         data.classify = state.apicKernels.ClassifyScreenParticles;

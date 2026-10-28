@@ -101,16 +101,27 @@ namespace FluidSimulation
             // 連成の実行順には意味がある。新しい粒子は次のフレームで活動リストに入る。
             // 元のCompute Shaderの前提を保つため、このタイミングの変更は別のアルゴリズム変更として扱う。
             apic.BindWaves();
-            swe.ClearTransfers(tgSwe);
-            pressure.ClearGrid();
-            apic.ClearGrid(tgApic);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling)) swe.ClearTransfers(tgSwe);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicClear))
+            {
+                pressure.ClearGrid();
+                apic.ClearGrid(tgApic);
+            }
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicAdvect))
             using (AdvectMarker.Auto()) apic.Advect(tgParticles);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling))
             using (CondenseMarker.Auto()) coupling.Condense();
-            swe.ApplyTransfersAndInteraction(tgSwe, mouseActive);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling))
+                swe.ApplyTransfersAndInteraction(tgSwe, mouseActive);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Swe))
             using (SweMarker.Auto()) swe.Advance(tgSwe, subSteps);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling))
             using (SublimateMarker.Auto()) coupling.Sublimate(tgSwe);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicP2G))
             using (P2GMarker.Auto()) apic.BuildVelocityAndDivergence(tgApic);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressure))
             using (PressureMarker.Auto()) pressure.Solve();
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicG2P))
             using (G2PMarker.Auto()) apic.TransferToParticles();
 
             using (RenderingMarker.Auto()) renderer.Render();

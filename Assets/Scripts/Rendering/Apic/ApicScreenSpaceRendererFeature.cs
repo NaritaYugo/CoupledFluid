@@ -13,9 +13,12 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
     private Material material;
     private ScreenSpacePass pass;
     private OpaqueInputPass opaqueInputs;
+    private TransparentTimingPass transparentBegin, transparentEnd;
 
     public override void Create()
     {
+        transparentBegin = new TransparentTimingPass(true);
+        transparentEnd = new TransparentTimingPass(false);
         pass?.Dispose();
         pass = null;
         opaqueInputs = null;
@@ -36,12 +39,38 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
-        if (pass == null || OceanSurfaceRenderer.ActiveScreenSpace == null ||
-            !OceanSurfaceRenderer.ActiveScreenSpace.HasScreenSpaceParticles ||
-            renderingData.cameraData.cameraType != CameraType.Game)
-            return;
+        var surface = OceanSurfaceRenderer.ActiveScreenSpace;
+        if (surface == null || renderingData.cameraData.cameraType != CameraType.Game) return;
+        // 通常のメッシュ描画はURPへ任せたまま、その透明描画区間を囲む。
+        // APIC粒子がゼロでもSWE・FFTの時間を記録する。
+        if (surface.State.gpuTimings.Enabled)
+        {
+            renderer.EnqueuePass(transparentBegin);
+            renderer.EnqueuePass(transparentEnd);
+        }
+        if (pass == null || !surface.HasScreenSpaceParticles) return;
         renderer.EnqueuePass(opaqueInputs);
         renderer.EnqueuePass(pass);
+    }
+
+    private sealed class TransparentTimingPass : ScriptableRenderPass
+    {
+        private readonly bool begin;
+        internal TransparentTimingPass(bool begin)
+        {
+            this.begin = begin;
+            renderPassEvent = begin
+                ? (RenderPassEvent)((int)RenderPassEvent.BeforeRenderingTransparents - 1)
+                : RenderPassEvent.AfterRenderingTransparents;
+        }
+
+        public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
+        {
+            var timings = OceanSurfaceRenderer.ActiveScreenSpace?.State.gpuTimings;
+            var sampler = timings?.GetSampler(SimulationGpuTimings.Stage.Transparents);
+            if (begin) graph.BeginProfilingSampler(sampler);
+            else graph.EndProfilingSampler(sampler);
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -187,7 +216,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             TextureHandle backDepth = renderGraph.CreateTexture(backDesc);
             TextureHandle nearest = renderGraph.CreateTexture(zDesc);
 
-            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle depth", out var data))
+            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle depth", out var data,
+                state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrParticles)))
             {
                 data.material = material;
                 UseParticles(builder, data, particles, false);
@@ -201,7 +231,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
                     DrawParticles(d, context));
             }
 
-            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle thickness", out var data))
+            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR particle thickness", out var data,
+                state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrParticles)))
             {
                 data.material = material;
                 UseParticles(builder, data, particles, false);
@@ -249,11 +280,13 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             // 画面の配列化や動的解像度では従来の全画面パスを使用する。
             bool tiled = screenTiles != null && camera.cameraTargetDescriptor.dimension == TextureDimension.Tex2D
                 && !camera.cameraTargetDescriptor.useDynamicScale;
-            var work = tiled ? screenTiles.Build(renderGraph, particleDepth, width, height) : default;
+            var tileSampler = state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrTiles);
+            var filterSampler = state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrFilter);
+            var work = tiled ? screenTiles.Build(renderGraph, particleDepth, width, height, tileSampler) : default;
             AddBlit(renderGraph, "APIC SSFR horizontal blur", particleDepth, horizontal, 2, work,
-                0, thickness, horizontalBack, backDepth);
+                filterSampler, 0, thickness, horizontalBack, backDepth);
             AddBlit(renderGraph, "APIC SSFR vertical blur", horizontal, smoothed, 3, work,
-                DepthId, horizontalBack, smoothedBack);
+                filterSampler, DepthId, horizontalBack, smoothedBack);
 
             TextureHandle cameraColor = resources.activeColorTexture;
             var colorDesc = renderGraph.GetTextureDesc(cameraColor);
@@ -263,7 +296,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             colorDesc.msaaSamples = MSAASamples.None;
             TextureHandle composite = renderGraph.CreateTexture(colorDesc);
 
-            using (var builder = renderGraph.AddRasterRenderPass<BlitData>("APIC SSFR composite", out var data))
+            using (var builder = renderGraph.AddRasterRenderPass<BlitData>("APIC SSFR composite", out var data,
+                state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrComposite)))
             {
                 data.material = material;
                 data.source = cameraColor;
@@ -306,7 +340,8 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             };
             TextureHandle foamField = renderGraph.CreateTexture(foamDesc);
             // 低密集度の粒子だけを、密集度に応じた範囲へ滑らかに重ねる。
-            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR foam density", out var data))
+            using (var builder = renderGraph.AddRasterRenderPass<ParticleData>("APIC SSFR foam density", out var data,
+                state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrFoam)))
             {
                 data.material = material;
                 UseParticles(builder, data, particles, true);
@@ -327,8 +362,9 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
             }
 
             // 泡だけの領域も描画する。水面用の活動タイルとは別に、泡密度のある範囲を求める。
-            var foamWork = tiled ? screenTiles.Build(renderGraph, foamField, width, height) : default;
-            using (var builder = renderGraph.AddRasterRenderPass<BlitData>("APIC SSFR foam composite", out var data))
+            var foamWork = tiled ? screenTiles.Build(renderGraph, foamField, width, height, tileSampler) : default;
+            using (var builder = renderGraph.AddRasterRenderPass<BlitData>("APIC SSFR foam composite", out var data,
+                state.gpuTimings.GetSampler(SimulationGpuTimings.Stage.SsfrFoam)))
             {
                 data.material = material;
                 data.source = foamField;
@@ -354,11 +390,11 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         }
 
         private void AddBlit(RenderGraph graph, string name, TextureHandle source,
-            TextureHandle destination, int shaderPass, ApicScreenSpaceTiles.Work work, int globalId = 0,
+            TextureHandle destination, int shaderPass, ApicScreenSpaceTiles.Work work, ProfilingSampler sampler, int globalId = 0,
             TextureHandle additionalSource = default, TextureHandle filteredBackTarget = default,
             TextureHandle backSource = default)
         {
-            using var builder = graph.AddRasterRenderPass<BlitData>(name, out var data);
+            using var builder = graph.AddRasterRenderPass<BlitData>(name, out var data, sampler);
             data.material = material;
             data.source = source;
             data.shaderPass = shaderPass;

@@ -35,7 +35,7 @@ internal sealed class ApicScreenSpaceTiles
         finish = shader.FindKernel("FinishTiles");
     }
 
-    internal Work Build(RenderGraph graph, TextureHandle particleDepth, int width, int height)
+    internal Work Build(RenderGraph graph, TextureHandle particleDepth, int width, int height, ProfilingSampler sampler)
     {
         int columns = (width + 15) / 16;
         int rows = (height + 15) / 16;
@@ -56,7 +56,7 @@ internal sealed class ApicScreenSpaceTiles
         BufferHandle arguments = graph.CreateBuffer(new BufferDesc(4, sizeof(uint),
             GraphicsBuffer.Target.IndirectArguments) { name = "APIC SSFR tile draw arguments" });
 
-        using var builder = graph.AddComputePass<PassData>("APIC SSFR find screen tiles", out var data);
+        using var builder = graph.AddComputePass<PassData>("APIC SSFR find screen tiles", out var data, sampler);
         data.shader = shader; data.reset = reset; data.find = find; data.finish = finish;
         data.width = width; data.height = height; data.columns = columns; data.rows = rows;
         data.depth = particleDepth; data.tiles = tiles; data.mask = mask;

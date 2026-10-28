@@ -25,7 +25,10 @@ public class FftManager : MonoBehaviour, IOceanWaveField
     private void Update()
     {
         if (Time.deltaTime <= 0) return;
-        try { simulation?.Tick(Time.time); }
+        try
+        {
+            using (SimulationGpuTimings.MeasureFft(this)) simulation?.Tick(Time.time);
+        }
         catch (Exception error) { Debug.LogException(error, this); enabled = false; }
     }
     private void OnDisable() { simulation?.Dispose(); simulation = null; }

@@ -70,6 +70,7 @@ namespace FluidSimulation
 
         private void PrepareSurfaceDensity()
         {
+            using var timing = state.gpuTimings.Measure(SimulationGpuTimings.Stage.SurfaceDensity);
             // 水面・飛沫の描画で共用する密集度を、粒子ごとに一度だけ求める。
             int kernel = state.apicKernels.PrepareSurfaceDensity;
             var shader = state.apicCS;

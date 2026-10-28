@@ -17,6 +17,7 @@ namespace FluidSimulation
         public readonly Vector2Int sweGridRes;
         public readonly Vector3Int apicGridRes;
         public readonly IOceanWaveField fftOcean;
+        public readonly SimulationGpuTimings gpuTimings;
         public readonly LayerMask terrainLayer;
         public Vector2 worldOffset;
         public Texture2D terrainHeightMap;
@@ -28,6 +29,7 @@ namespace FluidSimulation
         {
             this.settings = settings;
             fftOcean = fft;
+            gpuTimings = new SimulationGpuTimings(fft);
             terrainLayer = terrain;
             dxSwe = 1f / settings.Domain.SweCellsPerMeter;
             dxApic = 1f / settings.Domain.ApicCellsPerMeter;
@@ -63,6 +65,7 @@ namespace FluidSimulation
         {
             if (disposed) return;
             disposed = true;
+            gpuTimings?.Dispose();
             textures?.Dispose();
             buffers?.Dispose();
             apicWork?.Dispose();
