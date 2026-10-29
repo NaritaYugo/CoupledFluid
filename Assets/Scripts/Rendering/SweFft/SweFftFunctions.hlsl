@@ -51,18 +51,22 @@ void GetFFTDisplacement_float(
 }
 
 void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, float CurrentGridSize, out float3 MorphedPos) {
-    float targetGridSize = CurrentGridSize * 4.0;
-    
     float2 localXZ = WorldPos.xz - ObjectPos.xz;
-    float2 snappedLocalXZ = round(localXZ / targetGridSize) * targetGridSize;
-    
-    float3 targetPos = float3(ObjectPos.x + snappedLocalXZ.x, WorldPos.y, ObjectPos.z + snappedLocalXZ.y);
-    
-    float dist = max(abs(localXZ.x), abs(localXZ.y));
-    float morphStart = (MeshSize * 0.5) * 0.8; 
-    float morphAlpha = saturate((dist - morphStart) / ((MeshSize * 0.5) - morphStart));
-    
-    MorphedPos = lerp(WorldPos, targetPos, morphAlpha);
+    // 頂点の整数格子番号と中心の移動を分ける。roundはメッシュ生成時の小数誤差だけを除く。
+    // ワールド原点に格子を固定し、同じ地点のFFTを移動のたびに別の位相で読み直さない。
+    float2 gridIndex = floor(ObjectPos.xz / CurrentGridSize) + round(localXZ / CurrentGridSize);
+    float2 gridPos = gridIndex * CurrentGridSize;
+
+    // 隣のLODは2倍の格子。floorを揃えると、中心が正負どちらへ動いても境界が一致する。
+    float2 coarsePos = floor(gridIndex * 0.5f) * (CurrentGridSize * 2.0f);
+    float2 relativePos = gridPos - ObjectPos.xz;
+    float radius = max(abs(relativePos.x), abs(relativePos.y));
+    // スナップで内側へ寄った境界頂点も、外周1セルでは必ず粗い格子へ接続する。
+    float morphEnd = MeshSize * 0.5f - CurrentGridSize;
+    float morphStart = min(MeshSize * 0.4f, morphEnd - CurrentGridSize);
+    float morphAlpha = saturate((radius - morphStart) / (morphEnd - morphStart));
+    float2 morphedXZ = lerp(gridPos, coarsePos, morphAlpha);
+    MorphedPos = float3(morphedXZ.x, WorldPos.y, morphedXZ.y);
 }
 
 float GetSweFftBlendWeight(float2 localPos, float domainSize, float cellSize) {

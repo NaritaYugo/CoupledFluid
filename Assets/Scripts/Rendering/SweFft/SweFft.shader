@@ -35,14 +35,15 @@ Shader "REIMU/SweFft"
         _CausticsAttenuation ("コースティクス：水中での減衰", Range(0, 1)) = 0.12
         _SkyReflectionTex ("環境：空テクスチャ", 2D) = "black" {}
         _HorizonFogColor ("環境：フォグの色", Color) = (0.45, 0.62, 0.68, 1)
+        _HorizonFogStart ("環境：フォグ開始距離 (m)", Float) = 100
+        _HorizonFogEnd ("環境：フォグ終了距離 (m)", Float) = 600
+        _HorizonFogStrength ("環境：フォグの強さ", Range(0, 1)) = 1
         _LodBlendDistance ("LOD：詳細を省き始める距離 (m)", Float) = 30
         _FullQualityDistance ("LOD：詳細を省く距離 (m)", Float) = 90
         _SweFftBlendWidth ("LOD：SWEとFFTの境界でのブレンド幅 (m)", Range(1, 16)) = 8
         [HideInInspector] _WaveFadeStart ("Wave Fade Start", Float) = 0
         [HideInInspector] _WaveFadeEnd ("Wave Fade End", Float) = 0
         [HideInInspector] _StaticHorizon ("Static Horizon", Float) = 0
-        [HideInInspector] _HorizonFogStart ("Horizon Fog Start", Float) = 0
-        [HideInInspector] _HorizonFogEnd ("Horizon Fog End", Float) = 0
     }
 
     SubShader
@@ -87,21 +88,32 @@ Shader "REIMU/SweFft"
                 DistantSurfaceData surface = GetDistantSurfaceData(worldPos, normalWS);
                 half4 color = half4(surface.scattering, 1);
                 color.rgb = lerp(color.rgb, surface.reflection.color, surface.reflection.weight);
-                color.rgb = lerp(color.rgb, _HorizonFogColor.rgb, surface.fog);
                 return color;
             }
 
             float4 Frag(Varyings input) : SV_Target
             {
                 float3 normalWS = normalize(input.normalWS);
-                float distantWeight = GetDistantWeight(input.positionWS);
+                float cameraDistance = distance(_WorldSpaceCameraPos, input.positionWS);
+                float fog = GetOceanFogWeight(cameraDistance);
+                // 完全に霧で隠れる画素では、水中の色や反射を求める必要がない。
+                [branch]
+                if (fog >= 1.0f)
+                    return float4(_HorizonFogColor.rgb, 1);
+
+                float distantWeight = GetDistantWeight(cameraDistance);
+                half4 color;
                 [branch]
                 if (distantWeight >= 1.0f)
-                    return ShadeDistantSurface(input.positionWS, normalWS);
-                half4 nearColor = ShadeSurface(input, normalWS);
-                if (distantWeight > 0.0f)
-                    return lerp(nearColor, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
-                return nearColor;
+                    color = ShadeDistantSurface(input.positionWS, normalWS);
+                else {
+                    color = ShadeSurface(input, normalWS);
+                    if (distantWeight > 0.0f)
+                        color = lerp(color, ShadeDistantSurface(input.positionWS, normalWS), distantWeight);
+                }
+                // LODのブレンド後に一度だけ適用し、詳細描画の水面にも同じ霧を掛ける。
+                color.rgb = lerp(color.rgb, _HorizonFogColor.rgb, fog);
+                return color;
             }
             ENDHLSL
         }

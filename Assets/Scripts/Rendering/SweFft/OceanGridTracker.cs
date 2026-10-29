@@ -22,13 +22,9 @@ public class OceanGridTracker : MonoBehaviour
     {
         if (target != null && gridGenerator != null)
         {
-            float step = gridGenerator.baseSize / gridGenerator.resolution;
-
-            // プレイヤーの位置をスナップ
-            float snappedX = Mathf.Round(target.position.x / step) * step;
-            float snappedZ = Mathf.Round(target.position.z / step) * step;
-
-            transform.position = new Vector3(snappedX, waterHeight, snappedZ);
+            // 格子へのスナップは各LODの頂点側で行う。中心は連続追従させ、
+            // スナップのたびに遠景の頂点位置やモーフ率が飛ぶことを防ぐ。
+            transform.position = new Vector3(target.position.x, waterHeight, target.position.z);
             transform.rotation = Quaternion.identity;
         }
     }

@@ -61,10 +61,11 @@ public class OceanGridGenerator : MonoBehaviour
 
     private void OnEnable()
     {
-        if (resolution < 2 || (resolution & 1) != 0 || resolution > 1024 || !(baseSize > 0) ||
+        // 4の倍数でリングの穴を格子に揃え、16分割以上で内外周の遷移帯を確保する。
+        if (resolution < 16 || resolution % 4 != 0 || resolution > 1024 || !(baseSize > 0) ||
             !float.IsFinite(baseSize) || !float.IsFinite(horizonSize) || horizonSize <= baseSize * 4f)
         {
-            Debug.LogError("Ocean grid resolution must be even and 2–1024; the horizon size must exceed the outer FFT mesh size.", this);
+            Debug.LogError("海面メッシュの分割数は16〜1024の4の倍数にし、水平線のサイズは外周FFTメッシュより大きくしてください。", this);
             enabled = false;
             return;
         }
@@ -145,8 +146,6 @@ public class OceanGridGenerator : MonoBehaviour
         block.SetFloat("_MeshSize", baseSize * 4f);
         block.SetFloat("_CurrentGridSize", baseSize * 4f / resolution);
         block.SetFloat("_StaticHorizon", 1f);
-        block.SetFloat("_HorizonFogStart", innerRadius);
-        block.SetFloat("_HorizonFogEnd", Mathf.Lerp(innerRadius, outerRadius, 0.75f));
         renderer.SetPropertyBlock(block);
     }
 

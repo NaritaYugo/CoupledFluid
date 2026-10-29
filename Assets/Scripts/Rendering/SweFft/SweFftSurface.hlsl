@@ -12,7 +12,7 @@ float4 _WorldOffset;
 float _FullQualityDistance, _LodBlendDistance;
 float _NormalSampleDistance;
 float _WaveFadeStart, _WaveFadeEnd, _StaticHorizon;
-float _HorizonFogStart, _HorizonFogEnd;
+float _HorizonFogStart, _HorizonFogEnd, _HorizonFogStrength;
 float4 _HorizonFogColor;
 
 struct Attributes {
@@ -34,7 +34,11 @@ float3 GetSurfacePosition(float3 samplePos, float3 gridCenter) {
     if (_WaveFadeEnd > _WaveFadeStart) {
         float2 relativePos = samplePos.xz - gridCenter.xz;
         float radius = max(abs(relativePos.x), abs(relativePos.y));
-        float fade = smoothstep(_WaveFadeStart, _WaveFadeEnd, radius);
+        // 外周は格子スナップで最大2セル内側へ動く。その手前で波を消し、水平線リングと高さを揃える。
+        float fadeEnd = _WaveFadeEnd - 2.0f * _CurrentGridSize;
+        // 内周側には隣のFFTリングの波を残す。内周もスナップで1セル分ずれる。
+        float fadeStart = max(_WaveFadeStart, _WaveFadeEnd * 0.5f + _CurrentGridSize);
+        float fade = smoothstep(fadeStart, fadeEnd, radius);
         displacedPos = lerp(displacedPos, samplePos, fade);
     }
     return displacedPos;
@@ -88,28 +92,22 @@ SkyReflection GetSkyReflection(float3 worldPos, float3 normalWS, float foamCover
 struct DistantSurfaceData {
     float3 scattering;
     SkyReflection reflection;
-    float fog;
 };
 
 DistantSurfaceData GetDistantSurfaceData(float3 worldPos, float3 normalWS) {
     DistantSurfaceData result = (DistantSurfaceData)0;
-    if (_HorizonFogEnd > _HorizonFogStart)
-    {
-        float2 relativePos = worldPos.xz - TransformObjectToWorld(float3(0, 0, 0)).xz;
-        float radius = max(abs(relativePos.x), abs(relativePos.y));
-        result.fog = smoothstep(_HorizonFogStart, _HorizonFogEnd, radius);
-    }
-    [branch]
-    if (result.fog < 1.0f)
-    {
-        result.scattering = EvaluateDistantWaterScattering();
-        result.reflection = GetSkyReflection(worldPos, normalWS, 0.0f);
-    }
+    result.scattering = EvaluateDistantWaterScattering();
+    result.reflection = GetSkyReflection(worldPos, normalWS, 0.0f);
     return result;
 }
 
-float GetDistantWeight(float3 worldPos) {
-    float cameraDistance = distance(_WorldSpaceCameraPos, worldPos);
+float GetOceanFogWeight(float cameraDistance) {
+    // 同距離をsmoothstepへ渡すと分母が0になる。開始・終了が逆の場合も霧を無効にする。
+    if (_HorizonFogEnd <= _HorizonFogStart || _HorizonFogStrength <= 0.0f) return 0.0f;
+    return smoothstep(_HorizonFogStart, _HorizonFogEnd, cameraDistance) * saturate(_HorizonFogStrength);
+}
+
+float GetDistantWeight(float cameraDistance) {
     // ブレンド距離0でも、LODの割合の計算で0除算を起こさない
     float blendWidth = max(_LodBlendDistance, 0.001);
     return saturate((cameraDistance - _FullQualityDistance) / blendWidth);

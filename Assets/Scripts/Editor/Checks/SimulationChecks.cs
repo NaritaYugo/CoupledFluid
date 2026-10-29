@@ -428,7 +428,7 @@ public static class SimulationChecks
         try
         {
             var grid = obj.AddComponent<OceanGridGenerator>();
-            grid.resolution = 8;
+            grid.resolution = 16;
             var fft = obj.AddComponent<FftManager>();
             Set(fft, "settingsVersion", 1);
             Set(fft, "settings", new FftOceanSettings { resolution = 8 });

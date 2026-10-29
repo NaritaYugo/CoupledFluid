@@ -128,6 +128,7 @@ namespace FluidSimulation
             RenderTexture rt = new RenderTexture(size, size, 0, format);
             rt.enableRandomWrite = true;
             rt.wrapMode = TextureWrapMode.Repeat;
+            rt.filterMode = FilterMode.Bilinear;
             if (!rt.Create())
             {
                 UnityEngine.Object.Destroy(rt);
