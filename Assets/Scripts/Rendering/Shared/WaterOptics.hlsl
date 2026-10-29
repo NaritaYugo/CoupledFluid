@@ -10,7 +10,7 @@ float _ReflectionStrength;
 float3 _WaterAbsorptionCoefficient;
 float3 _WaterScatteringCoefficient;
 // 従来の反射用パノラマに合わせた固定の回転角。表示中の空の回転は別途C#から渡す
-static const float WATER_SKY_REFLECTION_ROTATION = 95.0f;
+static const float WATER_SKY_REFLECTION_ROTATION = 0.0f;
 TEXTURE2D(_SkyReflectionTex);
 SAMPLER(sampler_SkyReflectionTex);
 float4 _SkyReflectionTex_TexelSize;

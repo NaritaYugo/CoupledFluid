@@ -32,27 +32,37 @@ namespace FluidSimulation
         public void Solve()
         {
             var shader = state.apicCS;
-            int classify = state.apicKernels.ClassifyPressureCells, build = state.apicKernels.BuildPressureMatrix;
-            shader.SetTexture(classify, "_ApicCellMassRead", state.textures.cellMass);
-            shader.SetTexture(classify, "TerrainHeightMap", state.terrainHeightMap);
-            shader.SetTexture(classify, "_PressureCellType", state.textures.pressureCellType);
-            state.apicWork.Dispatch(shader, classify);
-            shader.SetTexture(build, "_PressureCellTypeRead", state.textures.pressureCellType);
-            shader.SetTexture(build, "_PressureCoefficients", matrix.Coefficients);
-            shader.SetTexture(build, "_ApicDivergence", state.textures.divergence);
             var settings = state.settings.Pressure;
-            shader.SetFloat("_PressureDiagonalShift", settings.DiagonalShift);
-            state.apicWork.Dispatch(shader, build);
-            solver.Solve(matrix, state.textures.pressure, state.textures.divergence, settings.Iterations,
-                settings.Method, settings.RelativeTolerance, settings.AbsoluteTolerance, settings.JacobiRelaxation);
+            int classify = state.apicKernels.ClassifyPressureCells, build = state.apicKernels.BuildPressureMatrix;
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressureBuild))
+            {
+                shader.SetTexture(classify, "_ApicCellMassRead", state.textures.cellMass);
+                shader.SetTexture(classify, "TerrainHeightMap", state.terrainHeightMap);
+                shader.SetTexture(classify, "_PressureCellType", state.textures.pressureCellType);
+                state.apicWork.Dispatch(shader, classify);
+                shader.SetTexture(build, "_PressureCellTypeRead", state.textures.pressureCellType);
+                shader.SetTexture(build, "_PressureCoefficients", matrix.Coefficients);
+                shader.SetTexture(build, "_ApicDivergence", state.textures.divergence);
+                shader.SetFloat("_PressureDiagonalShift", settings.DiagonalShift);
+                state.apicWork.Dispatch(shader, build);
+            }
 
-            int project = state.apicKernels.ProjectFaces;
-            shader.SetTexture(project, "_ApicXVelocity", state.textures.xVelocity);
-            shader.SetTexture(project, "_ApicYVelocity", state.textures.yVelocity);
-            shader.SetTexture(project, "_ApicZVelocity", state.textures.zVelocity);
-            shader.SetTexture(project, "_PressureCellTypeRead", state.textures.pressureCellType);
-            shader.SetTexture(project, "_ApicPressureRead", state.textures.pressure);
-            state.apicWork.Dispatch(shader, project);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressureIterate))
+            {
+                solver.Solve(matrix, state.textures.pressure, state.textures.divergence, settings.Iterations,
+                    settings.Method, settings.RelativeTolerance, settings.AbsoluteTolerance, settings.JacobiRelaxation);
+            }
+
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressureProject))
+            {
+                int project = state.apicKernels.ProjectFaces;
+                shader.SetTexture(project, "_ApicXVelocity", state.textures.xVelocity);
+                shader.SetTexture(project, "_ApicYVelocity", state.textures.yVelocity);
+                shader.SetTexture(project, "_ApicZVelocity", state.textures.zVelocity);
+                shader.SetTexture(project, "_PressureCellTypeRead", state.textures.pressureCellType);
+                shader.SetTexture(project, "_ApicPressureRead", state.textures.pressure);
+                state.apicWork.Dispatch(shader, project);
+            }
         }
         public void Dispose()
         {

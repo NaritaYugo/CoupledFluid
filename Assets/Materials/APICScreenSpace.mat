@@ -43,15 +43,15 @@ Material:
     - _FoamBrightness: 1.8
     - _SSFRDensityThreshold: 0.371
     - _SSFRFoamConnectionScale: 0.486
-    - _SSFRFoamLightingStrength: 0.6
+    - _SSFRFoamLightingStrength: 0.629
     - _SSFROpacity: 1
     - _SSFRReflectionScale: 0.3
     - _SSFRSeamBlendWidth: 0.4
-    - _SSFRSprayRadiusScale: 0.01
+    - _SSFRSprayRadiusScale: 0.069
     - _SSFRSweFullAngle: 3.6
     - _SSFRSweZeroAngle: 12.2
     m_Colors:
-    - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
-    - _SSFRReflectionColor: {r: 0, g: 1, b: 0.70259523, a: 1}
+    - _FoamColor: {r: 0.88993704, g: 0.9795232, b: 1, a: 1}
+    - _SSFRReflectionColor: {r: 0, g: 0.43567896, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

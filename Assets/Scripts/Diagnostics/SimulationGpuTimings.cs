@@ -15,15 +15,17 @@ namespace FluidSimulation
         {
             Fft, Swe, ApicClear, ApicAdvect, ApicP2G, ApicPressure, ApicG2P,
             Coupling, SurfaceDensity, SsfrClassify, SsfrParticles, SsfrTiles,
-            SsfrFilter, SsfrComposite, SsfrFoam, Transparents, Diagnostics
+            SsfrFilter, SsfrComposite, SsfrFoam, Transparents, Diagnostics,
+            ApicActiveList, ApicParticleAdvect, ApicScatter, ApicTileBuild,
+            ApicGridVelocity, ApicPressureBuild, ApicPressureIterate, ApicPressureProject
         }
 
         [Serializable]
         internal sealed class StageInfo
         {
-            public string column, description;
-            internal StageInfo(string column, string description)
-            { this.column = column; this.description = description; }
+            public string column, description, parent;
+            internal StageInfo(string column, string description, string parent = "")
+            { this.column = column; this.description = description; this.parent = parent; }
         }
 
         internal static readonly StageInfo[] Stages =
@@ -44,7 +46,15 @@ namespace FluidSimulation
             new("ssfr_composite", "水塊の屈折・吸収・散乱・反射と背景合成"),
             new("ssfr_foam", "泡密度描画と泡合成の合計"),
             new("transparents", "SWE・FFTを含む通常の透明描画全体。他の透明物も含む"),
-            new("diagnostics", "粒子数集計・物理量集計など計測自身のGPU処理")
+            new("diagnostics", "粒子数集計・物理量集計など計測自身のGPU処理"),
+            new("apic_active_list", "全粒子スロットの活動一覧作成・間接引数の更新", "apic_advect"),
+            new("apic_particle_advect", "活動一覧の粒子移流・衝突処理", "apic_advect"),
+            new("apic_scatter", "粒子から格子への質量・運動量の転写のみ", "apic_p2g"),
+            new("apic_tile_build", "タイル印の全走査・活動一覧と間接引数の更新", "apic_p2g"),
+            new("apic_grid_velocity", "活動格子の速度正規化・発散", "apic_p2g"),
+            new("apic_pressure_build", "圧力セル分類・行列構築", "apic_pressure"),
+            new("apic_pressure_iterate", "PCG/Jacobiの初期化・反復・最終残差計算", "apic_pressure"),
+            new("apic_pressure_project", "圧力勾配による格子速度修正", "apic_pressure")
         };
 
         internal struct Summary

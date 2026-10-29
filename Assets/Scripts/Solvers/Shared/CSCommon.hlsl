@@ -32,6 +32,9 @@ struct ApicParticle {
 static const float GRAVITY = 9.8;
 static const float H_MIN = 0.001;
 static const float ATOMIC_SCALE = 10000.0;
+// 軽い粒子の小さい運動量が0に丸められるのを抑えるため、運動量だけ細かく刻む。
+// 質量・SWEの移送量とは倍率を分ける。int32の運動量の表現範囲は従来の1/64になる。
+static const float APIC_MOMENTUM_SCALE = ATOMIC_SCALE * 64.0;
 
 // セルタイプ
 static const int AIR = 0;

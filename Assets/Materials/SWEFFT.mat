@@ -48,17 +48,17 @@ Material:
     m_Floats:
     - _CausticsAttenuation: 0.12
     - _CausticsDistortion: 1
-    - _CausticsFoamShadow: 0.494
+    - _CausticsFoamShadow: 0.261
     - _CausticsFocusDepth: 2
     - _CausticsIntensity: 0.7
     - _CausticsTexSize: 8.21
     - _CausticsWaveFocus: 0.75
     - _CurrentGridSize: 0.78125
-    - _Density: 0.1
+    - _Density: 0.04
     - _FoamBrightness: 1.5
     - _FoamIntensity: 0.957
     - _FoamInteriorContrast: 0.279
-    - _FoamLightingStrength: 0.8
+    - _FoamLightingStrength: 0.866
     - _FoamNoiseScale: 3.3
     - _FoamNoiseStrength: 0.191
     - _FullQualityDistance: 90
@@ -68,8 +68,8 @@ Material:
     - _MeshSize: 150
     - _NormalSampleDistance: 0.1
     - _ReflectionStrength: 1
-    - _ScatteringAnisotropy: 0.81
-    - _SingleScattering: 0.1
+    - _ScatteringAnisotropy: 0.44
+    - _SingleScattering: 0.005
     - _Size0: 20
     - _Size1: 80
     - _Size2: 320
@@ -80,10 +80,10 @@ Material:
     - _WaveFadeStart: 0
     - _dxSwe: 0.5
     m_Colors:
-    - _AbsorptionColor: {r: 1, g: 0.13506669, b: 0.07843137, a: 1}
+    - _AbsorptionColor: {r: 0.9748427, g: 0.27072567, b: 0.1379493, a: 1}
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
-    - _HorizonFogColor: {r: 0, g: 0.52704483, b: 0.93962264, a: 1}
-    - _WaterColor: {r: 0.07450978, g: 0.7294118, b: 0.5946554, a: 1}
+    - _HorizonFogColor: {r: 0, g: 0.090011775, b: 0.7529412, a: 1}
+    - _WaterColor: {r: 0.1992404, g: 0.91823894, b: 0.6605632, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

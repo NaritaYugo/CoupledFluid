@@ -221,7 +221,7 @@ void P2G (uint3 id : SV_DispatchThreadID) {
         _ApicXMomentum, _ApicYMomentum, _ApicZMomentum,
         _ApicXWeight, _ApicYWeight, _ApicZWeight, (int3)_ApicGridRes
     };
-    faces.Add(gridPosition, p.mass, p.velocity, p.c1, p.c2, p.c3, ATOMIC_SCALE);
+    faces.Add(gridPosition, p.mass, p.velocity, p.c1, p.c2, p.c3, ATOMIC_SCALE, APIC_MOMENTUM_SCALE);
 #if defined(GRID_WORK_ACTIVE)
     MarkActiveGrid(gridPosition);
 #endif
@@ -232,8 +232,8 @@ void NormalizeVel (uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uin
     id = GridDispatchCell(id, group, local);
     int3 cells = (int3)_ApicGridRes;
 
-    Texture3D<float> ApicWeightReads[3] = {_ApicXWeightRead, _ApicYWeightRead, _ApicZWeightRead};
-    Texture3D<float> ApicMomentumReads[3] = {_ApicXMomentumRead, _ApicYMomentumRead, _ApicZMomentumRead};
+    Texture3D<int> ApicWeightReads[3] = {_ApicXWeightRead, _ApicYWeightRead, _ApicZWeightRead};
+    Texture3D<int> ApicMomentumReads[3] = {_ApicXMomentumRead, _ApicYMomentumRead, _ApicZMomentumRead};
     RWTexture3D<float> ApicVelocities[3] = {_ApicXVelocity, _ApicYVelocity, _ApicZVelocity};
 
     [unroll]
@@ -251,7 +251,8 @@ void NormalizeVel (uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uin
 
             if (!blocked && weight > 0) {
                 float mom = (float)ApicMomentumReads[x].Load(int4(id, 0));
-                ApicVelocities[x][id] = mom / weight;
+                // 運動量と重みの整数化倍率を戻してから速度にする。
+                ApicVelocities[x][id] = (mom / weight) * (ATOMIC_SCALE / APIC_MOMENTUM_SCALE);
             } else {
                 ApicVelocities[x][id] = 0;
             }

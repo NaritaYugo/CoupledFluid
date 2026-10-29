@@ -15,7 +15,7 @@ RenderSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 10
   m_Fog: 0
-  m_FogColor: {r: 0.5241936, g: 0.8934152, b: 0.9547169, a: 1}
+  m_FogColor: {r: 0, g: 0.504414, b: 0.5849056, a: 1}
   m_FogMode: 3
   m_FogDensity: 0.01
   m_LinearFogStart: 0
@@ -25,7 +25,7 @@ RenderSettings:
   m_AmbientGroundColor: {r: 0.047, g: 0.043, b: 0.035, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 0
-  m_SubtractiveShadowColor: {r: 0, g: 0.4192, b: 0.4943396, a: 1}
+  m_SubtractiveShadowColor: {r: 0, g: 0.3626514, b: 0.4509804, a: 1}
   m_SkyboxMaterial: {fileID: 2100000, guid: d3934742e9758cb479f572f9849b07ae, type: 2}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
@@ -509,7 +509,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FFTOcean
   settings:
-    resolution: 16
+    resolution: 32
     lodCount: 3
     domainSizes:
     - 20
@@ -518,7 +518,7 @@ MonoBehaviour:
     windSpeed: 12
     windDirection: 0
     fetch: 3000
-    peakEnhancement: 2.9
+    peakEnhancement: 2
     spreadStrength: 2
     lodAmplitudes:
     - 0.5
@@ -555,7 +555,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::OceanGridGenerator
   oceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
   resolution: 192
-  baseSize: 100
+  baseSize: 500
   horizonSize: 4000
 --- !u!4 &607178135
 Transform:
@@ -623,11 +623,11 @@ MonoBehaviour:
       TargetParticleVolume: 0.02
       MaxSublimationParticlesPerCell: 1024
     Interaction:
-      Radius: 5
+      Radius: 3
       Force: 3
     Surface:
-      ParticleRadius: 0.4
-      ScreenSpaceBlurRadius: 3.06
+      ParticleRadius: 0.3
+      ScreenSpaceBlurRadius: 3.89
     Diagnostics:
       Record: 0
       PhysicsDetails: 0
@@ -975,6 +975,55 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 180, z: 0}
+--- !u!1 &1833456303
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1833456305}
+  - component: {fileID: 1833456304}
+  m_Layer: 0
+  m_Name: Global Volume
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1833456304
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1833456303}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.Volume
+  m_IsGlobal: 1
+  priority: 0
+  blendDistance: 0
+  weight: 1
+  sharedProfile: {fileID: 11400000, guid: c6926e63e7876924dac7d23e2e0d363e, type: 2}
+--- !u!4 &1833456305
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1833456303}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -2040.0186, y: 1278.7231, z: 427.63898}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -986,3 +1035,4 @@ SceneRoots:
   - {fileID: 1183562802}
   - {fileID: 509880281}
   - {fileID: 913403861}
+  - {fileID: 1833456305}

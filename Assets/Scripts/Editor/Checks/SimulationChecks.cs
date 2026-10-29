@@ -216,10 +216,12 @@ public static class SimulationChecks
             settings.Domain.ParticleCapacity = 64;
             settings.Pressure.Iterations = 2;
             var shaders = LoadShaders();
+            CheckWorkloadCounters(shaders.Diagnostics);
             CheckParticleDrawArgs(shaders.Apic);
             CheckComponentLifecycle(settings, shaders);
             using (var fft = new FftOceanSimulation(new FftOceanSettings { resolution = 8 }, shaders.Fft))
             {
+                CheckSmallParticleTransfer(shaders, fft);
                 // 二つのセッションはシェーダーアセットを共有するが、実行状態とバッファは別々に持つ
                 using (var first = new OceanSimulation(settings, shaders, fft, 0, Vector3.zero, null, null, null))
                 using (var second = new OceanSimulation(settings, shaders, fft, 0, Vector3.right * 50, null, null, null))
@@ -251,6 +253,147 @@ public static class SimulationChecks
         }
         catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); }
         finally { Application.logMessageReceived -= onLog; }
+    }
+
+    // 高FPSで軽い粒子の重力速度が整数化で0へ戻る不具合を確認する。
+    private static void CheckSmallParticleTransfer(OceanComputeShaders shaders, IOceanWaveField fft)
+    {
+        var settings = new OceanSimulationSettings();
+        settings.Domain.Length = new Vector3Int(8, 8, 8);
+        settings.Domain.SweCellsPerMeter = settings.Domain.ApicCellsPerMeter = 1;
+        settings.Domain.ParticleCapacity = 64;
+        using var simulation = new OceanSimulation(settings, shaders, fft, 0, Vector3.zero, null, null, null);
+        object state = Get<object>(simulation, "state"), apic = Get<object>(simulation, "apic");
+        var shader = Get<ComputeShader>(state, "apicCS");
+        var particles = Get<ComputeBuffer>(Get<object>(state, "buffers"), "apicParticle");
+        var offset = Get<Vector2>(state, "worldOffset");
+        var oldTerrain = Get<Texture2D>(state, "terrainHeightMap");
+        var terrain = new Texture2D(oldTerrain.width, oldTerrain.height, TextureFormat.RFloat, false, true);
+        var ground = new float[terrain.width * terrain.height];
+        Array.Fill(ground, -100f);
+        terrain.SetPixelData(ground, 0); terrain.Apply(false, true);
+        state.GetType().GetField("terrainHeightMap").SetValue(state, terrain);
+        UnityEngine.Object.Destroy(oldTerrain);
+        shader.SetVector("_WorldOffset", offset);
+        apic.GetType().GetMethod("BindWaves").Invoke(apic, null);
+        foreach (float mass in new[] { 0.0008f, 0.002f, 0.02f })
+        foreach (float dt in new[] { 1f / 300f, 1f / 30f })
+        {
+            var input = new ApicParticle[64];
+            input[0].mass = mass;
+            input[0].position = new Vector3(offset.x + 4.5f, offset.y + 4.5f, 4.5f - 8f / 3f);
+            particles.SetData(input);
+            shader.SetFloat("_dtApic", dt);
+            apic.GetType().GetMethod("ClearGrid").Invoke(apic, new object[] { Vector3Int.one });
+            apic.GetType().GetMethod("Advect").Invoke(apic, new object[] { 1 });
+            apic.GetType().GetMethod("BuildVelocityAndDivergence").Invoke(apic, new object[] { Vector3Int.one });
+            apic.GetType().GetMethod("TransferToParticles").Invoke(apic, null);
+            particles.GetData(input);
+            float expected = -9.8f * dt, actual = input[0].velocity.z;
+            Require(actual < expected * 0.5f && Mathf.Abs(actual - expected) < Mathf.Abs(expected) * 0.05f + 0.002f,
+                $"P2G/G2Pで小さい落下速度を失いました: mass={mass}, dt={dt}, expected={expected}, actual={actual}");
+        }
+        // 圧力・凝縮を含む通常の更新でも、空中の粒子が落下を続けることを確認する。
+        foreach (int fps in new[] { 30, 300 })
+        {
+            var input = new ApicParticle[64];
+            input[0].mass = 0.0008f;
+            input[0].position = new Vector3(0.5f, 0.5f, 4);
+            particles.SetData(input);
+            for (int step = 0; step < fps / 5; step++)
+                simulation.Tick(1f / fps, 1f / fps, Vector3.zero, default);
+            particles.GetData(input);
+            Require(input[0].mass > 0 && input[0].position.z < 3.95f && input[0].velocity.z < -0.4f,
+                $"通常のAPIC更新で軽い粒子が空中に留まりました: fps={fps}, z={input[0].position.z}, vz={input[0].velocity.z}");
+        }
+        Debug.Log("軽い粒子の移流・P2G・正規化・G2Pを30/300FPS相当で確認しました。");
+    }
+
+    private static void CheckWorkloadCounters(ComputeShader asset)
+    {
+        var shader = UnityEngine.Object.Instantiate(asset);
+        using var particles = new ComputeBuffer(130, System.Runtime.InteropServices.Marshal.SizeOf<ApicParticle>());
+        using var list = new ComputeBuffer(130, sizeof(uint));
+        using var count = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
+        using var tiles = new ComputeBuffer(7, sizeof(uint));
+        using var partials = new ComputeBuffer(3, sizeof(uint) * 2);
+        using var stats = new ComputeBuffer(6, sizeof(uint) * 4);
+        using var output = new ComputeBuffer(5, sizeof(uint) * 4);
+        try
+        {
+            int begin = shader.FindKernel("BeginWorkload"), sum = shader.FindKernel("CountWorkloadParticles");
+            int finish = shader.FindKernel("FinishWorkload"), snapshot = shader.FindKernel("SnapshotWorkload");
+            foreach (int kernel in new[] { begin, finish, snapshot }) shader.SetBuffer(kernel, "_WorkloadStats", stats);
+            foreach (int kernel in new[] { begin, finish }) shader.SetBuffer(kernel, "_GridWorkArgsRead", tiles);
+            foreach (int kernel in new[] { sum, finish })
+            {
+                shader.SetBuffer(kernel, "_WorkloadPartials", partials);
+                shader.SetBuffer(kernel, "_WorkloadParticleCount", count);
+            }
+            shader.SetBuffer(sum, "_Particles", particles);
+            shader.SetBuffer(sum, "_WorkloadParticleList", list);
+            shader.SetBuffer(snapshot, "_Partials", output);
+            shader.SetInts("_ApicGridRes", 8, 8, 16);
+            shader.SetFloat("_dxApic", 1);
+            shader.SetVector("_WorldOffset", Vector4.zero);
+            shader.SetInt("_WorkloadOutputOffset", 0);
+            shader.SetInt("_WorkloadFirstClear", 0);
+            var data = new ApicParticle[130];
+            var indices = new uint[130];
+            for (int i = 0; i < data.Length; i++)
+            {
+                data[i].mass = 1; data[i].position = new Vector3(4, 4, 1); indices[i] = (uint)i;
+            }
+            data[0].mass = 0;
+            data[1].position.x = -1;
+            data[64].position.z = 20;
+            data[129].position.z = -20;
+            particles.SetData(data); list.SetData(indices); stats.SetData(new uint[24]);
+            count.SetData(new uint[] { 130 });
+            tiles.SetData(new uint[] { 0, 0, 0, 0, 0, 0, 7 });
+            shader.Dispatch(begin, 1, 1, 1);
+            shader.Dispatch(sum, 3, 1, 1);
+            tiles.SetData(new uint[] { 0, 0, 0, 0, 0, 0, 11 });
+            shader.SetInt("_WorkloadPaused", 0);
+            shader.Dispatch(finish, 1, 1, 1);
+            // 空になった次のフレームでは、古い部分和を使わず0件として加算する。
+            count.SetData(new uint[] { 0 });
+            shader.Dispatch(begin, 1, 1, 1);
+            tiles.SetData(new uint[7]);
+            shader.Dispatch(finish, 1, 1, 1);
+            // 一時停止中は前の一覧が残っていても処理件数を0とする。
+            count.SetData(new uint[] { 130 });
+            shader.SetInt("_WorkloadPaused", 1);
+            shader.Dispatch(finish, 1, 1, 1);
+            shader.Dispatch(snapshot, 1, 1, 1);
+            var request = UnityEngine.Rendering.AsyncGPUReadback.Request(output);
+            request.WaitForCompletion();
+            Require(!request.hasError, "仕事量の読み戻しに失敗しました。");
+            var raw = request.GetData<uint>();
+            uint[] totals = { 130, 126, 3, 11, 18 }, maxima = { 130, 126, 3, 11, 11 };
+            for (int i = 0; i < 5; i++)
+                Require(raw[i * 4] == totals[i] && raw[i * 4 + 1] == 0 &&
+                    raw[i * 4 + 2] == maxima[i] && raw[i * 4 + 3] == 3,
+                    "仕事量の合計・最大値・フレーム数が一致しません: " + i);
+            // 次の窓へ前の窓の値を持ち越さない。
+            shader.Dispatch(snapshot, 1, 1, 1);
+            request = UnityEngine.Rendering.AsyncGPUReadback.Request(output);
+            request.WaitForCompletion();
+            raw = request.GetData<uint>();
+            for (int i = 0; i < raw.Length; i++) Require(raw[i] == 0, "仕事量が次の窓に残っています。");
+            var carry = new uint[24]; carry[0] = uint.MaxValue - 5; carry[1] = 2;
+            stats.SetData(carry);
+            shader.SetInt("_WorkloadPaused", 0);
+            shader.Dispatch(sum, 3, 1, 1);
+            shader.Dispatch(finish, 1, 1, 1);
+            shader.Dispatch(snapshot, 1, 1, 1);
+            request = UnityEngine.Rendering.AsyncGPUReadback.Request(output);
+            request.WaitForCompletion();
+            raw = request.GetData<uint>();
+            Require(raw[0] == 124 && raw[1] == 3, "仕事量の合計が32bitで桁あふれしました。");
+            Debug.Log("仕事量集計のGPUチェックに成功しました（複数グループ・領域外・消滅・空・停止・窓リセット・桁上がり）。");
+        }
+        finally { UnityEngine.Object.Destroy(shader); }
     }
 
     private static void CheckParticleDrawArgs(ComputeShader asset)

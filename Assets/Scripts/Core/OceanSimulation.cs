@@ -64,6 +64,7 @@ namespace FluidSimulation
             if (deltaTime <= 0)
             {
                 diagnostics.RecordFrame(wallDeltaTime, 0, 0, swe.TimeStep);
+                diagnostics.FinishWorkload(true);
                 renderer.Render(false);
                 diagnostics.Capture();
                 return;
@@ -102,6 +103,7 @@ namespace FluidSimulation
             // 元のCompute Shaderの前提を保つため、このタイミングの変更は別のアルゴリズム変更として扱う。
             apic.BindWaves();
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling)) swe.ClearTransfers(tgSwe);
+            diagnostics.BeginWorkload(!apic.GridInitialized);
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicClear))
             {
                 pressure.ClearGrid();
@@ -117,8 +119,10 @@ namespace FluidSimulation
             using (SweMarker.Auto()) swe.Advance(tgSwe, subSteps);
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.Coupling))
             using (SublimateMarker.Auto()) coupling.Sublimate(tgSwe);
+            diagnostics.CountWorkloadParticles();
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicP2G))
             using (P2GMarker.Auto()) apic.BuildVelocityAndDivergence(tgApic);
+            diagnostics.FinishWorkload();
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressure))
             using (PressureMarker.Auto()) pressure.Solve();
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicG2P))

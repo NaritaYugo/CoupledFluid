@@ -212,7 +212,7 @@ struct FaceScatter3D
     int component;
 
     void Add(float3 gridPosition, float mass, float3 velocity,
-        float3 affineRow, float atomicScale)
+        float3 affineRow, float weightScale, float momentumScale)
     {
         float3 coordinate = gridPosition - offset;
         int3 baseIndex = (int3)floor(coordinate);
@@ -225,14 +225,14 @@ struct FaceScatter3D
             int3 index = baseIndex + corner;
             float interpolationWeight = TrilinearWeight(fraction, corner);
             float weightedMass = mass * interpolationWeight;
-            int fixedWeight = (int)round(weightedMass * atomicScale);
+            int fixedWeight = (int)round(weightedMass * weightScale);
             if (fixedWeight == 0) continue;
 
             int3 storageIndex = clamp(index, 0, dimensions - 1);
             float3 faceDisplacement = offset + storageIndex - gridPosition;
             float faceVelocity = velocity[component] + dot(affineRow, faceDisplacement);
             int fixedMomentum = (int)round(weightedMass * faceVelocity
-                * atomicScale);
+                * momentumScale);
             InterlockedAdd(weight[storageIndex], fixedWeight);
             
             if (fixedMomentum != 0)
@@ -248,7 +248,7 @@ struct FaceScatterField3D
     int3 cellResolution;
 
     void Add(float3 gridPosition, float mass, float3 velocity,
-        float3 affineX, float3 affineY, float3 affineZ, float atomicScale)
+        float3 affineX, float3 affineY, float3 affineZ, float weightScale, float momentumScale)
     {
         FaceScatter3D x = { xMomentum, xWeight,
             cellResolution + I3x, float3(0, 0.5, 0.5), 0 };
@@ -257,9 +257,9 @@ struct FaceScatterField3D
         FaceScatter3D z = { zMomentum, zWeight,
             cellResolution + I3z, float3(0.5, 0.5, 0), 2 };
 
-        x.Add(gridPosition, mass, velocity, affineX, atomicScale);
-        y.Add(gridPosition, mass, velocity, affineY, atomicScale);
-        z.Add(gridPosition, mass, velocity, affineZ, atomicScale);
+        x.Add(gridPosition, mass, velocity, affineX, weightScale, momentumScale);
+        y.Add(gridPosition, mass, velocity, affineY, weightScale, momentumScale);
+        z.Add(gridPosition, mass, velocity, affineZ, weightScale, momentumScale);
     }
 };
 

@@ -27,6 +27,8 @@ namespace FluidSimulation
             shader.SetBuffer(kernels.FinishGridWork, "_GridTileCount", work.Counter);
         }
 
+        internal bool GridInitialized => gridInitialized;
+
         public void BindWaves()
         {
             if (state.fftOcean != null && state.fftOcean.IsReady)
@@ -81,61 +83,74 @@ namespace FluidSimulation
 
         public void Advect(int tgParticles)
         {
-            // 手順2: 生存粒子のリスト構築と間接ディスパッチの準備
-            // 無駄な計算を省くため、生きているAPIC粒子だけを抽出する
-            state.buffers.activeParticleList.SetCounterValue(0);
-            state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ApicParticle", state.buffers.apicParticle);
-            state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ActiveParticleListWrite", state.buffers.activeParticleList);
-            state.apicCS.SetInt("max_particles", state.settings.Domain.ParticleCapacity);
-            state.apicCS.Dispatch(state.apicKernels.BuildActiveList, tgParticles, 1, 1);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicActiveList))
+            {
+                // 手順2: 生存粒子のリスト構築と間接ディスパッチの準備
+                // 無駄な計算を省くため、生きているAPIC粒子だけを抽出する
+                state.buffers.activeParticleList.SetCounterValue(0);
+                state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ApicParticle", state.buffers.apicParticle);
+                state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ActiveParticleListWrite", state.buffers.activeParticleList);
+                state.apicCS.SetInt("max_particles", state.settings.Domain.ParticleCapacity);
+                state.apicCS.Dispatch(state.apicKernels.BuildActiveList, tgParticles, 1, 1);
 
-            ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.activeParticleCount, 0);
-            ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.particleDispatchArgs, 0);
-            state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDispatchArgs", state.buffers.particleDispatchArgs);
-            state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDrawArgs", state.buffers.particleDrawArgs);
-            state.apicCS.Dispatch(state.apicKernels.SetupDispatchArgs, 1, 1, 1);
+                ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.activeParticleCount, 0);
+                ComputeBuffer.CopyCount(state.buffers.activeParticleList, state.buffers.particleDispatchArgs, 0);
+                state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDispatchArgs", state.buffers.particleDispatchArgs);
+                state.apicCS.SetBuffer(state.apicKernels.SetupDispatchArgs, "_ParticleDrawArgs", state.buffers.particleDrawArgs);
+                state.apicCS.Dispatch(state.apicKernels.SetupDispatchArgs, 1, 1, 1);
+            }
 
-            // 手順3: APIC粒子の移流
-            // 粒子を速度に従って移動させ、地形等との衝突判定を行う
-            state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleListRead", state.buffers.activeParticleList);
-            state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleCount", state.buffers.activeParticleCount);
-            state.apicCS.SetBuffer(state.apicKernels.Advect, "_ApicParticle", state.buffers.apicParticle);
-            state.apicCS.SetTexture(state.apicKernels.Advect, "TerrainHeightMap", state.terrainHeightMap);
-            state.apicCS.DispatchIndirect(state.apicKernels.Advect, state.buffers.particleDispatchArgs);
-
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicParticleAdvect))
+            {
+                // 手順3: APIC粒子の移流
+                // 粒子を速度に従って移動させ、地形等との衝突判定を行う
+                state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleListRead", state.buffers.activeParticleList);
+                state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleCount", state.buffers.activeParticleCount);
+                state.apicCS.SetBuffer(state.apicKernels.Advect, "_ApicParticle", state.buffers.apicParticle);
+                state.apicCS.SetTexture(state.apicKernels.Advect, "TerrainHeightMap", state.terrainHeightMap);
+                state.apicCS.DispatchIndirect(state.apicKernels.Advect, state.buffers.particleDispatchArgs);
+            }
         }
 
         public void BuildVelocityAndDivergence(Vector3Int tgApic)
         {
-            BindAccumulationTextures(state.apicKernels.P2G);
-            // 手順8: APICのP2G
-            // 粒子の持つ質量と運動量を、圧力計算用の3Dグリッドに転写する
-            state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleListRead", state.buffers.activeParticleList);
-            state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleCount", state.buffers.activeParticleCount);
-            state.apicCS.SetBuffer(state.apicKernels.P2G, "_ApicParticleRead", state.buffers.apicParticle);
-            state.apicCS.DispatchIndirect(state.apicKernels.P2G, state.buffers.particleDispatchArgs);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicScatter))
+            {
+                BindAccumulationTextures(state.apicKernels.P2G);
+                // 手順8: APICのP2G
+                // 粒子の持つ質量と運動量を、圧力計算用の3Dグリッドに転写する
+                state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleListRead", state.buffers.activeParticleList);
+                state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleCount", state.buffers.activeParticleCount);
+                state.apicCS.SetBuffer(state.apicKernels.P2G, "_ApicParticleRead", state.buffers.apicParticle);
+                state.apicCS.DispatchIndirect(state.apicKernels.P2G, state.buffers.particleDispatchArgs);
+            }
 
-            // P2Gで印を付けたタイルを詰め、今フレームの格子・線形代数の間接引数を作る。
-            var tiles = state.apicWork.TileSize;
-            state.apicCS.Dispatch(state.apicKernels.CompactGridTiles,
-                (tiles.x + 7) / 8, (tiles.y + 7) / 8, (tiles.z + 7) / 8);
-            state.apicCS.Dispatch(state.apicKernels.FinishGridWork, 1, 1, 1);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicTileBuild))
+            {
+                // P2Gで印を付けたタイルを詰め、今フレームの格子・線形代数の間接引数を作る。
+                var tiles = state.apicWork.TileSize;
+                state.apicCS.Dispatch(state.apicKernels.CompactGridTiles,
+                    (tiles.x + 7) / 8, (tiles.y + 7) / 8, (tiles.z + 7) / 8);
+                state.apicCS.Dispatch(state.apicKernels.FinishGridWork, 1, 1, 1);
+            }
 
-            // 手順9: APIC速度の正規化と発散の計算
-            // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
-            BindAccumulationReads(state.apicKernels.NormalizeVel, false);
-            BindVelocityTextures(state.apicKernels.NormalizeVel);
-            state.apicCS.SetTexture(state.apicKernels.NormalizeVel, "TerrainHeightMap", state.terrainHeightMap);
-            state.apicWork.Dispatch(state.apicCS, state.apicKernels.NormalizeVel);
+            using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicGridVelocity))
+            {
+                // 手順9: APIC速度の正規化と発散の計算
+                // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
+                BindAccumulationReads(state.apicKernels.NormalizeVel, false);
+                BindVelocityTextures(state.apicKernels.NormalizeVel);
+                state.apicCS.SetTexture(state.apicKernels.NormalizeVel, "TerrainHeightMap", state.terrainHeightMap);
+                state.apicWork.Dispatch(state.apicCS, state.apicKernels.NormalizeVel);
 
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "TerrainHeightMap", state.terrainHeightMap);
-            BindVelocityReads(state.apicKernels.Divergence);
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicCellMassRead", state.textures.cellMass);
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
-            state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweStateRead", state.textures.sweStateRead);
-            state.apicWork.Dispatch(state.apicCS, state.apicKernels.Divergence);
-
+                state.apicCS.SetTexture(state.apicKernels.Divergence, "TerrainHeightMap", state.terrainHeightMap);
+                BindVelocityReads(state.apicKernels.Divergence);
+                state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicCellMassRead", state.textures.cellMass);
+                state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicDivergence", state.textures.divergence);
+                state.apicCS.SetTexture(state.apicKernels.Divergence, "_ApicRawDivergence", state.textures.rawDivergence);
+                state.apicCS.SetTexture(state.apicKernels.Divergence, "_SweStateRead", state.textures.sweStateRead);
+                state.apicWork.Dispatch(state.apicCS, state.apicKernels.Divergence);
+            }
         }
 
         public void TransferToParticles()

@@ -4,6 +4,10 @@
 #pragma kernel ClearEvents
 #pragma kernel SumProjectedGrid
 #pragma kernel SumParticleActivity
+#pragma kernel BeginWorkload
+#pragma kernel CountWorkloadParticles
+#pragma kernel FinishWorkload
+#pragma kernel SnapshotWorkload
 
 #include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 
@@ -29,6 +33,8 @@ float _SweCellSize;
 float _ApicCellSize;
 
 groupshared float4 _SharedSum[256];
+
+#include "Assets/Scripts/Diagnostics/SimulationWorkload.hlsl"
 
 int2 SweCellCoord(uint index) {
     int flat = (int)index;
