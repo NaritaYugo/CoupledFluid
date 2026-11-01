@@ -53,7 +53,7 @@ namespace FluidSimulation
             new("apic_tile_build", "タイル印の全走査・活動一覧と間接引数の更新", "apic_p2g"),
             new("apic_grid_velocity", "活動格子の速度正規化・発散", "apic_p2g"),
             new("apic_pressure_build", "圧力セル分類・行列構築", "apic_pressure"),
-            new("apic_pressure_iterate", "PCG/Jacobiの初期化・反復・最終残差計算", "apic_pressure"),
+            new("apic_pressure_iterate", "PCGの初期化・反復・最終残差計算", "apic_pressure"),
             new("apic_pressure_project", "圧力勾配による格子速度修正", "apic_pressure")
         };
 

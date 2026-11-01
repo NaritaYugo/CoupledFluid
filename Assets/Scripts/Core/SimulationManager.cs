@@ -5,6 +5,14 @@ using FluidSimulation;
 [DefaultExecutionOrder(100)]
 public class SimulationManager : MonoBehaviour
 {
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void ConfigureFrameRate()
+    {
+        // VSyncが有効だとモニターのリフレッシュレートが優先されるため、無効にして60 FPSを指定する。
+        QualitySettings.vSyncCount = 0;
+        Application.targetFrameRate = 60;
+    }
+
     [Tooltip("共通プリセット。未指定の場合は、このコンポーネントの設定を使う。")]
     [SerializeField] private OceanSimulationProfile profile;
     [SerializeField] private OceanSimulationSettings settings = new();

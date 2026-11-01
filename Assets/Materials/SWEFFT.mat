@@ -54,7 +54,7 @@ Material:
     - _CausticsTexSize: 8.21
     - _CausticsWaveFocus: 0.75
     - _CurrentGridSize: 0.78125
-    - _Density: 0.06
+    - _Density: 0.08
     - _FoamBrightness: 1.5
     - _FoamIntensity: 0.957
     - _FoamInteriorContrast: 0.279
@@ -67,7 +67,7 @@ Material:
     - _HorizonFogStrength: 1
     - _LodBlendDistance: 30
     - _MeshSize: 150
-    - _NormalSampleDistance: 0.1
+    - _NormalSampleDistance: 0.47
     - _ReflectionStrength: 0.674
     - _ScatteringAnisotropy: 0.669
     - _SingleScattering: 0.04
@@ -83,7 +83,7 @@ Material:
     m_Colors:
     - _AbsorptionColor: {r: 1, g: 0.17129987, b: 0.0745098, a: 1}
     - _FoamColor: {r: 1, g: 1, b: 1, a: 1}
-    - _HorizonFogColor: {r: 0.51290137, g: 0.8287329, b: 0.94716984, a: 1}
+    - _HorizonFogColor: {r: 0.13814709, g: 0.6162093, b: 0.7987421, a: 1}
     - _WaterColor: {r: 0.1992404, g: 0.91823894, b: 0.6605632, a: 1}
     - _WorldOffset: {r: -94.7, g: 1.9000015, b: 0, a: 0}
   m_BuildTextureStacks: []

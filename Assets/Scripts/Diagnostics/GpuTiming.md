@@ -21,7 +21,7 @@ Build Profilesの **Development Build** を有効にしてビルドする。Auto
 | apic_clear | 格子・圧力行列・残差のクリア |
 | apic_advect | 粒子移流、活動粒子一覧、間接引数 |
 | apic_p2g | P2G、活動タイル一覧、速度正規化、発散 |
-| apic_pressure | 圧力行列の構築、PCGまたはJacobi、速度修正 |
+| apic_pressure | 圧力行列の構築、PCG、速度修正 |
 | apic_g2p | 速度・アフィン行列の粒子への転写 |
 | coupling | 移送量クリア、凝縮、SWEへの移送と入力反映、昇華 |
 | surface_density | SSFR用の密集度準備 |
@@ -44,7 +44,7 @@ Build Profilesの **Development Build** を有効にしてビルドする。Auto
 | apic_tile_build | apic_p2g | 全タイルの印を走査・活動一覧・間接引数。確保したタイル数にも依存 |
 | apic_grid_velocity | apic_p2g | 速度正規化・発散。active_tilesに対応 |
 | apic_pressure_build | apic_pressure | 圧力セル分類・行列構築。active_tilesに対応 |
-| apic_pressure_iterate | apic_pressure | PCG/Jacobiの初期化・反復・最終残差。active_tilesと反復設定に依存 |
+| apic_pressure_iterate | apic_pressure | PCGの初期化・反復・最終残差。active_tilesと反復設定に依存 |
 | apic_pressure_project | apic_pressure | 圧力勾配による格子速度修正。active_tilesに対応 |
 
 **親と内訳を重複して加算しない。** 内訳同士は重ならないが、親には区間境界などの費用も含まれる。

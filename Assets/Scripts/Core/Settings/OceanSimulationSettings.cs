@@ -42,11 +42,9 @@ namespace FluidSimulation
                 throw new ArgumentException("粒子の目標体積は0.001 m³以上にしてください。");
             if (Coupling.MaxSublimationParticlesPerCell < 1)
                 throw new ArgumentException("1セル・1更新あたりの昇華粒子数の上限は1以上にしてください。");
-            if (!Enum.IsDefined(typeof(LinearSolverMethod), Pressure.Method) ||
-                !float.IsFinite(Pressure.DiagonalShift) || Pressure.DiagonalShift < 1e-5f ||
+            if (!float.IsFinite(Pressure.DiagonalShift) || Pressure.DiagonalShift < 1e-5f ||
                 !float.IsFinite(Pressure.RelativeTolerance) || Pressure.RelativeTolerance < 0 ||
-                !float.IsFinite(Pressure.AbsoluteTolerance) || Pressure.AbsoluteTolerance < 0 ||
-                !float.IsFinite(Pressure.JacobiRelaxation) || Pressure.JacobiRelaxation <= 0 || Pressure.JacobiRelaxation > 1)
+                !float.IsFinite(Pressure.AbsoluteTolerance) || Pressure.AbsoluteTolerance < 0)
                 throw new ArgumentException("Invalid pressure solver settings.");
             // APIC粒子とSWE状態テクスチャの容量を検証する。
             try
@@ -103,13 +101,10 @@ namespace FluidSimulation
     [Serializable]
     public sealed class PressureSettings
     {
-        public LinearSolverMethod Method = LinearSolverMethod.Pcg;
-        [Tooltip("PCG only: relative to the initial residual norm.")]
+        [Tooltip("初期残差のノルムに対する相対収束閾値。")]
         [Min(0)] public float RelativeTolerance = 1e-5f;
-        [Tooltip("PCG only: absolute residual norm threshold.")]
+        [Tooltip("残差ノルムの絶対収束閾値。")]
         [Min(0)] public float AbsoluteTolerance = 1e-7f;
-        [Tooltip("Jacobi only: 1 means standard Jacobi.")]
-        [Range(0.01f,1f)] public float JacobiRelaxation = 1f;
         [Tooltip("Positive diagonal shift prevents singular closed pressure regions; changes A slightly.")]
         [Min(1e-5f)] public float DiagonalShift = 1e-4f;
         [Min(1)] public int Iterations = 8;

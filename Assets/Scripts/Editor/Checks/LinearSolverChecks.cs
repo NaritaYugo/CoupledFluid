@@ -9,15 +9,14 @@ public static class LinearSolverChecks
 {
     public static void Run()
     {
-        Check(new Vector3Int(3, 1, 1), LinearSolverMethod.Pcg, 12, false);
-        Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Pcg, 30, false);
-        Check(new Vector3Int(129, 17, 30), LinearSolverMethod.Pcg, 30, false);
+        Check(new Vector3Int(3, 1, 1), 12, false);
+        Check(new Vector3Int(171, 3, 1), 30, false);
+        Check(new Vector3Int(129, 17, 30), 30, false);
         // 4096を超える部分和があり、多段集約と最後の1グループ集約の両方を通る。
-        Check(new Vector3Int(129, 129, 65), LinearSolverMethod.Pcg, 2, false, true);
-        Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Jacobi, 40, false);
-        Check(new Vector3Int(171, 3, 1), LinearSolverMethod.Pcg, 8, true);
+        Check(new Vector3Int(129, 129, 65), 2, false, true);
+        Check(new Vector3Int(171, 3, 1), 8, true);
         CheckPressureAssembly();
-        Debug.Log("REIMU 3D texture PCG/Jacobi and pressure assembly checks passed.");
+        Debug.Log("REIMU 3D texture PCG and pressure assembly checks passed.");
     }
 
     private static RenderTexture Volume(Vector3Int size, GraphicsFormat format)
@@ -124,7 +123,7 @@ public static class LinearSolverChecks
         }
     }
 
-    private static void Check(Vector3Int size, LinearSolverMethod method, int iterations, bool zero, bool diagonalOnly = false)
+    private static void Check(Vector3Int size, int iterations, bool zero, bool diagonalOnly = false)
     {
         int n = size.x * size.y * size.z;
         var shaders = LoadShaders();
@@ -149,13 +148,13 @@ public static class LinearSolverChecks
                     - (!diagonalOnly && i % size.x > 0 ? expected[i - 1] : 0)
                     - (!diagonalOnly && i % size.x + 1 < size.x ? expected[i + 1] : 0);
             Upload(matrix.Coefficients, rows); Upload(x, guess); Upload(b, rhs);
-            solver.Solve(matrix, x, b, iterations, method, 1e-6f, 1e-8f);
+            solver.Solve(matrix, x, b, iterations, 1e-6f, 1e-8f);
             var actual = ReadVolume<float>(x); var residual = ReadVolume<float>(solver.Residual);
             double rr = 0, bb = 0;
             for (int i = 0; i < n; i++)
             {
                 if (!float.IsFinite(actual[i]) || Math.Abs(actual[i] - expected[i]) > 2e-4)
-                    throw new Exception($"{method} solution mismatch at {i}/{n}: {actual[i]} vs {expected[i]}");
+                    throw new Exception($"PCG solution mismatch at {i}/{n}: {actual[i]} vs {expected[i]}");
                 double direct = rhs[i] - (4.0 * actual[i]
                     - (!diagonalOnly && i % size.x > 0 ? actual[i - 1] : 0)
                     - (!diagonalOnly && i % size.x + 1 < size.x ? actual[i + 1] : 0));
@@ -164,7 +163,7 @@ public static class LinearSolverChecks
             }
             if (Math.Sqrt(rr / Math.Max(bb, 1)) > 3e-6) throw new Exception("Relative residual too large.");
             Upload(x, expected);
-            solver.Solve(matrix, x, b, iterations, method, 1e-5f, 1e-5f);
+            solver.Solve(matrix, x, b, iterations, 1e-5f, 1e-5f);
             actual = ReadVolume<float>(x);
             for (int i = 0; i < n; i++)
                 if (!float.IsFinite(actual[i]) || Math.Abs(actual[i] - expected[i]) > 2e-4)

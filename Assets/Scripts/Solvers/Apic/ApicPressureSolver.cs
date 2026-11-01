@@ -50,7 +50,7 @@ namespace FluidSimulation
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressureIterate))
             {
                 solver.Solve(matrix, state.textures.pressure, state.textures.divergence, settings.Iterations,
-                    settings.Method, settings.RelativeTolerance, settings.AbsoluteTolerance, settings.JacobiRelaxation);
+                    settings.RelativeTolerance, settings.AbsoluteTolerance);
             }
 
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicPressureProject))

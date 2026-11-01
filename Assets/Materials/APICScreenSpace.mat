@@ -39,19 +39,19 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _ApicFoamIntensity: 0.9
+    - _ApicFoamIntensity: 0.81
     - _FoamBrightness: 1.8
-    - _SSFRDensityThreshold: 0.371
-    - _SSFRFoamConnectionScale: 0.486
+    - _SSFRDensityThreshold: 0.135
+    - _SSFRFoamConnectionScale: 0.494
     - _SSFRFoamLightingStrength: 0.629
-    - _SSFROpacity: 1
+    - _SSFROpacity: 0.5
     - _SSFRReflectionScale: 0.3
     - _SSFRSeamBlendWidth: 0.4
-    - _SSFRSprayRadiusScale: 0.069
+    - _SSFRSprayRadiusScale: 0.01
     - _SSFRSweFullAngle: 3.6
     - _SSFRSweZeroAngle: 12.2
     m_Colors:
     - _FoamColor: {r: 0.88993704, g: 0.9795232, b: 1, a: 1}
-    - _SSFRReflectionColor: {r: 0, g: 0.43567896, b: 1, a: 1}
+    - _SSFRReflectionColor: {r: 0, g: 0.51865673, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

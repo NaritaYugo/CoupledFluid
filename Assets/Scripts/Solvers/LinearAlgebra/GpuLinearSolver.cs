@@ -4,12 +4,10 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 namespace FluidSimulation
 {
-    public enum LinearSolverMethod { Pcg = 0, Jacobi = 1 }
-
-    /// <summary>再利用できる3DのGPU作業領域。Solveはxを直接更新し、A・x・bは呼び出し側から借りる。</summary>
+    /// <summary>PCG用の3D GPU作業領域。Solveはxを直接更新し、A・x・bは呼び出し側から借りる。</summary>
     public sealed class GpuLinearSolver : IDisposable
     {
-        public RenderTexture Residual => r; // 借用。どちらの解法でも真の残差 b-Ax を保持する。
+        public RenderTexture Residual => r; // 借用。真の残差 b-Ax を保持する。
         private readonly int count, groups;
         private readonly Vector3Int size;
         private readonly GpuGridWork work;
@@ -17,7 +15,7 @@ namespace FluidSimulation
         private readonly ComputeShader vectors, dot;
         private readonly RenderTexture r, z, p, q, diagonal;
         private readonly ComputeBuffer scalars, partialA, partialB;
-        private readonly int initialResidual, initializePcg, begin, alpha, updatePcgState, beta, updateP, jacobi;
+        private readonly int initialResidual, initializePcg, begin, alpha, updatePcgState, beta, updateP;
         private readonly int dotPartials, reducePartials, finishReduction;
         private bool disposed;
         public GpuLinearSolver(Vector3Int size, ComputeShader vectorShader, ComputeShader dotShader)
@@ -39,7 +37,6 @@ namespace FluidSimulation
                 begin = RequiredKernel.Find(vectors, "BeginPcg");
                 alpha = RequiredKernel.Find(vectors, "ComputeAlpha"); updatePcgState = RequiredKernel.Find(vectors, "UpdatePcgState");
                 beta = RequiredKernel.Find(vectors, "ComputeBeta"); updateP = RequiredKernel.Find(vectors, "UpdateDirection");
-                jacobi = RequiredKernel.Find(vectors, "JacobiStep");
                 clearResidual = RequiredKernel.Find(vectors, "ClearResidual");
                 dotPartials = RequiredKernel.Find(dot, "DotPartials"); reducePartials = RequiredKernel.Find(dot, "ReducePartials");
                 finishReduction = RequiredKernel.Find(dot, "FinishReduction");
@@ -58,7 +55,6 @@ namespace FluidSimulation
                 Bind(updatePcgState, "_Diagonal", diagonal); Bind(updatePcgState, "_Z", z);
                 BindScalar(updatePcgState, "_Scalars", scalars); BindScalar(updatePcgState, "_PartialOutput", partialA);
                 Bind(updateP, "_ZRead", z); Bind(updateP, "_P", p); BindScalar(updateP, "_Scalars", scalars);
-                Bind(jacobi, "_Ax", q); Bind(jacobi, "_Diagonal", diagonal);
                 foreach (int k in new[] { begin, alpha, beta }) BindScalar(k, "_Scalars", scalars);
                 dot.SetTexture(dotPartials, "_A", p); dot.SetTexture(dotPartials, "_B", q);
                 dot.SetBuffer(dotPartials, "_PartialOutput", partialA);
@@ -67,7 +63,7 @@ namespace FluidSimulation
                 if (work != null)
                 {
                     vectors.Dispatch(clearResidual, (count + 255) / 256, 1, 1);
-                    foreach (int k in new[] { initialResidual, initializePcg, updatePcgState, updateP, jacobi, clearResidual })
+                    foreach (int k in new[] { initialResidual, initializePcg, updatePcgState, updateP, clearResidual })
                         work.Bind(vectors, k);
                     work.Bind(dot, dotPartials);
                     work.Bind(dot, reducePartials, false);
@@ -80,39 +76,29 @@ namespace FluidSimulation
         private void Bind(int kernel, string name, RenderTexture texture) => vectors.SetTexture(kernel, name, texture);
         private void BindScalar(int kernel, string name, ComputeBuffer buffer) => vectors.SetBuffer(kernel, name, buffer);
         public void Solve(IGpuLinearOperator a, RenderTexture x, RenderTexture b, int iterations,
-            LinearSolverMethod method = LinearSolverMethod.Pcg, float relativeTolerance = 1e-5f, float absoluteTolerance = 1e-7f, float relaxation = 1f)
+            float relativeTolerance = 1e-5f, float absoluteTolerance = 1e-7f)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GpuLinearSolver));
             if (a == null || a.Size != size || !Matches(x) || !Matches(b) || ReferenceEquals(x, b))
                 throw new ArgumentException("A/x/b volume sizes must match; x and b cannot alias.");
             if (iterations < 0 || !float.IsFinite(relativeTolerance) || relativeTolerance < 0 || !float.IsFinite(absoluteTolerance) ||
-                absoluteTolerance < 0 || !float.IsFinite(relaxation) || relaxation <= 0 || relaxation > 1 ||
-                (method != LinearSolverMethod.Pcg && method != LinearSolverMethod.Jacobi)) throw new ArgumentOutOfRangeException(nameof(iterations));
+                absoluteTolerance < 0) throw new ArgumentOutOfRangeException(nameof(iterations));
             a.ExtractDiagonal(diagonal);
             Bind(initialResidual, "_B", b);
             vectors.SetFloat("_RelativeTolerance", relativeTolerance); vectors.SetFloat("_AbsoluteTolerance", absoluteTolerance);
-            vectors.SetFloat("_Relaxation", relaxation);
-            if (method == LinearSolverMethod.Pcg)
+            Bind(initializePcg, "_B", b); Bind(updatePcgState, "_X", x);
+            a.Multiply(x, q);
+            Dispatch(initializePcg);        // r = b - Ax、z = r / diag(A)、p = z と内積の部分和
+            Scalar(begin, ReduceDot());    // 初期内積: rho = dot(r,z)
+            for (int k = 0; k < iterations; k++)
             {
-                Bind(initializePcg, "_B", b); Bind(updatePcgState, "_X", x);
-                a.Multiply(x, q);
-                Dispatch(initializePcg);        // r = b - Ax、z = r / diag(A)、p = z と内積の部分和
-                Scalar(begin, ReduceDot());    // 初期内積: rho = dot(r,z)
-                for (int k = 0; k < iterations; k++)
-                {
-                    a.Multiply(p, q);           // q = Ap
-                    Scalar(alpha, DotDirectionAndProduct()); // ステップ幅: alpha = rho / dot(p,q)
-                    Dispatch(updatePcgState);  // x += alpha*p、r -= alpha*q、z = r / diag(A) と内積の部分和
-                    Scalar(beta, ReduceDot()); // 方向の係数: beta = rhoNew/rho; rho = rhoNew
-                    Dispatch(updateP);          // 探索方向の更新: p = z + beta*p
-                }
+                a.Multiply(p, q);           // q = Ap
+                Scalar(alpha, DotDirectionAndProduct()); // ステップ幅: alpha = rho / dot(p,q)
+                Dispatch(updatePcgState);  // x += alpha*p、r -= alpha*q、z = r / diag(A) と内積の部分和
+                Scalar(beta, ReduceDot()); // 方向の係数: beta = rhoNew/rho; rho = rhoNew
+                Dispatch(updateP);          // 探索方向の更新: p = z + beta*p
             }
-            else
-            {
-                Bind(jacobi, "_X", x); Bind(jacobi, "_B", b);
-                for (int k = 0; k < iterations; k++) { a.Multiply(x, q); Dispatch(jacobi); } // Jacobi更新: x += omega*(b-Ax)/diag(A)
-            }
-            a.Multiply(x, q); Dispatch(initialResidual); // 解法間で比較できる真の残差を計算する。
+            a.Multiply(x, q); Dispatch(initialResidual); // 丸め誤差の蓄積を含めた真の残差を計算する。
         }
         private bool Matches(RenderTexture texture) => texture != null && texture.dimension == TextureDimension.Tex3D &&
             texture.width == size.x && texture.height == size.y && texture.volumeDepth == size.z;

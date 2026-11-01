@@ -243,7 +243,6 @@ public static class SimulationChecks
                 // 診断用の読み戻しを含むリソースを解放した後、再生成できることを確認する
                 settings.Diagnostics.Record = true;
                 settings.Diagnostics.Warmup = 0;
-                settings.Pressure.Method = LinearSolverMethod.Jacobi;
                 using (var recreated = new OceanSimulation(settings, shaders, fft, 0, Vector3.zero, null, null, null))
                     recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
             }

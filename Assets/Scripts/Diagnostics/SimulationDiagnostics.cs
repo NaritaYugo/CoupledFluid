@@ -445,7 +445,7 @@ namespace FluidSimulation
                 PhysicsNumber(sublimatedSweLoss),
                 PhysicsNumber(accountedChange),
                 unexplainedChange,
-                state.settings.Pressure.Method.ToString(),
+                "Pcg",
                 state.settings.Pressure.Iterations.ToString(CultureInfo.InvariantCulture),
                 CsvNumber(m_PendingWindow.measuredSpeed),
                 CsvNumber(m_PendingWindow.predictedSpeed),
