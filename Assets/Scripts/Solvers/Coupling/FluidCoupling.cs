@@ -8,7 +8,7 @@ namespace FluidSimulation
 
         public void Condense()
         {
-            // 手順4: APIC → SWE 凝縮
+            // APIC → SWE 凝縮
             // 水面に戻ったAPIC粒子の体積と水平運動量をSWEへ全量移す
             state.apicCS.SetTexture(state.apicKernels.Condense, "TerrainHeightMap", state.terrainHeightMap);
             state.apicCS.SetBuffer(state.apicKernels.Condense, "_ActiveParticleListRead", state.buffers.activeParticleList);
@@ -24,8 +24,13 @@ namespace FluidSimulation
 
         public void Sublimate(Vector2Int tgSwe)
         {
-            // 手順7: SWE → APIC 昇華
+            // SWE → APIC 昇華
             // 波が激しくなった領域のSWEの体積を削り、APIC粒子をスポーンさせる
+            int begin = state.sweKernels.BeginSublimation;
+            state.sweCS.SetBuffer(begin, "_ApicParticle", state.buffers.apicParticle);
+            state.sweCS.SetBuffer(begin, "_ParticleCounter", state.buffers.particleCounter);
+            state.sweCS.Dispatch(begin, 1, 1, 1);
+
             state.sweCS.SetFloat("_FroudeThreshold", state.settings.Coupling.FroudeThreshold);
             state.sweCS.SetFloat("_GradThreshold", state.settings.Coupling.GradientThreshold);
             state.sweCS.SetFloat("_LaplacianThreshold", state.settings.Coupling.LaplacianThreshold);

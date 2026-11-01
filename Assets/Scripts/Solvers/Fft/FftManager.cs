@@ -17,7 +17,7 @@ public class FftManager : MonoBehaviour, IOceanWaveField
         EnsureSettings();
         try
         {
-            if (computeShaders == null) throw new InvalidOperationException("Compute Shadersを設定してください。");
+            if (computeShaders == null) throw new InvalidOperationException("Compute Shadersを設定してください");
             simulation = new FftOceanSimulation(settings, computeShaders.Fft);
         }
         catch (Exception error) { Debug.LogException(error, this); enabled = false; }
@@ -33,13 +33,6 @@ public class FftManager : MonoBehaviour, IOceanWaveField
     }
     private void OnDisable() { simulation?.Dispose(); simulation = null; }
     private void OnValidate() => EnsureSettings();
-    [ContextMenu("Restart FFT (apply settings)")]
-    public void RestartSimulation()
-    {
-        if (!Application.isPlaying || !isActiveAndEnabled) return;
-        OnDisable(); OnEnable();
-    }
-
     // 非表示のフィールドは、設定を分類する前に作成したシーンのデータを引き継ぐために残す
     [SerializeField, HideInInspector] private int settingsVersion;
     [SerializeField, HideInInspector] private int resolution = 256;

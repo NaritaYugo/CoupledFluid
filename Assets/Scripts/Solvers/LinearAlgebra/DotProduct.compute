@@ -27,7 +27,7 @@ void DotPartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 
 uint PartialCount() {
     uint count = _Count;
 #if defined(GRID_WORK_ACTIVE)
-    // 未使用の部分和は読まない。活動タイルが減っても前回の値を混ぜない。
+    // 未使用の部分和は読まない。活動タイルが減っても前回の値を混ぜない
     count = _GridWorkArgsRead[3];
     for (uint level = 0; level < _GridReductionLevel; level++) count = (count + 255) / 256;
 #endif
@@ -40,7 +40,7 @@ void ReducePartials(uint i : SV_DispatchThreadID, uint lane : SV_GroupIndex, uin
     WriteDotPartial(value, lane, group.x);
 }
 
-// 少数の部分和は1グループで読み切る。末尾のためだけの追加Dispatchを省く。
+// 少数の部分和は1グループで読み切る。末尾のためだけの追加Dispatchを省く
 [numthreads(256, 1, 1)]
 void FinishReduction(uint lane : SV_GroupIndex) {
     float2 value = 0;

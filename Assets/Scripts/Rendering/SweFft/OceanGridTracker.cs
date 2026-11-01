@@ -8,19 +8,9 @@ public class OceanGridTracker : MonoBehaviour
     public Transform target;
     public float waterHeight = 0.0f;
     
-    [Header("References")]
-    public OceanGridGenerator gridGenerator;
-
-    void Start()
-    {
-        if (gridGenerator == null) {
-            gridGenerator = GetComponent<OceanGridGenerator>();
-        }
-    }
-
     void LateUpdate()
     {
-        if (target != null && gridGenerator != null)
+        if (target != null)
         {
             // 格子へのスナップは各LODの頂点側で行う。中心は連続追従させ、
             // スナップのたびに遠景の頂点位置やモーフ率が飛ぶことを防ぐ。

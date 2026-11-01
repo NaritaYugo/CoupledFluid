@@ -216,6 +216,7 @@ public static class SimulationChecks
             settings.Domain.ParticleCapacity = 64;
             settings.Pressure.Iterations = 2;
             var shaders = LoadShaders();
+            CheckSublimationCapacity(shaders.Swe);
             CheckWorkloadCounters(shaders.Diagnostics);
             CheckParticleDrawArgs(shaders.Apic);
             CheckComponentLifecycle(settings, shaders);
@@ -306,6 +307,99 @@ public static class SimulationChecks
                 $"通常のAPIC更新で軽い粒子が空中に留まりました: fps={fps}, z={input[0].position.z}, vz={input[0].velocity.z}");
         }
         Debug.Log("軽い粒子の移流・P2G・正規化・G2Pを30/300FPS相当で確認しました。");
+    }
+
+    // 容量超過・既存粒子・探索位置の折り返しでも、体積と水平運動量を重複して移さない。
+    private static void CheckSublimationCapacity(ComputeShader asset)
+    {
+        const int size = 64;
+        foreach (int capacity in new[] { 1, 64, 67, 65536 })
+        foreach (bool occupied in new[] { false, true })
+        {
+            var shader = UnityEngine.Object.Instantiate(asset);
+            var source = new Texture2D(size, size, TextureFormat.RGBAFloat, false, true);
+            var bed = new Texture2D(size, size, TextureFormat.RFloat, false, true);
+            var output = new RenderTexture(size, size, 0, RenderTextureFormat.ARGBFloat) { enableRandomWrite = true };
+            var events = new RenderTexture(size, size, 0, RenderTextureFormat.RFloat) { enableRandomWrite = true };
+            using var particles = new ComputeBuffer(capacity, System.Runtime.InteropServices.Marshal.SizeOf<ApicParticle>());
+            using var counter = new ComputeBuffer(2, sizeof(uint));
+            try
+            {
+                Require(output.Create() && events.Create(), "昇華チェック用のテクスチャを確保できませんでした。");
+                var cells = new Color[size * size];
+                Array.Fill(cells, new Color(1, 10, -3, 0));
+                source.SetPixels(cells); source.Apply();
+                bed.SetPixelData(new float[size * size], 0); bed.Apply();
+                int begin = shader.FindKernel("BeginSublimation"), sublimate = shader.FindKernel("Sublimate");
+                shader.SetInts("_SweGridRes", size, size);
+                shader.SetFloat("_dxSwe", 1); shader.SetFloat("_dxApic", 1);
+                shader.SetFloat("_dtApic", 1f / 60f); shader.SetVector("_WorldOffset", Vector4.zero);
+                shader.SetFloat("_FroudeThreshold", 0); shader.SetFloat("_GradThreshold", 1e6f);
+                shader.SetFloat("_LaplacianThreshold", 1e6f); shader.SetFloat("_ConversionRateMultiplier", 60);
+                shader.SetFloat("_TargetParticleVolume", 0.02f); shader.SetInt("_MaxSublimationParticlesPerCell", 64);
+                shader.SetInt("_DiagnosticsEnabled", 0);
+                shader.SetTexture(sublimate, "_SweStateRead", source); shader.SetTexture(sublimate, "_SweStateWrite", output);
+                shader.SetTexture(sublimate, "TerrainHeightMap", bed);
+                shader.SetTexture(sublimate, "_SublimationDiagnosticEvents", events);
+                foreach (int kernel in new[] { begin, sublimate })
+                {
+                    shader.SetBuffer(kernel, "_ApicParticle", particles);
+                    shader.SetBuffer(kernel, "_ParticleCounter", counter);
+                }
+                var before = new ApicParticle[capacity];
+                if (occupied)
+                    for (int i = 0; i < capacity; i += 2)
+                        before[i] = new ApicParticle { mass = 0.13f, position = new Vector3(i, 2, 3), velocity = new Vector3(7, 5, -2) };
+                counter.SetData(new uint[] { (uint)(capacity - 1), 0 });
+                for (int step = 0; step < 4; step++)
+                {
+                    // 途中で空き枠を作り、満杯になった後も再利用できることを確認する。
+                    if (step == 2)
+                        for (int i = 0; i < capacity; i += 3) before[i] = default;
+                    particles.SetData(before);
+                    shader.Dispatch(begin, 1, 1, 1);
+                    shader.Dispatch(sublimate, size / 8, size / 8, 1);
+                    var request = UnityEngine.Rendering.AsyncGPUReadback.Request(output);
+                    request.WaitForCompletion();
+                    Require(!request.hasError, "昇華結果を読み戻せませんでした。");
+                    double removedVolume = 0, removedX = 0, removedY = 0;
+                    foreach (var cell in request.GetData<Vector4>())
+                    {
+                        Require(float.IsFinite(cell.x) && cell.x >= 0.000999f, "昇華で水深が不正になりました。");
+                        removedVolume += 1 - cell.x;
+                        removedX += 10 - cell.y;
+                        removedY += -3 - cell.z;
+                    }
+                    var after = new ApicParticle[capacity]; particles.GetData(after);
+                    double addedVolume = 0, addedX = 0, addedY = 0;
+                    for (int i = 0; i < capacity; i++)
+                    {
+                        if (before[i].mass > 0)
+                            Require(after[i].mass == before[i].mass && after[i].position == before[i].position &&
+                                after[i].velocity == before[i].velocity, "昇華で既存の粒子を上書きしました。");
+                        addedVolume += after[i].mass - before[i].mass;
+                        addedX += (double)after[i].mass * after[i].velocity.x - (double)before[i].mass * before[i].velocity.x;
+                        addedY += (double)after[i].mass * after[i].velocity.y - (double)before[i].mass * before[i].velocity.y;
+                    }
+                    double tolerance = Math.Max(1e-5, Math.Abs(addedVolume) * 2e-5);
+                    Require(Math.Abs(removedVolume - addedVolume) < tolerance && Math.Abs(removedX - addedX) < tolerance * 10 &&
+                        Math.Abs(removedY - addedY) < tolerance * 10,
+                        $"昇華の収支が一致しません: capacity={capacity}, occupied={occupied}, step={step}, removed={removedVolume}, added={addedVolume}");
+                    if ((step == 0 && !occupied) || step == 2)
+                        Require(addedVolume > 0, "昇華チェックで粒子が生成されませんでした。");
+                    var reservation = new uint[2]; counter.GetData(reservation);
+                    Require(reservation[0] < capacity && reservation[1] <= capacity, "粒子枠の予約が容量を超えました。");
+                    before = after;
+                }
+            }
+            finally
+            {
+                output.Release(); events.Release();
+                UnityEngine.Object.Destroy(source); UnityEngine.Object.Destroy(bed);
+                UnityEngine.Object.Destroy(output); UnityEngine.Object.Destroy(events); UnityEngine.Object.Destroy(shader);
+            }
+        }
+        Debug.Log("昇華の容量制限・既存粒子の保持・枠の再利用・体積と水平運動量の収支を確認しました。");
     }
 
     private static void CheckWorkloadCounters(ComputeShader asset)

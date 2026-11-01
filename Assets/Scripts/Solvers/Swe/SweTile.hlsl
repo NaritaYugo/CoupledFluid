@@ -1,8 +1,8 @@
 #ifndef SWE_TILE_INCLUDED
 #define SWE_TILE_INCLUDED
 
-// 更新する8×8セルと、MUSCLの再構築に必要な周囲2セルを共有する。
-// 元のテクスチャと同じ精度・境界クランプを使い、数値計算の式は変えない。
+// 更新する8×8セルと、MUSCLの再構築に必要な周囲2セルを共有する
+// 元のテクスチャと同じ精度・境界クランプを使い、数値計算の式は変えない
 groupshared float4 sweTileState[12 * 12];
 groupshared float sweTileBed[12 * 12];
 

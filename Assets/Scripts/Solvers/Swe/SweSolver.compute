@@ -2,6 +2,7 @@
 #pragma kernel InitSwe
 #pragma kernel UpdateSwe
 #pragma kernel UpdateSweFoam
+#pragma kernel BeginSublimation
 #pragma kernel Sublimate
 #pragma kernel ApplyCondensation
 #pragma kernel InteractSwe
@@ -9,7 +10,7 @@
 #pragma kernel MeasureSweSignalSpeed
 #pragma kernel ReduceSweSignalSpeed
 
-#include "Assets/Scripts/Solvers/Shared/CSCommon.hlsl"
+#include "Assets/Scripts/Solvers/Shared/CsCommon.hlsl"
 #include "Assets/Scripts/Math/MathConstants.hlsl"
 #include "Assets/Scripts/Math/FieldCalculations.hlsl"
 

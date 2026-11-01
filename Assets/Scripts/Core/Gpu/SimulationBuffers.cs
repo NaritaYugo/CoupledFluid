@@ -19,8 +19,9 @@ namespace FluidSimulation
             {
                 apicParticle = new ComputeBuffer(particleCapacity, Marshal.SizeOf<ApicParticle>(), ComputeBufferType.Default);
                 apicParticle.SetData(new ApicParticle[particleCapacity]);
-                particleCounter = new ComputeBuffer(1, sizeof(uint));
-                particleCounter.SetData(new uint[] { 0 });
+                // 前回の探索開始位置と、今回の更新で予約した粒子枠数。
+                particleCounter = new ComputeBuffer(2, sizeof(uint));
+                particleCounter.SetData(new uint[] { 0, 0 });
                 activeParticleList = new ComputeBuffer(particleCapacity, sizeof(uint), ComputeBufferType.Append);
                 activeParticleCount = new ComputeBuffer(1, sizeof(uint), ComputeBufferType.Raw);
                 particleDispatchArgs = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);

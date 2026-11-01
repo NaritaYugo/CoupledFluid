@@ -99,10 +99,11 @@ public class PlayerController : MonoBehaviour
         if (rightClickAction.IsPressed())
         {
             Vector2 lookDelta = lookAction.ReadValue<Vector2>();
-            
-            transform.Rotate(0, lookDelta.x * lookSpeedX * Time.deltaTime, 0);
+            // マウスは移動量、スティックは角速度入力。マウスの感度は従来の60 FPS時に揃える。
+            float lookScale = lookAction.activeControl?.device is Gamepad ? Time.deltaTime : 1f / 60f;
+            transform.Rotate(0, lookDelta.x * lookSpeedX * lookScale, 0);
 
-            cameraPitch -= lookDelta.y * lookSpeedY * Time.deltaTime;
+            cameraPitch -= lookDelta.y * lookSpeedY * lookScale;
             cameraPitch = Mathf.Clamp(cameraPitch, -80f, 80f);
         }
 

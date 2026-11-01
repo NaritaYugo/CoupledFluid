@@ -25,7 +25,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
 
     p.age += _dtApic;
 
-    // 上昇中の粒子はSWEに戻さず、3次元の運動を続ける。
+    // 上昇中の粒子はSWEに戻さず、3次元の運動を続ける
     if (p.velocity.z > 0) {
         _ApicParticle[particleId] = p;
         return;
@@ -45,7 +45,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
         return;
     }
 
-    // SWEと地形はセル中心にある。水面判定も分配も同じ4点の重みを使う。
+    // SWEと地形はセル中心にある。水面判定も分配も同じ4点の重みを使う
     float2 coordinate = (p.position.xy - _WorldOffset) / _dxSwe - 0.5f;
     float terrainH = SampleBilinear(TerrainHeightMap, coordinate, (int2)_SweGridRes);
     float waterDepth = SampleBilinear(_SweStateRead, coordinate, (int2)_SweGridRes).x;
@@ -56,7 +56,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
     }
 
     float cellArea = _dxSwe * _dxSwe;
-    // 体積と水平運動量を全量戻す。鉛直運動量とアフィン成分はSWEに格納できないため破棄する。
+    // 体積と水平運動量を全量戻す。鉛直運動量とアフィン成分はSWEに格納できないため破棄する
     // 放射状の力は追加せず、体積の流入による水位変化をSWE自身に解かせる。
     int3 totalChange = (int3)round(p.mass * float3(1, p.velocity.xy) * (ATOMIC_SCALE / cellArea));
     int3 distributed = 0;
@@ -70,7 +70,7 @@ void Condense (uint3 id : SV_DispatchThreadID) {
         int2 cellId = clamp(baseIndex + corner, 0, (int2)_SweGridRes - 1);
         cumulativeWeight += BilinearWeight(fraction, corner);
 
-        // 累積値を丸めて差分を配る。水深増分を非負に保ち、整数化後も合計をtotalChangeに揃える。
+        // 累積値を丸めて差分を配る。水深増分を非負に保ち、整数化後も合計をtotalChangeに揃える
         int3 cumulativeChange = (int3)round((float3)totalChange * saturate(cumulativeWeight));
         if (x == 1 && y == 1) cumulativeChange = totalChange;
         int3 delta = cumulativeChange - distributed;

@@ -13,10 +13,7 @@ public class SimulationManager : MonoBehaviour
         Application.targetFrameRate = 60;
     }
 
-    [Tooltip("共通プリセット。未指定の場合は、このコンポーネントの設定を使う。")]
-    [SerializeField] private OceanSimulationProfile profile;
     [SerializeField] private OceanSimulationSettings settings = new();
-    [Header("Scene dependencies")]
     [SerializeField] private OceanComputeShaders computeShaders;
     public FftManager fftOcean;
     public Transform trackTarget;
@@ -43,7 +40,7 @@ public class SimulationManager : MonoBehaviour
             if (trackTarget == null || fftOcean == null || oceanGrid == null)
                 throw new InvalidOperationException("Assign Track Target, FFT Ocean and Ocean Grid.");
             if (interactionCamera == null) interactionCamera = Camera.main;
-            simulation = new OceanSimulation(profile != null ? profile.CreateSnapshot() : settings,
+            simulation = new OceanSimulation(settings,
             computeShaders, fftOcean, terrainLayer, trackTarget.position,
             apicSurfaceMaterial, fftOceanMaterial, oceanGrid);
             simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
@@ -116,18 +113,5 @@ public class SimulationManager : MonoBehaviour
         if (simulation == null) return;
         debugControls.Draw();
         if (debugControls.PanelVisible) recordingControls.Draw(simulation);
-    }
-
-    public void ApplyAppearance()
-    {
-        simulation?.ApplyAppearance(apicSurfaceMaterial, fftOceanMaterial);
-    }
-
-    [ContextMenu("Restart Simulation (apply settings)")]
-    public void RestartSimulation()
-    {
-        if (!Application.isPlaying || !isActiveAndEnabled) return;
-        OnDisable();
-        OnEnable();
     }
 }

@@ -97,3 +97,9 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+# 提出に含めない調査用・自動生成ファイル
+/tmp/
+/output/
+/.codex-remote-attachments/
+/UIElementsSchema/
+/Shader.slnx

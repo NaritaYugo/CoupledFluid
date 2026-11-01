@@ -16,7 +16,7 @@ namespace FluidSimulation
             int width = state.sweGridRes.x, height = state.sweGridRes.y;
             state.terrainHeightMap = CreateHeightTexture(width, height, "Terrain height map");
             shiftedTerrain = CreateHeightTexture(width, height, "Shifted terrain height map");
-            // 高さのキャッシュはGPUだけに保持する。CopyTextureでCPU側の古い画像を参照させない。
+            // 高さのキャッシュはGPUだけに保持する。CopyTextureでCPU側の古い画像を参照させない
             state.terrainHeightMap.Apply(false, true);
             shiftedTerrain.Apply(false, true);
             rowUpload = CreateHeightTexture(width, Mathf.Min(UploadStripWidth, height), "Terrain row upload");
@@ -49,7 +49,7 @@ namespace FluidSimulation
             if (!isSweInitialized)
                 state.worldOffset = nextWorldOffset;
 
-            // グリッドが1セル以上移動した場合のみ、情報をシフト（スクロール）させる
+            // グリッドが1セル以上移動した場合のみ、情報をシフトする
             if (isSweInitialized && (shiftCellsX != 0 || shiftCellsY != 0))
             {
                 state.worldOffset = nextWorldOffset;

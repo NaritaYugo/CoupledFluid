@@ -38,14 +38,14 @@ namespace FluidSimulation
 
         public void ClearTransfers(Vector2Int tgSwe)
         {
-            // 手順1: バッファの初期化・クリア
+            // バッファの初期化・クリア
             state.sweCS.Dispatch(state.sweKernels.ClearIntermediates, tgSwe.x, tgSwe.y, 1);
 
         }
 
         public void ApplyTransfersAndInteraction(Vector2Int tgSwe, int mouseActive)
         {
-            // 手順5: SWEに凝縮・マウス操作を反映
+            // SWEに凝縮・マウス操作を反映
             // 中間バッファに溜まった凝縮の衝撃やマウスの力をSWE本体のステートに反映する
             state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweStateRead", state.textures.sweStateRead);
             state.sweCS.SetTexture(state.sweKernels.ApplyCondensation, "_SweStateWrite", state.textures.sweStateWrite);
@@ -66,7 +66,7 @@ namespace FluidSimulation
 
         public void Advance(Vector2Int tgSwe, int subSteps)
         {
-            // 手順6: SWEのサブサイクリング更新
+            // SWEのサブサイクリング更新
             // 高速な波の伝播を安定させるため、細かいタイムステップで複数回更新する
             state.sweCS.SetTexture(state.sweKernels.UpdateSwe, "TerrainHeightMap", state.terrainHeightMap);
             state.sweCS.SetTexture(state.sweKernels.Sublimate, "TerrainHeightMap", state.terrainHeightMap);
@@ -99,7 +99,7 @@ namespace FluidSimulation
             state.sweCS.SetInt("_WriteSweOptics", 0);
             for (int foamStep = 0; foamStep < foamUpdates; foamStep++)
             {
-                // 端数も含めて均等に区切り、泡の積分時間の合計を流体本体と一致させる。
+                // 端数も含めて均等に区切り、泡の積分時間の合計を流体本体と一致させる
                 int firstStep = step;
                 int endStep = (foamStep + 1) * subSteps / foamUpdates;
                 float foamDeltaTime = (endStep - step) * stepDeltaTime;

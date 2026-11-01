@@ -15,14 +15,38 @@ float _ConversionRateMultiplier;
 float _TargetParticleVolume;
 int _MaxSublimationParticlesPerCell;
 
+// 1更新で各粒子枠を最大1回だけ調べる
+[numthreads(1, 1, 1)]
+void BeginSublimation(uint3 id : SV_DispatchThreadID) {
+    uint capacity, stride;
+    _ApicParticle.GetDimensions(capacity, stride);
+    _ParticleCounter[0] = (_ParticleCounter[0] + _ParticleCounter[1]) % capacity;
+    _ParticleCounter[1] = 0;
+}
+
+uint ReserveParticleSlots(uint requested, uint capacity, out uint start) {
+    uint reserved = _ParticleCounter[1];
+    [loop] while (reserved < capacity) {
+        uint count = min(requested, capacity - reserved);
+        uint previous;
+        InterlockedCompareExchange(_ParticleCounter[1], reserved, reserved + count, previous);
+        if (previous == reserved) {
+            start = (_ParticleCounter[0] + reserved) % capacity;
+            return count;
+        }
+        reserved = previous;
+    }
+    start = 0;
+    return 0;
+}
+
 float2 GetSublimationVelocity(float depth, float2 momentum, float2 fallback) {
-    // 乾いた隣接セルは中央の速度で外挿し、乾湿境界に偽の速度勾配を作らない。
+    // 乾いた隣接セルは中央の速度にする
     if (depth <= H_MIN) return fallback;
     return momentum / depth;
 }
 
-// SWEの深さ方向に一様な水平流を、局所的な3次元速度場へ再構成する。
-// 海底は平面、水平速度はアフィン場として近似する。
+// SWEの深さ方向に一様な水平流を、局所的な3次元速度場へ再構成する
 struct SweColumnVelocity {
     float2 horizontal;
     float2 gradientX;
@@ -35,12 +59,11 @@ struct SweColumnVelocity {
         particle.velocity.xy = horizontal
             + gradientX * offsetFromCentroid.x + gradientY * offsetFromCentroid.y;
 
-        // ∂w/∂z = -div(u)、海底で w = u・grad(B)。鉛直運動量の保存ではなく運動学的な再構成。
         particle.velocity.z = dot(particle.velocity.xy, bedSlope)
             - heightAboveBed * divergence;
 
-        // P2Gは格子単位の位置差を使うため、物理座標の速度勾配にdxを掛ける。
-        // 海底と水平速度の局所近似を微分した行列で、対角成分の和は0になる。
+        // P2Gは格子単位の位置差を使うため、物理座標の速度勾配にdxを掛ける
+        // 海底と水平速度の局所近似を微分した行列で、対角成分の和は0になる
         particle.c1 = float3(gradientX.x, gradientY.x, 0) * _dxApic;
         particle.c2 = float3(gradientX.y, gradientY.y, 0) * _dxApic;
         particle.c3 = float3(dot(gradientX, bedSlope) + bedSlope.x * divergence,
@@ -104,9 +127,8 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
     if (-laplacian_Eta > _LaplacianThreshold) isBreaking = true;
     if (fr > _FroudeThreshold) isBreaking = true;
 
-    if (isBreaking)
-    {
-        // 昇華は連成の1更新につき1回。SWEのサブステップ数によらず、連成が進める時間で変換する。
+    if (isBreaking) {
+        // 昇華は連成の1更新につき1回(サブステップ数によらない)
         float conversion_rate = 1.0f - exp(-_ConversionRateMultiplier * _dtApic);
         float delta_h = (current.U.h - H_MIN) * conversion_rate;
         if (delta_h <= 0) {
@@ -114,8 +136,6 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
             return;
         }
 
-        // 質量は密度1として体積で表している。目標体積から生成数を決める。
-        // 上限に達しても粒子を重くせず、移しきれない水はSWEに残す。
         uint p_len, p_stride;
         _ApicParticle.GetDimensions(p_len, p_stride);
         uint maxCount = min((uint)max(_MaxSublimationParticlesPerCell, 1), p_len);
@@ -128,35 +148,37 @@ void Sublimate (uint3 id : SV_DispatchThreadID) {
         float transferVolume = min(requestedVolume, (float)maxCount * targetVolume);
         uint count = min((uint)max(floor(transferVolume / targetVolume + 0.5f), 1.0f), maxCount);
 
-        // 粒子数は整数なので、端数を均等に分けて目標に近い体積にする。
-        // 目標より少量しか昇華しない場合も、小さい粒子として移す。
+        // 目標より少量しか昇華しない場合も、小さい粒子として移す
         float mass_per_particle = transferVolume / (float)count;
-        // P2Gは8点へ固定小数点で分配する。均等分配時に1点1単位になる体積を下限とし、
-        // 丸めですべて0になり得る極小粒子を増やさない。移さない体積はSWEに残す。
+        //移さなかった体積はSWEに戻す
         float minParticleVolume = 8.0f / ATOMIC_SCALE;
         if (mass_per_particle < minParticleVolume) {
             StoreSwe(id.xy, current);
             return;
         }
 
-        // 判定用の平滑化速度とは分け、移す運動量には昇華元セルの速度を使う。
+        uint start_idx;
+        count = ReserveParticleSlots(count, p_len, start_idx);
+        if (count == 0) {
+            StoreSwe(id.xy, current);
+            return;
+        }
+
         SweColumnVelocity column;
         column.horizontal = current.U.mom / current.U.h;
         float2 velocityL = GetSublimationVelocity(waterDepth.Get(-I2x), momentum.Get(-I2x), column.horizontal);
         float2 velocityR = GetSublimationVelocity(waterDepth.Get( I2x), momentum.Get( I2x), column.horizontal);
         float2 velocityB = GetSublimationVelocity(waterDepth.Get(-I2y), momentum.Get(-I2y), column.horizontal);
         float2 velocityT = GetSublimationVelocity(waterDepth.Get( I2y), momentum.Get( I2y), column.horizontal);
-        // 衝撃波付近の過大な速度勾配を抑えるため、SWEと同じminmod制限を使う。
+
+        // 衝撃波付近の過大な速度勾配を抑えるため、SWEと同じminmod制限を使う
         column.gradientX = _MinMod(column.horizontal - velocityL, velocityR - column.horizontal) / safeDx;
         column.gradientY = _MinMod(column.horizontal - velocityB, velocityT - column.horizontal) / safeDx;
         column.bedSlope = surfaceH.Gradient(safeDx) - waterDepth.Gradient(safeDx);
         float bedHeight = surfaceH.Get(int2(0, 0)) - current.U.h;
 
-        uint start_idx;
-        InterlockedAdd(_ParticleCounter[0], count, start_idx);
-
-        // 記録用のマスクに収まる64個ずつ処理し、生成上限には固定の制限を設けない。
-        // 各組で体積と水平運動量を移すため、全体の収支も保たれる。
+        // APICへの移動
+        // 記録用のマスクに収まる64個ずつ処理する
         for (uint batchStart = 0; batchStart < count; batchStart += 64) {
             uint batchCount = min(64u, count - batchStart);
             uint spawned_count = 0;

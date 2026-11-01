@@ -2,7 +2,8 @@ using System;
 using UnityEngine;
 namespace FluidSimulation
 {
-    // 流体側の橋渡しとして、無次元化したポアソン方程式のステンシル A ≒ -dx^2 ∇² を組み立てる
+    // Ax = bをPCGで解く
+    // A = -dx^2 ∇² 
     // b = -dx^2 div(u*) / dt （既存のSWEのtheta係数は維持）、xは圧力
     internal sealed class ApicPressureSolver : IDisposable
     {

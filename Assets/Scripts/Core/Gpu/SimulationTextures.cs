@@ -4,7 +4,7 @@ using UnityEngine.Experimental.Rendering;
 
 namespace FluidSimulation
 {
-    // APICの保存領域はシェーダー座標系で (x, 鉛直z, 水平y) の順に配置する。
+    // APICの保存領域はシェーダー座標系で (x, 鉛直z, 水平y) の順に配置する
     internal sealed class SimulationTextures : IDisposable
     {
         public readonly RenderTexture cellMass;

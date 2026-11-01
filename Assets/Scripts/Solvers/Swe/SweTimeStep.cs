@@ -5,10 +5,9 @@ using UnityEngine.Rendering;
 
 namespace FluidSimulation
 {
-    // 非同期で得た波速から次の刻みを予測する。過去の観測なので厳密なCFL保証ではない。
+    // 非同期で得た波速から次の刻みを予測する
     internal sealed class SweTimeStep : IDisposable
     {
-        // 境界の減衰を従来と同じ強さにするための基準。時間刻みの設定とは独立。
         private const float SpongeReferenceCfl = 0.2f;
         private const float SampleSafetyFactor = 1.5f;
         private const float MaxSampleAgeSeconds = 0.5f;
@@ -59,7 +58,6 @@ namespace FluidSimulation
                     measuredWaveSpeed = measured.y;
                     sampleTime = requestTime;
                     hasSample = true;
-                    // 観測に含まれる入力は捨て、二重に見積もらない。
                     while (unobservedInputs.Count > 0 && unobservedInputs.Peek().Time <= sampleTime)
                         unobservedInputs.Dequeue();
                 }
@@ -78,13 +76,11 @@ namespace FluidSimulation
             }
             else
             {
-                // 読み戻し非対応時は直前の予測を引き継ぐ。入力履歴は確保しない。
                 speed = AfterInput(Mathf.Max(speed, fallbackSignalSpeed), waveSpeed, inputTargetSpeed, inputBlend);
                 fallbackSignalSpeed = speed;
             }
 
             float fallback = !hasSample || SampleAge > MaxSampleAgeSeconds ? ReferenceSignalSpeed : 0;
-            // 重力による増速は予測の余裕であり、衝撃まで保証する上限ではない。
             float ageMargin = Gravity * SampleAge;
             float baseBound = Mathf.Max(baseSpeed * SampleSafetyFactor + ageMargin, fallback);
             PredictedSignalSpeed = Mathf.Max(speed * SampleSafetyFactor + ageMargin, fallback);
@@ -92,16 +88,14 @@ namespace FluidSimulation
             return CountSubsteps(frameDeltaTime, state.dxSwe, PredictedSignalSpeed, state.settings.Swe.CflNumber);
         }
 
-        // 操作範囲外の水は元の速度を保ち、範囲内はマウス速度との凸結合になる。
-        // そのため入力の上限も加算ではなく同じ補間で更新でき、目標速度以上へ積み上がらない。
         private static float AfterInput(float signalSpeed, float waveSpeed, float targetSpeed, float blend)
             => Mathf.Max(signalSpeed, Mathf.Lerp(signalSpeed, targetSpeed + waveSpeed, blend));
 
         public static int GetReferenceSubsteps(float frameDeltaTime, float cellSize)
             => CountSubsteps(frameDeltaTime, cellSize, ReferenceSignalSpeed, SpongeReferenceCfl);
 
-        // N = ceil(Δt * a / (CFL * Δx))。セル数ではなくセル幅と特性速度から決める。
-        // CFLは無次元。1.5倍の速度予測とg*観測年齢は、非同期観測の遅れを補う別の余裕。
+        // 見積もった特性速度からサブステップ数を計算する
+        // N = ceil(Δt * a / (CFL * Δx))
         private static int CountSubsteps(float frameDeltaTime, float cellSize, float speedBound, float cfl)
         {
             float maxDeltaTime = cfl * cellSize / speedBound;

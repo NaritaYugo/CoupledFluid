@@ -12,7 +12,8 @@
 Texture2D<float4> _SweStateRead;
 float _SweFftBlendWidth;
 float _FoamIntensity;
-// 屈折先の参照は画素ごとに分岐するため、コースティクスのLODを明示する
+
+// 屈折先の参照が画面上の画素ごとに分岐するため、コースティクスのLODを明示する
 #define CAUSTICS_EXPLICIT_LOD
 #include "Assets/Scripts/Rendering/Shared/Caustics.hlsl"
 

@@ -20,7 +20,7 @@ void MarkActiveGrid(float3 gridPosition) {
     [loop] for (int y = first.y; y <= last.y; ++y)
     [loop] for (int x = first.x; x <= last.x; ++x) {
         int3 tile = int3(x, y, z);
-        // 同じタイルへ粒子が集中しても、既に立った印にはアトミック演算を繰り返さない。
+        // 同じタイルへ粒子が集中しても、既に立った印にはアトミック演算を繰り返さない
         if (_GridTileMask[tile] == 0) InterlockedOr(_GridTileMask[tile], 1);
     }
 }

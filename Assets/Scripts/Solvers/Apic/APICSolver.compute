@@ -299,7 +299,7 @@ void ProjectFaces(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint
                 uint typeL = _PressureCellTypeRead.Load(int4(id - I3z, 0));
                 if (typeL == SOLID) ApicVelocities[x][id] = 0;
                 else if (typeL == FLUID) {
-                    // 上端の外側の圧力pR = 0として、同じ圧力勾配を適用する。
+                    // 上端の外側の圧力pR = 0として、同じ圧力勾配を適用する
                     float pL = _ApicPressureRead.Load(int4(id - I3z, 0));
                     ApicVelocities[x][id] += _dtApic * pL / _dxApic;
                 }
@@ -315,7 +315,7 @@ void ProjectFaces(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint
                 // 一方が壁なら速度0
                 if (typeL == SOLID || typeR == SOLID) ApicVelocities[x][id] = 0;
 
-                // 流体-空気境界なら、空気側の圧力0
+                // 流体-空気境界なら、空気側の圧力
                 else if (typeL == FLUID || typeR == FLUID) {
                     float pL = typeL == FLUID ? _ApicPressureRead.Load(int4(id - I3[x], 0)) : 0;
                     float pR = typeR == FLUID ? _ApicPressureRead.Load(int4(id, 0)) : 0;

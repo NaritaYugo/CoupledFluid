@@ -32,8 +32,7 @@ struct ApicParticle {
 static const float GRAVITY = 9.8;
 static const float H_MIN = 0.001;
 static const float ATOMIC_SCALE = 10000.0;
-// 軽い粒子の小さい運動量が0に丸められるのを抑えるため、運動量だけ細かく刻む。
-// 質量・SWEの移送量とは倍率を分ける。int32の運動量の表現範囲は従来の1/64になる。
+// 軽い粒子の運動量が0に丸められてしまったことがあったので、運動量だけ細かく刻む
 static const float APIC_MOMENTUM_SCALE = ATOMIC_SCALE * 64.0;
 
 // セルタイプ
@@ -62,7 +61,7 @@ float2 _WorldOffset; // 領域追従用
 // =============================================================================
 // 共通のヘルパー関数
 // =============================================================================
-// 海面(0m)より上に全高の2/3、下に1/3を配置する
+// 海面より上に全高の2/3、下に1/3を配置する
 inline float3 GetAPICOrigin() {
     return float3(
         _WorldOffset.x,

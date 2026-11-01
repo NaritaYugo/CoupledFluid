@@ -39,12 +39,12 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _ApicFoamIntensity: 0.81
+    - _ApicFoamIntensity: 0.93
     - _FoamBrightness: 1.8
-    - _SSFRDensityThreshold: 0.135
-    - _SSFRFoamConnectionScale: 0.494
+    - _SSFRDensityThreshold: 0.268
+    - _SSFRFoamConnectionScale: 0.343
     - _SSFRFoamLightingStrength: 0.629
-    - _SSFROpacity: 0.5
+    - _SSFROpacity: 1
     - _SSFRReflectionScale: 0.3
     - _SSFRSeamBlendWidth: 0.4
     - _SSFRSprayRadiusScale: 0.01

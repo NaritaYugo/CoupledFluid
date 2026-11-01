@@ -16,8 +16,6 @@ namespace FluidSimulation
         private readonly OceanGridGenerator grid;
         private readonly Material surfaceMaterial, oceanMaterial;
         private readonly WaterOpticsParameters waterOptics = new WaterOpticsParameters();
-        private Material pendingSurface, pendingOcean;
-        private bool appearancePending;
         private AsyncGPUReadbackRequest activeCountRequest;
         private bool activeCountRequestPending;
         private bool hasScreenSpaceParticles = true;
@@ -38,13 +36,6 @@ namespace FluidSimulation
             catch { Dispose(); throw; }
         }
 
-        public void ApplyAppearance(Material surface, Material ocean)
-        {
-            pendingSurface = surface;
-            pendingOcean = ocean;
-            appearancePending = true;
-        }
-
         public void SetVisibility(bool apicVisible, bool oceanVisible)
         {
             this.apicVisible = apicVisible;
@@ -53,15 +44,6 @@ namespace FluidSimulation
 
         public void Render(bool simulationAdvanced = true)
         {
-            // 実行中のGPUバインドを保ったまま、外観の設定だけを更新する。
-            if (appearancePending)
-            {
-                CopyAppearance(pendingSurface, surfaceMaterial);
-                CopyAppearance(pendingOcean, oceanMaterial);
-                waterOptics.Invalidate();
-                appearancePending = false;
-            }
-
             UpdateScreenSpaceActivity(simulationAdvanced);
             if (HasScreenSpaceParticles) PrepareSurfaceDensity();
             BindOceanMaterial();
@@ -81,13 +63,6 @@ namespace FluidSimulation
             shader.SetTexture(kernel, "_ApicSurfaceDensity", state.textures.apicSurfaceDensity);
             shader.SetInt("_ApicSurfaceDensityWidth", state.textures.apicSurfaceDensity.width);
             shader.DispatchIndirect(kernel, state.buffers.particleDispatchArgs);
-        }
-
-        private static void CopyAppearance(Material source, Material destination)
-        {
-            if (source == null || destination == null) return;
-            destination.shader = source.shader;
-            destination.CopyPropertiesFromMaterial(source);
         }
 
         private void UpdateScreenSpaceActivity(bool requestNewCount)

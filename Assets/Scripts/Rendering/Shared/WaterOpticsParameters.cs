@@ -12,8 +12,6 @@ namespace FluidSimulation
         private Vector3 bottomFactor = Vector3.zero, columnFactor = Vector3.zero;
         private Vector4 deepReflectance;
 
-        public void Invalidate() => initialized = false;
-
         public void Update(Material material)
         {
             Color nextWater = material.GetColor("_WaterColor");

@@ -132,12 +132,6 @@ namespace FluidSimulation
             using (DiagnosticsMarker.Auto()) diagnostics.Capture();
         }
 
-        public void ApplyAppearance(Material surface, Material ocean)
-        {
-            if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));
-            renderer.ApplyAppearance(surface, ocean);
-        }
-
         public void StartRecording()
         {
             if (disposed) throw new ObjectDisposedException(nameof(OceanSimulation));

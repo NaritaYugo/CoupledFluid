@@ -19,7 +19,7 @@ namespace FluidSimulation
 
         public void Validate()
         {
-            // SWEの時間刻み設定を追加する前のProfile・シーンも従来値で読み込む。
+            // SWEの時間刻み設定を追加する前のシーンも従来値で読み込む。
             Swe ??= new SweSettings();
             if (Domain == null || Pressure == null || Coupling == null || Interaction == null || Surface == null || Diagnostics == null)
                 throw new ArgumentException("All simulation setting groups are required.");
@@ -94,7 +94,7 @@ namespace FluidSimulation
     [Serializable]
     public sealed class SweSettings
     {
-        [Tooltip("小さいほど時間刻みを細かくして安定性を優先し、大きいほど更新回数を減らす。0.2は従来値、0.3〜0.4は高速寄り。大きくすると急な衝撃時に荒れやすくなる。再生開始時／Restart時に適用。")]
+        [Tooltip("小さいほど時間刻みを細かくして安定性を優先し、大きいほど更新回数を減らす。0.2は従来値、0.3〜0.4は高速寄り。大きくすると急な衝撃時に荒れやすくなる。再生開始時に適用。")]
         [Range(0.05f, 0.5f)] public float CflNumber = 0.2f;
     }
 

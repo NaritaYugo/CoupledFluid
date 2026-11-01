@@ -586,7 +586,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::OceanGridTracker
   target: {fileID: 1183562802}
   waterHeight: 0
-  gridGenerator: {fileID: 0}
 --- !u!114 &634254213
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -599,7 +598,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4aa1e12a97190cd4db84a70ef076db96, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SimulationManager
-  profile: {fileID: 0}
   settings:
     Domain:
       Length: {x: 64, y: 32, z: 64}
@@ -621,7 +619,7 @@ MonoBehaviour:
       TargetParticleVolume: 0.02
       MaxSublimationParticlesPerCell: 1024
     Interaction:
-      Radius: 5
+      Radius: 3
       Force: 2
     Surface:
       ParticleRadius: 0.3
@@ -637,7 +635,7 @@ MonoBehaviour:
   terrainLayer:
     serializedVersion: 2
     m_Bits: 8
-  interactionCamera: {fileID: 0}
+  interactionCamera: {fileID: 330585545}
   oceanGrid: {fileID: 607178132}
   apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}

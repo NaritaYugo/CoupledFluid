@@ -85,7 +85,7 @@ namespace FluidSimulation
         {
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicActiveList))
             {
-                // 手順2: 生存粒子のリスト構築と間接ディスパッチの準備
+                // 生存粒子のリスト構築と間接ディスパッチの準備
                 // 無駄な計算を省くため、生きているAPIC粒子だけを抽出する
                 state.buffers.activeParticleList.SetCounterValue(0);
                 state.apicCS.SetBuffer(state.apicKernels.BuildActiveList, "_ApicParticle", state.buffers.apicParticle);
@@ -102,7 +102,7 @@ namespace FluidSimulation
 
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicParticleAdvect))
             {
-                // 手順3: APIC粒子の移流
+                // APIC粒子の移流
                 // 粒子を速度に従って移動させ、地形等との衝突判定を行う
                 state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleListRead", state.buffers.activeParticleList);
                 state.apicCS.SetBuffer(state.apicKernels.Advect, "_ActiveParticleCount", state.buffers.activeParticleCount);
@@ -117,7 +117,7 @@ namespace FluidSimulation
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicScatter))
             {
                 BindAccumulationTextures(state.apicKernels.P2G);
-                // 手順8: APICのP2G
+                // APICのP2G
                 // 粒子の持つ質量と運動量を、圧力計算用の3Dグリッドに転写する
                 state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleListRead", state.buffers.activeParticleList);
                 state.apicCS.SetBuffer(state.apicKernels.P2G, "_ActiveParticleCount", state.buffers.activeParticleCount);
@@ -127,7 +127,7 @@ namespace FluidSimulation
 
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicTileBuild))
             {
-                // P2Gで印を付けたタイルを詰め、今フレームの格子・線形代数の間接引数を作る。
+                // P2Gで印を付けたタイルを詰め、今フレームの格子・線形代数の間接引数を作る
                 var tiles = state.apicWork.TileSize;
                 state.apicCS.Dispatch(state.apicKernels.CompactGridTiles,
                     (tiles.x + 7) / 8, (tiles.y + 7) / 8, (tiles.z + 7) / 8);
@@ -136,7 +136,7 @@ namespace FluidSimulation
 
             using (state.gpuTimings.Measure(SimulationGpuTimings.Stage.ApicGridVelocity))
             {
-                // 手順9: APIC速度の正規化と発散の計算
+                // APIC速度の正規化と発散の計算
                 // グリッドの速度を質量で割り、非圧縮性流体のための発散を計算する
                 BindAccumulationReads(state.apicKernels.NormalizeVel, false);
                 BindVelocityTextures(state.apicKernels.NormalizeVel);
@@ -156,7 +156,7 @@ namespace FluidSimulation
         public void TransferToParticles()
         {
             BindVelocityReads(state.apicKernels.G2P);
-            // 手順12: APICのG2P
+            // APICのG2P
             // 計算された圧力から速度場を修正し、粒子の速度とアフィン行列を更新する
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleListRead", state.buffers.activeParticleList);
             state.apicCS.SetBuffer(state.apicKernels.G2P, "_ActiveParticleCount", state.buffers.activeParticleCount);

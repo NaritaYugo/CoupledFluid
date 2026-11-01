@@ -19,8 +19,6 @@ float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth)
     float2 localPosition = worldPosition.xz - _SweOpticsDomain.xy;
     if (any(localPosition < 0.0f) || any(localPosition >= _SweOpticsDomain.zw)) return 1;
 
-    // SWEが非表示のときや背景が陸地のときは、APICを薄くしない
-    // シーン深度だけが不透明物より手前なら、描画済みの水面がある
     float opaqueEyeDepth = LinearEyeDepth(SampleOpaqueDepth(uv), _ZBufferParams);
     // 同じ面の深度の丸め差を水面と誤認しないよう、1mmの比較幅を設ける
     if (sceneEyeDepth >= _ProjectionParams.z - 0.1 || sceneEyeDepth + 0.001 >= opaqueEyeDepth) return 1;
@@ -28,7 +26,6 @@ float GetSweSeamVisibility(float2 uv, float3 worldPosition, float sceneEyeDepth)
     float2 sweUV = GetCausticsSweUV(worldPosition.xz);
     float depth = _SweStateRead.SampleLevel(sampler_SweOptics, sweUV, 0).x;
 
-    // 1mm～1cmの薄膜では接続ブレンドを弱め、乾いた岸までAPICを消さない
     float wet = smoothstep(0.001f, 0.01f, depth);
     float4 optics = SAMPLE_TEXTURE2D_LOD(_SweOptics, sampler_SweOptics, sweUV, 0);
 
