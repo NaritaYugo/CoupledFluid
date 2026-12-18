@@ -1,11 +1,9 @@
-# REIMU
-**Resolution-adaptive Engine for Integrated Multiscale Unification**
+# CoupledFluid
 
 * FFT + SWE + APIC のマルチスケール流体
 * SWE⇄APICの双方向カップリング
 * 2017年のiGPUでも動作するリアルタイム流体
 
-低スペックGPUでも海全体とインタラクションできる**リアルタイム流体シミュレーションエンジン**です。
 
 ## デモ
 
