@@ -33,7 +33,7 @@ SweConserved GetFFTState(float2 worldPos, float bed_elevation) {
 
     float2 disp = float2(d0.x + d1.x + d2.x, d0.z + d1.z + d2.z);
     float2 samplePos = worldPos - disp;
-    
+
     uv0 = samplePos / FFT_Size0;
     uv1 = samplePos / FFT_Size1;
     uv2 = samplePos / FFT_Size2;
@@ -60,7 +60,7 @@ void ShiftSweGrid(uint3 id : SV_DispatchThreadID) {
         float newB = GetBedElevation(id.xy);
         float2 cellWorldPos = _WorldOffset + float2(id.xy) * _dxSwe;
         SweConserved fft = GetFFTState(cellWorldPos, newB);
-        
+
         // 陸地に入った場合は H_MIN ではなく 0 にする
         nextState.U = fft;
         nextState.foam = 0;

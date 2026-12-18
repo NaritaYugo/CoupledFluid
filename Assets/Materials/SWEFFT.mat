@@ -53,6 +53,7 @@ Material:
     - _CausticsIntensity: 0.7
     - _CausticsTexSize: 8.21
     - _CausticsWaveFocus: 0.75
+    - _CoarseGridSize: 1.5625
     - _CurrentGridSize: 0.78125
     - _Density: 0.08
     - _FoamBrightness: 1.5
@@ -63,14 +64,14 @@ Material:
     - _FoamNoiseStrength: 0.191
     - _FullQualityDistance: 90
     - _HorizonFogEnd: 1000
-    - _HorizonFogStart: 300
+    - _HorizonFogStart: 100
     - _HorizonFogStrength: 1
     - _LodBlendDistance: 30
     - _MeshSize: 150
     - _NormalSampleDistance: 0.47
     - _ReflectionStrength: 0.674
     - _ScatteringAnisotropy: 0.669
-    - _SingleScattering: 0.04
+    - _SingleScattering: 0.05
     - _Size0: 20
     - _Size1: 80
     - _Size2: 320

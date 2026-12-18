@@ -130,7 +130,7 @@ namespace FluidSimulation
                 int id = ++nextId;
                 for (int i = 0; i < entries.Length; i++)
                 {
-                    string name = $"REIMU.GPU.{id}.{Stages[i].column}";
+                    string name = $"CoupledFluid.GPU.{id}.{Stages[i].column}";
                     var sampler = new ProfilingSampler(name);
                     // 同じ名前なので、RenderGraphと直接Dispatchの区間は同じネイティブ記録先を使う。
                     var marker = CustomSampler.Create(name, true);

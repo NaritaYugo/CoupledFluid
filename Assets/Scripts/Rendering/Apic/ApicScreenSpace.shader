@@ -1,4 +1,4 @@
-Shader "Hidden/REIMU/ApicScreenSpace"
+Shader "Hidden/CoupledFluid/ApicScreenSpace"
 {
     Properties
     {

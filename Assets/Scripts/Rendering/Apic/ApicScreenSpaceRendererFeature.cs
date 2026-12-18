@@ -25,7 +25,7 @@ public sealed class ApicScreenSpaceRendererFeature : ScriptableRendererFeature
         CoreUtils.Destroy(material);
         material = null;
         if (screenSpaceShader == null)
-            screenSpaceShader = Shader.Find("Hidden/REIMU/ApicScreenSpace");
+            screenSpaceShader = Shader.Find("Hidden/CoupledFluid/ApicScreenSpace");
         if (screenSpaceShader == null) return;
 
         material = CoreUtils.CreateEngineMaterial(screenSpaceShader);

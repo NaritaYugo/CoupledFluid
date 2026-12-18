@@ -1,4 +1,4 @@
-Shader "REIMU/SweFft"
+Shader "CoupledFluid/SweFft"
 {
     Properties
     {
@@ -7,6 +7,8 @@ Shader "REIMU/SweFft"
         [HideInInspector] _Size2 ("FFT Far Size", Float) = 320
         [HideInInspector] _MeshSize ("Clipmap Mesh Size", Float) = 150
         [HideInInspector] _CurrentGridSize ("Clipmap Cell Size", Float) = 0.78125
+        [HideInInspector] _CoarseGridSize ("Next Clipmap Cell Size", Float) = 1.5625
+        [HideInInspector] _ClipmapBaseGridSize ("Clipmap Base Cell Size", Float) = 0.78125
         [HideInInspector] _SweWidth ("SWE Width", Float) = 128
         [HideInInspector] _dxSwe ("SWE Cell Size", Float) = 0.5
         [HideInInspector] _WorldOffset ("SWE World Offset", Vector) = (0, 0, 0, 0)

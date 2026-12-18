@@ -1,5 +1,5 @@
-#ifndef REIMU_MATH_RANDOM_INCLUDED
-#define REIMU_MATH_RANDOM_INCLUDED
+#ifndef COUPLING_FLUID_MATH_RANDOM_INCLUDED
+#define COUPLING_FLUID_MATH_RANDOM_INCLUDED
 
 #include "Assets/Scripts/Math/MathConstants.hlsl"
 #include "Assets/Scripts/Math/Hash.hlsl"

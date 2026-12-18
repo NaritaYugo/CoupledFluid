@@ -7,7 +7,7 @@ using UnityEngine;
 // シリアライズと所有関係を確認する小規模な回帰チェック。性能測定には使わない。
 public static class SimulationChecks
 {
-    [MenuItem("REIMU/Check C# Settings")]
+    [MenuItem("CoupledFluid/Check C# Settings")]
     public static void CheckSettings()
     {
         var obj = new GameObject("Settings check");
@@ -71,7 +71,7 @@ public static class SimulationChecks
             var fftCopy = fftSettings.Copy();
             fftCopy.domainSizes[0] = 999;
             Require(fftSettings.domainSizes[0] == 12, "FFT snapshot shares its array.");
-            Debug.Log("REIMU settings, snapshot and FFT migration checks passed.");
+            Debug.Log("CoupledFluid settings, snapshot and FFT migration checks passed.");
         }
         finally { UnityEngine.Object.DestroyImmediate(obj); }
     }
@@ -192,7 +192,7 @@ public static class SimulationChecks
     {
         try { CheckSettings(); }
         catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); return; }
-        SessionState.SetBool("REIMU.RefactorSmoke", true);
+        SessionState.SetBool("CoupledFluid.RefactorSmoke", true);
         EditorApplication.EnterPlaymode();
     }
 
@@ -201,8 +201,8 @@ public static class SimulationChecks
 
     private static void RunWhenPlaying()
     {
-        if (!SessionState.GetBool("REIMU.RefactorSmoke", false) || !EditorApplication.isPlaying) return;
-        SessionState.SetBool("REIMU.RefactorSmoke", false);
+        if (!SessionState.GetBool("CoupledFluid.RefactorSmoke", false) || !EditorApplication.isPlaying) return;
+        SessionState.SetBool("CoupledFluid.RefactorSmoke", false);
         int errors = 0;
         Application.LogCallback onLog = (message, stack, type) =>
         { if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) errors++; };
@@ -248,7 +248,7 @@ public static class SimulationChecks
                     recreated.Tick(0.01f, 1.1f, Vector3.zero, default);
             }
             Require(errors == 0, "GPU smoke check logged errors.");
-            Debug.Log("REIMU runtime checks passed: rectangular domain, two sessions, scrolling, repeated disposal, recreation, diagnostic readback.");
+            Debug.Log("CoupledFluid runtime checks passed: rectangular domain, two sessions, scrolling, repeated disposal, recreation, diagnostic readback.");
             EditorApplication.Exit(0);
         }
         catch (Exception error) { Debug.LogException(error); EditorApplication.Exit(1); }
@@ -533,7 +533,7 @@ public static class SimulationChecks
             manager.fftOcean = fft; manager.trackTarget = obj.transform;
             obj.SetActive(true);
             var renderers = obj.GetComponentsInChildren<MeshRenderer>();
-            Require(renderers.Length == 4 && renderers[0].sharedMaterial != material,
+            Require(renderers.Length == 4 + grid.distantLodCount && renderers[0].sharedMaterial != material,
                 "Grid must use the session's material copy.");
             var simulation = Get<OceanSimulation>(manager, "simulation");
             simulation.SetWaterVisibility(true, false);

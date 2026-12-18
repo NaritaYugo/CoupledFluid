@@ -1,5 +1,5 @@
-#ifndef REIMU_WATER_OPTICS_INCLUDED
-#define REIMU_WATER_OPTICS_INCLUDED
+#ifndef COUPLING_FLUID_WATER_OPTICS_INCLUDED
+#define COUPLING_FLUID_WATER_OPTICS_INCLUDED
 
 #include "Assets/Scripts/Rendering/Shared/OceanLighting.hlsl"
 #include "Assets/Scripts/Math/BasicFunctions.hlsl"

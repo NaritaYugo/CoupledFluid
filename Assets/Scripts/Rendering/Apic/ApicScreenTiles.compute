@@ -18,7 +18,7 @@ void ResetTiles(uint3 id : SV_DispatchThreadID) {
 }
 
 // 16×16画素のタイル。ブラーは元の粒子がある画素だけに出力するため、
-// 合成時の双線形補間に必要な1画素の余白を含めて被覆率を調べる。
+// 合成時の双線形補間に必要な1画素の余白を含めて被覆率を調べる
 [numthreads(8, 8, 1)]
 void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
     if (index == 0) hasParticle = 0;
@@ -30,7 +30,7 @@ void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         int2 pixel = int2(group.xy * 16) + int2(i % 18, i / 18) - 1;
         pixel = clamp(pixel, 0, _ScreenSize - 1);
 
-        // 深度ブラーと同じ空画素の閾値。描画されない薄い裾だけで活動タイルを増やさない。
+        // 深度ブラーと同じ空画素の閾値。描画されない薄い裾だけで活動タイルを増やさない
         if (_ParticleDepth.Load(int3(pixel, 0)).y > 1e-5f) {
             found = 1;
             break;

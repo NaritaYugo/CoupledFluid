@@ -7,6 +7,9 @@ public class OceanGridGenerator : MonoBehaviour
     public Material oceanMaterial;
     public int resolution = 128;
     public float baseSize = 100.0f;
+    [Header("Distant FFT")]
+    [Tooltip("近距離の3段に追加する遠景リング数。1段ごとに幅を2倍にする。")]
+    [Range(0, 4)] public int distantLodCount = 3;
     [Header("Horizon")]
     [Min(1f)] public float horizonSize = 4000f;
 
@@ -63,30 +66,47 @@ public class OceanGridGenerator : MonoBehaviour
     {
         // 4の倍数でリングの穴を格子に揃え、16分割以上で内外周の遷移帯を確保する。
         if (resolution < 16 || resolution % 4 != 0 || resolution > 1024 || !(baseSize > 0) ||
-            !float.IsFinite(baseSize) || !float.IsFinite(horizonSize) || horizonSize <= baseSize * 4f)
+            !float.IsFinite(baseSize) || distantLodCount < 0 || distantLodCount > 4 ||
+            !float.IsFinite(horizonSize) || horizonSize <= baseSize * (1 << (2 + distantLodCount)))
         {
             Debug.LogError("海面メッシュの分割数は16〜1024の4の倍数にし、水平線のサイズは外周FFTメッシュより大きくしてください。", this);
             enabled = false;
             return;
         }
-        // LOD0: 中心 (穴なし)
-        CreateLODMesh("LOD0_Center", baseSize, 0f);
+        // 近距離の密度は変えず、追加の遠景リングだけ分割数を最大1/4にする。
+        // 4の倍数と隣接格子の整数比を保ち、境界の頂点を一致させる。
+        int distantResolution = resolution;
+        for (int i = 0; i < 2; i++)
+        {
+            // 接続帯が内周まで達する低解像度では、これ以上間引かない。
+            if (distantResolution < 48 || distantResolution % 8 != 0) break;
+            distantResolution /= 2;
+        }
 
-        // LOD1: 中間 (ドーナツ状)
-        CreateLODMesh("LOD1_Ring", baseSize * 2f, baseSize);
+        CreateLODMesh("LOD0_Center", baseSize, 0f, resolution, baseSize * 2f / resolution);
+        CreateLODMesh("LOD1_Ring", baseSize * 2f, baseSize, resolution, baseSize * 4f / resolution);
 
-        // LOD2: 遠景 (ドーナツ状)
-        CreateLODMesh("LOD2_Ring", baseSize * 4f, baseSize * 2f, true);
+        float outerSize = baseSize * 4f;
+        int outerResolution = distantLodCount > 0 ? distantResolution : resolution;
+        CreateLODMesh("LOD2_Ring", outerSize, baseSize * 2f, resolution,
+            outerSize * 2f / outerResolution, distantLodCount == 0);
+        for (int i = 0; i < distantLodCount; i++)
+        {
+            float innerSize = outerSize;
+            outerSize *= 2f;
+            CreateLODMesh($"LOD{i + 3}_Ring", outerSize, innerSize, distantResolution,
+                outerSize * 2f / distantResolution, i == distantLodCount - 1);
+        }
 
-        // FFTの外側は少数の頂点だけで水平線(十分大きい平面)までつなぐ
-        CreateHorizonMesh();
+        // 波を消す処理と水平線リングは、拡張したFFTの最外周へ移す。
+        CreateHorizonMesh(outerSize, outerResolution);
     }
 
-    private void CreateHorizonMesh()
+    private void CreateHorizonMesh(float innerSize, int innerResolution)
     {
-        float innerRadius = baseSize * 2f;
+        float innerRadius = innerSize * 0.5f;
         float outerRadius = horizonSize * 0.5f;
-        int segmentsPerSide = Mathf.Max(1, (resolution + 3) / 4);
+        int segmentsPerSide = innerResolution / 4;
 
         var obj = new GameObject("Horizon_Ring");
         generatedObjects.Add(obj);
@@ -143,13 +163,16 @@ public class OceanGridGenerator : MonoBehaviour
         filter.sharedMesh = mesh;
 
         var block = new MaterialPropertyBlock();
-        block.SetFloat("_MeshSize", baseSize * 4f);
-        block.SetFloat("_CurrentGridSize", baseSize * 4f / resolution);
+        block.SetFloat("_MeshSize", innerSize);
+        block.SetFloat("_CurrentGridSize", innerSize / innerResolution);
+        block.SetFloat("_CoarseGridSize", innerSize * 2f / innerResolution);
+        block.SetFloat("_ClipmapBaseGridSize", baseSize / resolution);
         block.SetFloat("_StaticHorizon", 1f);
         renderer.SetPropertyBlock(block);
     }
 
-    void CreateLODMesh(string name, float size, float holeSize, bool fadeOuterWaves = false)
+    void CreateLODMesh(string name, float size, float holeSize, int subdivisions,
+        float coarseGridSize, bool fadeOuterWaves = false)
     {
         GameObject lodObj = new GameObject(name);
         generatedObjects.Add(lodObj);
@@ -165,25 +188,25 @@ public class OceanGridGenerator : MonoBehaviour
         generatedMeshes.Add(mesh);
         mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
 
-        int numVertices = (resolution + 1) * (resolution + 1);
+        int numVertices = (subdivisions + 1) * (subdivisions + 1);
         Vector3[] vertices = new Vector3[numVertices];
         Vector2[] uvs = new Vector2[numVertices];
         List<int> triangles = new List<int>();
 
         int v = 0;
-        float step = size / resolution;
+        float step = size / subdivisions;
         float holeRadius = holeSize / 2.0f;
 
-        for (int z = 0; z <= resolution; z++)
+        for (int z = 0; z <= subdivisions; z++)
         {
-            for (int x = 0; x <= resolution; x++)
+            for (int x = 0; x <= subdivisions; x++)
             {
                 float px = x * step - size / 2f;
                 float pz = z * step - size / 2f;
                 vertices[v] = new Vector3(px, 0, pz);
-                uvs[v] = new Vector2((float)x / resolution, (float)z / resolution);
+                uvs[v] = new Vector2((float)x / subdivisions, (float)z / subdivisions);
 
-                if (x < resolution && z < resolution)
+                if (x < subdivisions && z < subdivisions)
                 {
                     float quadCenterX = px + step / 2f;
                     float quadCenterZ = pz + step / 2f;
@@ -193,11 +216,11 @@ public class OceanGridGenerator : MonoBehaviour
                     if (!insideHole)
                     {
                         triangles.Add(v);
-                        triangles.Add(v + resolution + 1);
+                        triangles.Add(v + subdivisions + 1);
                         triangles.Add(v + 1);
                         triangles.Add(v + 1);
-                        triangles.Add(v + resolution + 1);
-                        triangles.Add(v + resolution + 2);
+                        triangles.Add(v + subdivisions + 1);
+                        triangles.Add(v + subdivisions + 2);
                     }
                 }
                 v++;
@@ -216,6 +239,8 @@ public class OceanGridGenerator : MonoBehaviour
         MaterialPropertyBlock block = new MaterialPropertyBlock();
         block.SetFloat("_MeshSize", size);
         block.SetFloat("_CurrentGridSize", step);
+        block.SetFloat("_CoarseGridSize", coarseGridSize);
+        block.SetFloat("_ClipmapBaseGridSize", baseSize / resolution);
         if (fadeOuterWaves)
         {
             // 外周の波を消して、静止した水平線リングと同じ高さにつなぐ

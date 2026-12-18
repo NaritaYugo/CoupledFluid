@@ -7,16 +7,16 @@ namespace FluidSimulation
     public sealed class OceanSimulation : IDisposable
     {
         // CPU側の準備・命令発行の区間。GPUの実行時間はこれらの値とは別に測る。
-        private static readonly ProfilerMarker TerrainMarker = new("REIMU.Terrain");
-        private static readonly ProfilerMarker AdvectMarker = new("REIMU.APIC.Advect");
-        private static readonly ProfilerMarker CondenseMarker = new("REIMU.Coupling.Condense");
-        private static readonly ProfilerMarker SweMarker = new("REIMU.SWE.Advance");
-        private static readonly ProfilerMarker SublimateMarker = new("REIMU.Coupling.Sublimate");
-        private static readonly ProfilerMarker P2GMarker = new("REIMU.APIC.P2GAndDivergence");
-        private static readonly ProfilerMarker PressureMarker = new("REIMU.APIC.Pressure");
-        private static readonly ProfilerMarker G2PMarker = new("REIMU.APIC.G2P");
-        private static readonly ProfilerMarker RenderingMarker = new("REIMU.Rendering.Prepare");
-        private static readonly ProfilerMarker DiagnosticsMarker = new("REIMU.Diagnostics.Capture");
+        private static readonly ProfilerMarker TerrainMarker = new("CoupledFluid.Terrain");
+        private static readonly ProfilerMarker AdvectMarker = new("CoupledFluid.APIC.Advect");
+        private static readonly ProfilerMarker CondenseMarker = new("CoupledFluid.Coupling.Condense");
+        private static readonly ProfilerMarker SweMarker = new("CoupledFluid.SWE.Advance");
+        private static readonly ProfilerMarker SublimateMarker = new("CoupledFluid.Coupling.Sublimate");
+        private static readonly ProfilerMarker P2GMarker = new("CoupledFluid.APIC.P2GAndDivergence");
+        private static readonly ProfilerMarker PressureMarker = new("CoupledFluid.APIC.Pressure");
+        private static readonly ProfilerMarker G2PMarker = new("CoupledFluid.APIC.G2P");
+        private static readonly ProfilerMarker RenderingMarker = new("CoupledFluid.Rendering.Prepare");
+        private static readonly ProfilerMarker DiagnosticsMarker = new("CoupledFluid.Diagnostics.Capture");
         private readonly SimulationState state;
         private readonly TerrainCapture terrain;
         private readonly SimulationDiagnostics diagnostics;
@@ -27,6 +27,7 @@ namespace FluidSimulation
         private readonly FluidCoupling coupling;
         private bool disposed;
         public Vector2 WorldOffset => state.worldOffset;
+        public bool RecordingEnabled => state.settings.Diagnostics.Enabled;
         public bool IsRecording => diagnostics.IsRecording;
         public double RecordingSeconds => diagnostics.RecordingSeconds;
         public string LastRecordingArchive => diagnostics.LastRecordingArchive;

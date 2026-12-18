@@ -1,5 +1,5 @@
-#ifndef REIMU_MATH_HASH_INCLUDED
-#define REIMU_MATH_HASH_INCLUDED
+#ifndef COUPLING_FLUID_MATH_HASH_INCLUDED
+#define COUPLING_FLUID_MATH_HASH_INCLUDED
 
 // 整数格子座標を混ぜる。負の座標もuintへ変換して扱う
 uint GridHash2D(int2 cell) {

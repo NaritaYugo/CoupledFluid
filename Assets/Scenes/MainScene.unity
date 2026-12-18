@@ -555,7 +555,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::OceanGridGenerator
   oceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
   resolution: 192
-  baseSize: 500
+  baseSize: 64
+  distantLodCount: 3
   horizonSize: 4000
 --- !u!4 &607178135
 Transform:
@@ -605,7 +606,7 @@ MonoBehaviour:
       ApicCellsPerMeter: 1
       ParticleCapacity: 100000
     Swe:
-      CflNumber: 0.5
+      CflNumber: 0.3
     Pressure:
       RelativeTolerance: 0.00001
       AbsoluteTolerance: 0.0000001
@@ -617,14 +618,15 @@ MonoBehaviour:
       LaplacianThreshold: 2.5
       SublimationRate: 3
       TargetParticleVolume: 0.02
-      MaxSublimationParticlesPerCell: 1024
+      MaxSublimationParticlesPerCell: 128
     Interaction:
       Radius: 3
-      Force: 2
+      Force: 3
     Surface:
       ParticleRadius: 0.3
       ScreenSpaceBlurRadius: 3.89
     Diagnostics:
+      Enabled: 0
       Record: 0
       PhysicsDetails: 0
       Interval: 1
@@ -785,11 +787,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: eb2d25df80732ff40bf6b0b2d751e209, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SimplePlayerController
-  moveSpeed: 40
+  moveSpeed: 20
   jumpForce: 20
   cameraTransform: {fileID: 330585546}
   cameraOffset: {x: 0, y: 5, z: -15}
-  cameraFollowSpeed: 10
+  cameraFollowSpeed: 30
   lookSpeedX: 5
   lookSpeedY: 3
   cameraZoomSpeed: 2

@@ -57,7 +57,7 @@ public class SimulationManager : MonoBehaviour
         if (simulation == null || trackTarget == null || fftOcean == null || !fftOcean.IsReady) return;
         try
         {
-            recordingControls.Update(simulation);
+            if (simulation.RecordingEnabled) recordingControls.Update(simulation);
             if (debugControls.Update(enableDebugControls))
                 simulation.SetWaterVisibility(debugControls.ApicVisible, debugControls.OceanVisible);
             WaterInteraction interaction = default;
@@ -112,6 +112,6 @@ public class SimulationManager : MonoBehaviour
     {
         if (simulation == null) return;
         debugControls.Draw();
-        if (debugControls.PanelVisible) recordingControls.Draw(simulation);
+        if (simulation.RecordingEnabled && debugControls.PanelVisible) recordingControls.Draw(simulation);
     }
 }

@@ -29,8 +29,13 @@ public sealed class SimulationManagerEditor : Editor
             using (new EditorGUI.IndentLevelScope())
             {
                 var diagnostics = settings.FindPropertyRelative("Diagnostics");
-                foreach (string property in new[] { "Record", "PhysicsDetails", "Interval", "Warmup" })
-                    EditorGUILayout.PropertyField(diagnostics.FindPropertyRelative(property));
+                var recordingEnabled = diagnostics.FindPropertyRelative("Enabled");
+                EditorGUILayout.PropertyField(recordingEnabled, new GUIContent("計測機能を有効にする"));
+                using (new EditorGUI.DisabledScope(!recordingEnabled.boolValue))
+                {
+                    foreach (string property in new[] { "Record", "PhysicsDetails", "Interval", "Warmup" })
+                        EditorGUILayout.PropertyField(diagnostics.FindPropertyRelative(property));
+                }
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("enableDebugControls"),
                     new GUIContent("ゲームビューのデバッグ操作"));
             }

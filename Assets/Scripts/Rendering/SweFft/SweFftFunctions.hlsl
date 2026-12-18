@@ -50,20 +50,41 @@ void GetFFTDisplacement_float(
     OutDisplacement = totalDisp;
 }
 
-void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize, float CurrentGridSize, out float3 MorphedPos) {
+void GetClipmapMorph_float(float3 WorldPos, float3 ObjectPos, float MeshSize,
+    float CurrentGridSize, float CoarseGridSize, float BaseGridSize, out float3 MorphedPos) {
     float2 localXZ = WorldPos.xz - ObjectPos.xz;
-    // 頂点の整数格子番号と中心の移動を分ける。roundはメッシュ生成時の小数誤差だけを除く。
-    // ワールド原点に格子を固定し、同じ地点のFFTを移動のたびに別の位相で読み直さない。
-    float2 gridIndex = floor(ObjectPos.xz / CurrentGridSize) + round(localXZ / CurrentGridSize);
+    float2 localGridIndex = round(localXZ / CurrentGridSize);
+    // 全LODを同じ最小格子の整数原点から求める。LODごとの浮動小数点除算で
+    // 丸め境界の判定が分かれると、片側だけ1セルずれた亀裂になる。
+    float2 baseGridIndex = floor(ObjectPos.xz / BaseGridSize);
+    // 格子比は整数。GPUの近似除算で整数からわずかにずれると、
+    // この後のfloorが1セル隣を選ぶため、比を整数へ戻してから使う。
+    float gridScale = round(CurrentGridSize / BaseGridSize);
+    float2 gridIndex = floor(baseGridIndex / gridScale) + localGridIndex;
     float2 gridPos = gridIndex * CurrentGridSize;
 
-    // 隣のLODは2倍の格子。floorを揃えると、中心が正負どちらへ動いても境界が一致する。
-    float2 coarsePos = floor(gridIndex * 0.5f) * (CurrentGridSize * 2.0f);
-    float2 relativePos = gridPos - ObjectPos.xz;
+    // 遠景だけ分割数を減らす場合も、実際に接続する格子へ頂点を寄せる。
+    // 格子比は整数の2・4・8倍。floorを揃え、中心が負の座標でも境界を一致させる。
+    float gridRatio = round(CoarseGridSize / CurrentGridSize);
+    float2 coarsePos = floor(gridIndex / gridRatio) * CoarseGridSize;
+    // 外周は混合率の丸めに任せず、接続先と完全に同じ座標を使う。
+    float halfResolution = MeshSize * 0.5f / CurrentGridSize;
+    if (any(abs(localGridIndex) > halfResolution - 0.5f)) {
+        MorphedPos = float3(coarsePos.x, WorldPos.y, coarsePos.y);
+        return;
+    }
+    float2 morphGridPos = gridPos;
+    float transitionGridSize = CurrentGridSize;
+    if (gridRatio > 2.0f) {
+        // 同じ粗いセル内では混合率を揃え、外へ向かう頂点の並びが逆転するのを防ぐ。
+        morphGridPos = coarsePos;
+        transitionGridSize = CoarseGridSize;
+    }
+    float2 relativePos = morphGridPos - ObjectPos.xz;
     float radius = max(abs(relativePos.x), abs(relativePos.y));
     // スナップで内側へ寄った境界頂点も、外周1セルでは必ず粗い格子へ接続する。
-    float morphEnd = MeshSize * 0.5f - CurrentGridSize;
-    float morphStart = min(MeshSize * 0.4f, morphEnd - CurrentGridSize);
+    float morphEnd = MeshSize * 0.5f - transitionGridSize;
+    float morphStart = min(MeshSize * 0.4f, morphEnd - transitionGridSize);
     float morphAlpha = saturate((radius - morphStart) / (morphEnd - morphStart));
     float2 morphedXZ = lerp(gridPos, coarsePos, morphAlpha);
     MorphedPos = float3(morphedXZ.x, WorldPos.y, morphedXZ.y);

@@ -6,7 +6,7 @@ namespace FluidSimulation
 {
     public sealed class FftOceanSimulation : IOceanWaveField, IDisposable
     {
-        private static readonly ProfilerMarker UpdateMarker = new("REIMU.FFT.Update");
+        private static readonly ProfilerMarker UpdateMarker = new("CoupledFluid.FFT.Update");
         // 高さ・X変位・Z変位の読み書き2組で、共有メモリ24KiBに収まる上限。
         private const int MaxSharedIfftSize = 512;
 

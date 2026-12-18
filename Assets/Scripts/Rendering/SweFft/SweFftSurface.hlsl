@@ -6,7 +6,7 @@
 #include "Assets/Scripts/Rendering/SweFft/SweFftSurfaceData.hlsl"
 
 float _Size0, _Size1, _Size2;
-float _MeshSize, _CurrentGridSize;
+float _MeshSize, _CurrentGridSize, _CoarseGridSize, _ClipmapBaseGridSize;
 float _SweWidth, _dxSwe;
 float4 _WorldOffset;
 float _FullQualityDistance, _LodBlendDistance;
@@ -49,7 +49,8 @@ Varyings Vert(Attributes input) {
     float3 worldPos = TransformObjectToWorld(input.positionOS);
     float3 gridCenter = TransformObjectToWorld(float3(0, 0, 0));
     float3 morphedPos;
-    GetClipmapMorph_float(worldPos, gridCenter, _MeshSize, _CurrentGridSize, morphedPos);
+    GetClipmapMorph_float(worldPos, gridCenter, _MeshSize, _CurrentGridSize,
+        _CoarseGridSize, _ClipmapBaseGridSize, morphedPos);
         
     [branch]
     if (_StaticHorizon > 0.5f) {

@@ -1,5 +1,5 @@
-#ifndef REIMU_APIC_GRID_FIELDS_INCLUDED
-#define REIMU_APIC_GRID_FIELDS_INCLUDED
+#ifndef COUPLING_FLUID_APIC_GRID_FIELDS_INCLUDED
+#define COUPLING_FLUID_APIC_GRID_FIELDS_INCLUDED
 
 #include "Assets/Scripts/Math/MathConstants.hlsl"
 #include "Assets/Scripts/Math/LinearSampler.hlsl"

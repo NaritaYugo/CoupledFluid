@@ -29,7 +29,7 @@ namespace FluidSimulation
         private SimulationFrameTimings m_FrameTimings;
         private int m_ShiftedFrames;
         private bool m_AllFramesFocused = true;
-        private bool PhysicsDetails => state.settings.Diagnostics.PhysicsDetails;
+        private bool PhysicsDetails => state.settings.Diagnostics.Enabled && state.settings.Diagnostics.PhysicsDetails;
         private bool m_DiagnosticEventsActive;
         private double m_DiagnosticsStartedAt;
         private double m_DiagnosticWallTime, m_DiagnosticSimTime, m_DiagnosticSubsteps;
@@ -122,6 +122,7 @@ namespace FluidSimulation
 
         public void StartRecording()
         {
+            if (!state.settings.Diagnostics.Enabled) return;
             if (IsRecording) return;
             if (m_DiagnosticsShader == null) throw new InvalidOperationException("計測用ComputeShaderが初期化されていません。");
             try
@@ -138,11 +139,11 @@ namespace FluidSimulation
                 state.gpuTimings.Start();
                 m_FrameTimings = new SimulationFrameTimings();
                 WriteRunInfo(m_Recording.InfoPath);
-                Debug.Log("REIMU 計測開始: " + m_Recording.CsvPath);
+                Debug.Log("CoupledFluid 計測開始: " + m_Recording.CsvPath);
             }
             catch (Exception error)
             {
-                Debug.LogError("REIMU baseline recording could not start: " + error.Message);
+                Debug.LogError("CoupledFluid baseline recording could not start: " + error.Message);
                 m_DiagnosticsWriter?.Dispose();
                 m_DiagnosticsWriter = null;
                 m_Recording?.Dispose();
@@ -187,7 +188,7 @@ namespace FluidSimulation
                 }
                 catch (Exception error)
                 {
-                    Debug.LogError("REIMU baseline counters could not start: " + error.Message);
+                    Debug.LogError("CoupledFluid baseline counters could not start: " + error.Message);
                     throw;
                 }
             }
@@ -243,7 +244,7 @@ namespace FluidSimulation
                 }
                 catch (Exception error)
                 {
-                    Debug.LogError("REIMU baseline readback failed: " + error.Message);
+                    Debug.LogError("CoupledFluid baseline readback failed: " + error.Message);
                     throw;
                 }
             }
@@ -298,7 +299,7 @@ namespace FluidSimulation
             }
             catch (Exception error)
             {
-                Debug.LogError("REIMU baseline sample failed: " + error.Message);
+                Debug.LogError("CoupledFluid baseline sample failed: " + error.Message);
                 throw;
             }
         }
@@ -343,7 +344,7 @@ namespace FluidSimulation
             if (m_DiagnosticRequest.hasError)
             {
                 m_HasPreviousVolume = false;
-                Debug.LogWarning("REIMU baseline GPU readback failed; this sample was skipped.");
+                Debug.LogWarning("CoupledFluid baseline GPU readback failed; this sample was skipped.");
                 return;
             }
 
@@ -567,7 +568,7 @@ namespace FluidSimulation
             }
             catch (Exception error)
             {
-                Debug.LogWarning("REIMU baseline final sample was skipped: " + error.Message);
+                Debug.LogWarning("CoupledFluid baseline final sample was skipped: " + error.Message);
             }
             finally
             {

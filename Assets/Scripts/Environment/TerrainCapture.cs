@@ -100,18 +100,18 @@ namespace FluidSimulation
             int width = state.sweGridRes.x, height = state.sweGridRes.y;
             if (shiftX <= -width || shiftX >= width || shiftY <= -height || shiftY >= height)
             {
-                // テレポートなどで重なりがなくなった場合は全体を取得する。
+                // テレポートなどで重なりがなくなった場合は全体を取得
                 CaptureRegion(shiftedTerrain, new RectInt(0, 0, width, height), false);
             }
             else
             {
-                // 新しいセル(x,y)には、以前のセル(x+shiftX,y+shiftY)が対応する。
+                // (x,y) <- (x+shiftX, y+shiftY)
                 var retained = new RectInt(Mathf.Max(0, -shiftX), Mathf.Max(0, -shiftY),
                     width - Mathf.Abs(shiftX), height - Mathf.Abs(shiftY));
                 Graphics.CopyTexture(state.terrainHeightMap, 0, 0, retained.x + shiftX, retained.y + shiftY,
                     retained.width, retained.height, shiftedTerrain, 0, 0, retained.x, retained.y);
 
-                // 行を全幅で取得し、列は残った行の範囲だけを取得する。斜め移動の角を二重に読まない。
+                // 行を全幅で取得し、列は残った行の範囲だけを取得
                 var rows = new RectInt(0, shiftY > 0 ? retained.yMax : 0, width, height - retained.height);
                 var columns = new RectInt(shiftX > 0 ? retained.xMax : 0, retained.y,
                     width - retained.width, retained.height);
@@ -121,7 +121,6 @@ namespace FluidSimulation
             (state.terrainHeightMap, shiftedTerrain) = (shiftedTerrain, state.terrainHeightMap);
         }
 
-        // 細い転送用テクスチャを使い回し、新しく見えた地形だけをCPUからGPUへ送る。
         private void CaptureRegion(Texture2D destination, RectInt region, bool columns)
         {
             Texture2D upload = columns ? columnUpload : rowUpload;
@@ -144,7 +143,7 @@ namespace FluidSimulation
         {
             float worldX = state.worldOffset.x + (x + 0.5f) * state.dxSwe;
             float worldZ = state.worldOffset.y + (y + 0.5f) * state.dxSwe;
-            // 上空から真下へレイを飛ばし、シミュレーションの底より浅い地形だけを扱う。
+            // 上空から真下へレイを飛ばし、シミュレーションの底より浅い地形だけを扱う
             Vector3 rayStart = new(worldX, 1000f, worldZ);
             float lowestBed = -SimulationState.MaxInitialWaterDepth;
             if (Physics.Raycast(rayStart, Vector3.down, out RaycastHit hit, 2000f, state.terrainLayer))

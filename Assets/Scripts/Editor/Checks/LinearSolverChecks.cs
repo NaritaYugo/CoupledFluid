@@ -16,7 +16,7 @@ public static class LinearSolverChecks
         Check(new Vector3Int(129, 129, 65), 2, false, true);
         Check(new Vector3Int(171, 3, 1), 8, true);
         CheckPressureAssembly();
-        Debug.Log("REIMU 3D texture PCG and pressure assembly checks passed.");
+        Debug.Log("CoupledFluid 3D texture PCG and pressure assembly checks passed.");
     }
 
     private static RenderTexture Volume(Vector3Int size, GraphicsFormat format)

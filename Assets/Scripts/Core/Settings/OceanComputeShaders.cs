@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace FluidSimulation
 {
-    [CreateAssetMenu(menuName = "REIMU/Compute Shaders", fileName = "OceanComputeShaders")]
+    [CreateAssetMenu(menuName = "CoupledFluid/Compute Shaders", fileName = "OceanComputeShaders")]
     public sealed class OceanComputeShaders : ScriptableObject
     {
         [Header("流体シミュレーション")]

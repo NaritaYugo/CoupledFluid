@@ -1,5 +1,5 @@
-#ifndef REIMU_OCEAN_LIGHTING_INCLUDED
-#define REIMU_OCEAN_LIGHTING_INCLUDED
+#ifndef COUPLING_FLUID_OCEAN_LIGHTING_INCLUDED
+#define COUPLING_FLUID_OCEAN_LIGHTING_INCLUDED
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 

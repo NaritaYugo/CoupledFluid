@@ -28,7 +28,7 @@ float3 ReconstructSurfaceNormal(float eyeDepth, float2 slope, float3 viewRay) {
 float2 ReadFrontDepthForNormal(float2 uv, float centerDepth) {
     float2 sampleValue = SAMPLE_TEXTURE2D_X_LOD(_SSFRFilteredDepth, sampler_LinearClamp, uv, 0).xy;
 
-    // 隣接画素が空でも0/0を作らない。無効画素の法線への寄与はvalidで0にする。
+    // 隣接画素が空でも0/0を作らない。無効画素の法線への寄与はvalidで0にする
     float valid = step(1e-5f, sampleValue.y);
     float depth = lerp(centerDepth, divide(sampleValue.x, sampleValue.y), valid);
 
@@ -50,8 +50,8 @@ float2 CalcSlope(float depth, float2 d, float2 L, float2 R, float2 T, float2 B) 
 }
 
 float3 ReconstructFrontNormal(float2 uv, float eyeDepth, float3 worldPosition) {
-    // ddx/ddyの2x2画素単位の勾配を照明に使うと、格子状の線が残る。
-    // 水塊では平滑化済みの水面深度を読み、離れた面は重みで除く。
+    // ddx/ddyの2x2画素単位の勾配を照明に使うと、格子状の線が残る
+    // 水塊では平滑化済みの水面深度を読み、離れた面は重みで除く
     float2 d = _SSFRInvSize.xy;
     float2 L = ReadFrontDepthForNormal(uv - float2(d.x, 0), eyeDepth);
     float2 R = ReadFrontDepthForNormal(uv + float2(d.x, 0), eyeDepth);
@@ -169,7 +169,6 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     surface.x /= surface.y;
     float particleRadius = _SSFRParticleRadius;
 
-    // 平滑化した水面から、画素の組み合わせに依存しない法線を求める
     float4 clipCenter = mul(UNITY_MATRIX_P, float4(0, 0, -surface.x, 1));
     float deviceDepth = clipCenter.z / clipCenter.w;
     float3 worldPos = ComputeWorldSpacePosition(uv, deviceDepth, UNITY_MATRIX_I_VP);
@@ -179,14 +178,11 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     float2 opticalSurface = float2(surface.a,
         SAMPLE_TEXTURE2D_X(_SSFRFilteredBackDepth, sampler_LinearClamp, uv).r) / surface.y;
 
-    // 別々に平滑化した前面と裏面が逆転して、負の厚みになるのを防ぐ
     float backEyeDepth = max(opticalSurface.y, surface.x);
     float4 backClip = mul(UNITY_MATRIX_P, float4(0, 0, -backEyeDepth, 1));
     float3 backPosition = ComputeWorldSpacePosition(uv, backClip.z / backClip.w, UNITY_MATRIX_I_VP);
     float3 backCross = cross(ddy(backPosition), ddx(backPosition));
 
-    // 描画済みの水面も書き込まれた深度を使う
-    // カメラ深度のコピーは不透明物だけを含む場合があり、水中の粒子を隠せない
     float sceneDeviceDepth = SAMPLE_TEXTURE2D_X_LOD(_SSFRSceneDepth, sampler_PointClamp, uv, 0).r;
     float sceneEyeDepth = LinearEyeDepth(sceneDeviceDepth, _ZBufferParams);
     float seamVisibility = GetSweSeamVisibility(uv, worldPos, sceneEyeDepth);
@@ -210,16 +206,13 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     // 粒子半径で厚みを正規化し、粒子を小さくしても中心の濃さを保つ
     float coverage = smoothstep(0.015f, 0.15f, surface.y);
 
-    // 内部は平滑化した厚みを使い、粒子の重なりによる濃さを球形の模様なしで残す
+    // 内部は平滑化した厚みを使う
     float interior = smoothstep(0.6f, 0.95f, surface.y);
     float smoothThickness = lerp(thickness, surface.z, interior);
 
-    // 吸収に使う厚みは描画球の大きさから独立させる
-    // ぼかした被覆率を先に掛けた形式なので、補間後に戻す
     float opticalEyeThickness = opticalSurface.x;
     opticalEyeThickness = min(opticalEyeThickness, sceneEyeDepth - surface.x);
 
-    // 深度方向の長さを視線に沿った距離へ変換し、SWEと同じメートル単位で吸収を評価する
     float viewCosine = abs(TransformWorldToViewDir(viewDirection, true).z);
     float waterDistance = opticalEyeThickness / viewCosine;
 
