@@ -4,6 +4,7 @@
 * SWE⇄APICの双方向カップリング
 * 2017年のiGPUでも動作するリアルタイム流体
 
+<img width="1358" height="757" alt="スクリーンショット 2026-12-18 091036" src="https://github.com/user-attachments/assets/93ffdebf-46eb-4ff2-a54f-0dc0332c19de" />
 
 ## デモ
 
