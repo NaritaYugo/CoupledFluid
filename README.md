@@ -1,6 +1,6 @@
 # CoupledFluid
 
-Unity 6000.3.6f1 / URPで作成した、APIC・SWE・FFTの連成流体シミュレーションです。
+Unity 6.7LTSで作成した、APIC・SWE・FFTの連成流体シミュレーションです。Releasesからビルドしたものをダウンロードできます。
 
 ## フォルダ構成
 
