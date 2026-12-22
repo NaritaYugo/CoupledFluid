@@ -282,7 +282,7 @@ Light:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 410087039}
   m_Enabled: 1
-  serializedVersion: 12
+  serializedVersion: 13
   m_Type: 1
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_Intensity: 1.65
@@ -334,7 +334,7 @@ Light:
   m_UseBoundingSphereOverride: 0
   m_UseViewFrustumForShadowCasterCull: 1
   m_ForceVisible: 0
-  m_ShadowRadius: 0
+  m_ShapeRadius: 0
   m_ShadowAngle: 0
   m_LightUnit: 1
   m_LuxAtDistance: 1
@@ -460,6 +460,7 @@ Terrain:
   m_AllowAutoConnect: 1
   m_EnableHeightmapRayTracing: 1
   m_EnableTreesAndDetailsRayTracing: 0
+  m_EnableHeightmapLODFrustumCulling: 1
   m_TreeMotionVectorModeOverride: 3
 --- !u!4 &509880281
 Transform:
@@ -623,7 +624,7 @@ MonoBehaviour:
       Radius: 3
       Force: 3
     Surface:
-      ParticleRadius: 0.3
+      ParticleRadius: 0.5
       ScreenSpaceBlurRadius: 3.89
     Diagnostics:
       Enabled: 0
@@ -641,7 +642,7 @@ MonoBehaviour:
   oceanGrid: {fileID: 607178132}
   apicSurfaceMaterial: {fileID: 2100000, guid: 7f72cc365a227db4383058b7f35c172b, type: 2}
   fftOceanMaterial: {fileID: 2100000, guid: 904d3e152db74364d879343e9c1741a8, type: 2}
-  enableDebugControls: 1
+  enableDebugControls: 0
 --- !u!1 &913403857
 GameObject:
   m_ObjectHideFlags: 0
@@ -928,6 +929,9 @@ MonoBehaviour:
   blendDistance: 0
   weight: 1
   sharedProfile: {fileID: 11400000, guid: c6926e63e7876924dac7d23e2e0d363e, type: 2}
+  m_SceneObjectReference:
+    m_OverrideState: 0
+    m_Value: {fileID: 0}
 --- !u!4 &1833456305
 Transform:
   m_ObjectHideFlags: 0

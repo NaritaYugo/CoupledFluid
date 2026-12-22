@@ -24,7 +24,7 @@ public class PlayerController : MonoBehaviour
     private CharacterController controller;
     private float verticalVelocity = 0f;
     private float cameraPitch = 0f;
-    private float cameraZoom = 1f;
+    private float cameraZoom = 2f;
 
     private InputAction moveAction;
     private InputAction lookAction;

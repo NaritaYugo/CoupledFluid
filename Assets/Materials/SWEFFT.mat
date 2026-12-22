@@ -53,6 +53,7 @@ Material:
     - _CausticsIntensity: 0.7
     - _CausticsTexSize: 8.21
     - _CausticsWaveFocus: 0.75
+    - _ClipmapBaseGridSize: 0.78125
     - _CoarseGridSize: 1.5625
     - _CurrentGridSize: 0.78125
     - _Density: 0.08
