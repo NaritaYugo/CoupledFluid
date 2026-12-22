@@ -1,7 +1,6 @@
 # CoupledFluid
 
 Unity 6000.3.6f1 / URPで作成した、APIC・SWE・FFTの連成流体シミュレーションです。
-実行シーンは `Assets/Scenes/MainScene.unity` です。
 
 ## フォルダ構成
 
