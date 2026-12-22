@@ -27,7 +27,7 @@ Shader "Hidden/CoupledFluid/ApicScreenSpace"
 
         float4 Composite(Varyings input) : SV_Target {
             ApicSurfaceData s;
-            if (!GetApicSurfaceData(input, s)) return s.sceneColor;
+            if (!GetApicSurfaceData(input, s)) return 0;
 
             // 屈折して届く背景を、水中の光路に応じて減衰させる
             float3 water = s.waterBackground * s.transmittance;
@@ -35,15 +35,13 @@ Shader "Hidden/CoupledFluid/ApicScreenSpace"
             foam *= s.foamLighting;
             float3 color = lerp(water, foam, s.foamCoverage);
             
-            // 輪郭の被覆率と不透明度で背景へ合成し、界面の反射を足す
+            // 界面の反射も含め、水と泡の色を乗算済みアルファで蓄積する。
             float t = (1 - s.foamCoverage) * s.coverage * s.visibility;
-            float3 background = lerp(s.sceneColor.rgb, water, t);
-
-            float3 result = lerp(background, color, s.opacity);
-
+            float3 result = lerp(water * t, color, s.opacity);
+            float opacity = lerp(t, 1.0f, s.opacity);
             result = lerp(result, _SSFRReflectionColor.rgb, s.reflectionWeight);
-            result = lerp(s.sceneColor.rgb, result, s.seamVisibility);
-            return float4(result, s.sceneColor.a);
+            opacity = lerp(opacity, 1.0f, s.reflectionWeight);
+            return float4(result, opacity) * s.seamVisibility;
         }
 
         float4 CompositeFoam(Varyings input) : SV_Target {
@@ -119,14 +117,15 @@ Shader "Hidden/CoupledFluid/ApicScreenSpace"
         }
         Pass
         {
-            Name "CopyOutsideTiles"
+            Name "BlendIntoCamera"
             ZWrite Off
             ZTest Always
             Cull Off
+            Blend One OneMinusSrcAlpha, Zero One
             HLSLPROGRAM
             #pragma target 5.0
             #pragma vertex Vert
-            #pragma fragment CopyOutsideTiles
+            #pragma fragment FragBilinear
             ENDHLSL
         }
         Pass
@@ -148,7 +147,7 @@ Shader "Hidden/CoupledFluid/ApicScreenSpace"
             ZWrite Off
             ZTest Always
             Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha, Zero One
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma target 5.0
             #pragma vertex ScreenVert

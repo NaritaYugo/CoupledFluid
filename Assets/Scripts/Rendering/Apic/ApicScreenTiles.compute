@@ -4,7 +4,6 @@
 
 Texture2D<float4> _ParticleDepth;
 RWTexture2D<uint2> _ScreenTiles;
-RWTexture2D<uint> _ScreenTileMask;
 RWStructuredBuffer<uint> _TileCounter;
 RWStructuredBuffer<uint> _TileDrawArgs;
 int2 _ScreenSize;
@@ -38,10 +37,7 @@ void FindTiles(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
     }
     if (found != 0) InterlockedOr(hasParticle, 1);
 
-  
- GroupMemoryBarrierWithGroupSync();
-   
-     if (index == 0) _ScreenTileMask[group.xy] = hasParticle;
+    GroupMemoryBarrierWithGroupSync();
     if (index == 0 && hasParticle != 0) {
         uint tile;
         InterlockedAdd(_TileCounter[0], 1, tile);

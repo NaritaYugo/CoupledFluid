@@ -107,7 +107,6 @@ float3 ReconstructFoamNormal(float2 uv, float2 field, float3 worldPosition) {
 
 // 色の合成に渡す値。背景取得・遮蔽判定・微分は、この値を作る側で完了する
 struct ApicSurfaceData {
-    float4 sceneColor;
     float3 waterBackground;
     float3 transmittance;
     float3 foamLighting;
@@ -158,9 +157,6 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     data.transmittance = 1.0f;
 
     float2 uv = ScreenUV(input);
-    float4 background = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
-    data.sceneColor = background;
-    
     float4 surface = SAMPLE_TEXTURE2D_X(_SSFRFilteredDepth, sampler_LinearClamp, uv);
 
     // 空画素と被覆率の薄い裾を除き、深度の復元と以降の屈折計算を省く
@@ -239,7 +235,7 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
     // ぼかした被覆率は輪郭にのみ使い、粒子中心を二重に薄くしない
     float foamOpacity = lerp(waterOpacity, max(waterOpacity, 0.75f), foam);
     float alpha = saturate(foamOpacity * coverage * surfaceVisibility);
-    float3 waterBackground = background.rgb;
+    float3 waterBackground;
 
     // 裏面がSWE深度を横切るところで、描画方式を二値で切り替えない
     float exitBlendWidth = max(particleRadius * 0.5f, 0.05f);
@@ -260,6 +256,8 @@ bool GetApicSurfaceData(Varyings input, out ApicSurfaceData data) {
             airWater = SampleWaterVolumeBackground(uv, worldPos, normal, backPosition, viewDirection);
         waterBackground = lerp(connectedWater, airWater, airExitWeight);
         data.transmittance = EvaluateWaterTransmittance(waterDistance);
+    } else {
+        waterBackground = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rgb;
     }
     
     data.waterBackground = waterBackground;

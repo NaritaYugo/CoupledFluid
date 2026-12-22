@@ -9,10 +9,10 @@ internal sealed class ApicScreenSpaceTiles
 {
     internal readonly struct Work
     {
-        internal readonly TextureHandle tiles, mask;
+        internal readonly TextureHandle tiles;
         internal readonly BufferHandle arguments;
-        internal Work(TextureHandle tiles, TextureHandle mask, BufferHandle arguments)
-        { this.tiles = tiles; this.mask = mask; this.arguments = arguments; }
+        internal Work(TextureHandle tiles, BufferHandle arguments)
+        { this.tiles = tiles; this.arguments = arguments; }
         internal bool IsValid => tiles.IsValid();
     }
 
@@ -20,7 +20,7 @@ internal sealed class ApicScreenSpaceTiles
     {
         internal ComputeShader shader;
         internal int reset, find, finish, width, height, columns, rows;
-        internal TextureHandle depth, tiles, mask;
+        internal TextureHandle depth, tiles;
         internal BufferHandle counter, arguments;
     }
 
@@ -45,12 +45,6 @@ internal sealed class ApicScreenSpaceTiles
             enableRandomWrite = true,
             name = "APIC SSFR screen tile list"
         });
-        TextureHandle mask = graph.CreateTexture(new TextureDesc(columns, rows)
-        {
-            colorFormat = GraphicsFormat.R32_UInt,
-            enableRandomWrite = true,
-            name = "APIC SSFR screen tile mask"
-        });
         BufferHandle counter = graph.CreateBuffer(new BufferDesc(1, sizeof(uint))
             { name = "APIC SSFR screen tile count" });
         BufferHandle arguments = graph.CreateBuffer(new BufferDesc(4, sizeof(uint),
@@ -59,11 +53,10 @@ internal sealed class ApicScreenSpaceTiles
         using var builder = graph.AddComputePass<PassData>("APIC SSFR find screen tiles", out var data, sampler);
         data.shader = shader; data.reset = reset; data.find = find; data.finish = finish;
         data.width = width; data.height = height; data.columns = columns; data.rows = rows;
-        data.depth = particleDepth; data.tiles = tiles; data.mask = mask;
+        data.depth = particleDepth; data.tiles = tiles;
         data.counter = counter; data.arguments = arguments;
         builder.UseTexture(particleDepth);
         builder.UseTexture(tiles, AccessFlags.Write);
-        builder.UseTexture(mask, AccessFlags.Write);
         builder.UseBuffer(counter, AccessFlags.ReadWrite);
         builder.UseBuffer(arguments, AccessFlags.Write);
         builder.SetRenderFunc((PassData d, ComputeGraphContext context) =>
@@ -75,13 +68,12 @@ internal sealed class ApicScreenSpaceTiles
             cmd.DispatchCompute(d.shader, d.reset, 1, 1, 1);
             cmd.SetComputeTextureParam(d.shader, d.find, "_ParticleDepth", d.depth);
             cmd.SetComputeTextureParam(d.shader, d.find, "_ScreenTiles", d.tiles);
-            cmd.SetComputeTextureParam(d.shader, d.find, "_ScreenTileMask", d.mask);
             cmd.SetComputeBufferParam(d.shader, d.find, "_TileCounter", d.counter);
             cmd.DispatchCompute(d.shader, d.find, d.columns, d.rows, 1);
             cmd.SetComputeBufferParam(d.shader, d.finish, "_TileCounter", d.counter);
             cmd.SetComputeBufferParam(d.shader, d.finish, "_TileDrawArgs", d.arguments);
             cmd.DispatchCompute(d.shader, d.finish, 1, 1, 1);
         });
-        return new Work(tiles, mask, arguments);
+        return new Work(tiles, arguments);
     }
 }

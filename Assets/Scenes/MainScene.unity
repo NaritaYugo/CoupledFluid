@@ -624,8 +624,8 @@ MonoBehaviour:
       Radius: 3
       Force: 3
     Surface:
-      ParticleRadius: 0.5
-      ScreenSpaceBlurRadius: 3.89
+      ParticleRadius: 0.3
+      ScreenSpaceBlurRadius: 7.47
     Diagnostics:
       Enabled: 0
       Record: 0

@@ -39,7 +39,6 @@ TEXTURE2D_X_FLOAT(_SSFRFilteredBackDepth);
 TEXTURE2D_X_FLOAT(_SSFRBackDepth);
 TEXTURE2D_X_FLOAT(_SSFRSceneDepth);
 Texture2D<uint2> _SSFRScreenTiles;
-Texture2D<uint> _SSFRScreenTileMask;
 float _SSFRUseTiles;
 float4 _SSFROutputTexelSize;
 

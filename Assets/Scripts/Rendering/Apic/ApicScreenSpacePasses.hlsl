@@ -200,7 +200,7 @@ FilterOutput BlurVertical(Varyings input) {
 float2 Spray(ParticleVaryings input) : SV_Target {
     float r2 = dot(input.corner, input.corner);
     clip(1.0f - r2);
-    float2 uv = input.positionCS.xy * _SSFROutputTexelSize.xy;
+    float2 uv = input.positionCS.xy * _SSFRInvSize.xy;
     float eyeDepth = -input.centerVS.z;
 
     // 支持範囲を広げた球の手前ではなく、粒子の位置で水面との前後を判定する。
@@ -212,13 +212,6 @@ float2 Spray(ParticleVaryings input) : SV_Target {
 
     // 色をぼかさず、滑らかな密度とその重み付き深度を足す。
     return float2(weight, eyeDepth * weight);
-}
-
-float4 CopyOutsideTiles(Varyings input) : SV_Target {
-    float2 uv = ScreenUV(input);
-    uint2 tile = (uint2)(uv * _SSFRInvSize.zw) / 16;
-    if (_SSFRScreenTileMask.Load(int3(tile, 0)) != 0) discard;
-    return SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
 }
 
 #endif
